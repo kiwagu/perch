@@ -187,6 +187,28 @@ describe('accessProblems', () => {
     ])
   })
 
+  it('holds a control that runs an action before it navigates only to a route some roles alone open', () => {
+    const contract = withConsole()
+    const control = (binding: AnchorDef['binding']): AnchorDef => ({ kind: 'button', binding })
+
+    addScreen(contract, 'contract/domain/screens/welcome.yaml', 'welcome', {
+      path: '/welcome',
+      guard: 'guest',
+      roles: ['guest'],
+      history: 'push',
+    })
+    Object.assign(screenIn(contract, 'sample').anchors, {
+      'sample.leave-button': control([{ action: 'platform.sign-out' }, { route: '/welcome' }]),
+      'sample.welcome-button': control({ route: '/welcome' }),
+      'sample.console-button': control([{ action: 'platform.sign-out' }, { route: '/console' }]),
+    })
+
+    expect(printed(contract)).toEqual([
+      `${SAMPLE} anchors["sample.welcome-button"].binding.route: "member" is shown a link to /welcome, which serves guest alone`,
+      `${SAMPLE} anchors["sample.console-button"].binding[1].route: "member" is shown a link to /console, which serves operator alone`,
+    ])
+  })
+
   it('sees a link through every container above it, by the roles a device holds together', () => {
     const contract = withConsole()
     const link = (roles?: string[]): AnchorDef => ({
