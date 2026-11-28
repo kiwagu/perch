@@ -128,7 +128,10 @@ code and the tests follow; the checks hold them to the contract.
 5. **The scenario.** Write or change the file
    `tests/e2e/scenarios/<entity>/<layer>/[<area>/]<slug>.md` from the contract alone, with
    bracket references: a place by its screen's id, `[screen:<screen>]`, never by its path (only a
-   screen's further binding, which no id names, is written `[/path]`);
+   screen's further binding, which no id names, is written `[/path]`); a number an invariant
+   declares by its count, `[invariant:<name>.<value>]`, and a cast that fills it as a group of
+   devices, `D+`, sized by the step that names them together (`On devices <X> onward ..., until
+   [invariant:<name>.<value>] ...`);
    write the anchor first, then its code, state or value
    (`contract/REFERENCE.md#rule-scenario-brackets`,
    `contract/REFERENCE.md#rule-scenario-format`). When it cannot be written from the contract,
