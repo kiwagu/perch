@@ -26,7 +26,7 @@ const MARKS: Readonly<Record<Locale, { readonly group: string; readonly decimal:
 
 /**
  * Each number a text writes, read whole as its language writes it: "2,000" is 2000 in English and
- * "10,5" is 10.5 in Spanish. Digits joined by a colon, a time or a ratio ("10:30", "16:9"), are no
+ * "10,5" is 10.5 in Spanish, ".125" 0.125 in English. Digits joined by a colon, a time or a ratio ("10:30", "16:9"), are no
  * number; digits joined by a dash or a slash are two, so a range ("10-35") is read as its bounds.
  */
 function writtenNumbers(text: string, locale: Locale): { written: string; value: number }[] {
@@ -34,7 +34,7 @@ function writtenNumbers(text: string, locale: Locale): { written: string; value:
   const groups = `[${group.replace(/[.\\\]^-]/g, '\\$&')}]`
   const decimals = `(?:\\${decimal}\\d+)?`
   const pattern = new RegExp(
-    `(?:\\d+|#)(?::(?:\\d+|#))+|\\d{1,3}(?:${groups}\\d{3})+${decimals}(?!\\d)|\\d+${decimals}`,
+    `(?:\\d+|#)(?::(?:\\d+|#))+|\\d{1,3}(?:${groups}\\d{3})+${decimals}(?!\\d)|\\d+${decimals}|(?<!\\d)\\${decimal}\\d+`,
     'g',
   )
 
@@ -116,41 +116,28 @@ const parametersOf = (text: string): ReadonlySet<string> =>
     [...text.matchAll(/\{(\w+)\}/g)].flatMap(([, name]) => (name === undefined ? [] : [name])),
   )
 
-/** The group of a plural form (`<group>.one`, `<group>.other` and the like), or none. */
-const groupOf = (key: string): string | undefined =>
-  /^(.+)\.(?:zero|one|two|few|many|other)$/.exec(key)?.[1]
+/** Whether a key is a plural form (`<group>.one`, `<group>.other` and the like). */
+const isPluralForm = (key: string): boolean => /\.(?:zero|one|two|few|many|other)$/.test(key)
 
 /**
  * Each Spanish text that names other parameters than its English text, where a line that lost its
- * parameter in one language would go on saying the number it was written with. A plural form may
- * name any parameter of its English group, or the count it is chosen by, and leave any out: which
- * of them a contract-backed line must keep, its call site's view spec holds.
+ * parameter in one language would go on saying the number it was written with. A plural form is left
+ * to the view that fills it: a form may rightly leave out a parameter, or name one only Spanish uses,
+ * and which parameter a contract-backed line must keep, its call site's view spec holds.
  */
 function unmatchedParameters(english: Catalog, spanish: Catalog): string[] {
-  return Object.entries(spanish).flatMap(([key, text]) => {
-    const group = groupOf(key)
-    const bases = Object.entries(english)
-      .filter(([other]) =>
-        group === undefined ? other === key : groupOf(other) === group || other === group,
-      )
-      .map(([, base]) => base)
+  const list = (text: string): string => [...parametersOf(text)].sort().join(', ')
 
-    if (bases.length === 0) {
+  return Object.entries(spanish).flatMap(([key, text]) => {
+    const base = english[key]
+
+    if (base === undefined || isPluralForm(key) || list(base) === list(text)) {
       return []
     }
 
-    const wanted = new Set(bases.flatMap((base) => [...parametersOf(base)]))
-    const named = parametersOf(text)
-    const fits =
-      group === undefined
-        ? [...named].every((name) => wanted.has(name)) &&
-          [...wanted].every((name) => named.has(name))
-        : [...named].every((name) => wanted.has(name) || name === 'count')
-    const list = (names: ReadonlySet<string>): string => [...names].sort().join(', ')
-
-    return fits
-      ? []
-      : [`${key}: "${text}" names {${list(named)}}, its English text {${list(wanted)}}`]
+    return [
+      `${key}: "${text}" names {${list(text)}}, its English text "${base}" names {${list(base)}}`,
+    ]
   })
 }
 
@@ -208,8 +195,10 @@ describe('the check of the texts', () => {
   })
 
   it('reads a window in a fraction of a unit, as each language writes it', () => {
-    expect(refused(['Try again in 1.5 minutes.', 'Try again in 0.125 hours.'], 'en')).toBe(2)
-    expect(refused(['Vuelve a intentarlo en 1,5 minutos.'], 'es')).toBe(1)
+    expect(
+      refused(['In 1.5 minutes.', 'In 0.125 hours.', 'In .125 hours.', 'In (.125 hours).'], 'en'),
+    ).toBe(4)
+    expect(refused(['En 1,5 minutos.', 'En ,125 horas.'], 'es')).toBe(2)
   })
 
   it('reads a time or a ratio as no number, and a range as two', () => {
@@ -233,23 +222,14 @@ describe('the check of the texts', () => {
     expect(keys(unmatchedParameters(english, spanish))).toEqual(['lost', 'misspelt'])
   })
 
-  it('lets a Spanish plural form name any parameter of its English forms or the count, and no other', () => {
-    const english = {
-      'match.one': 'One account matched',
-      'match.other': '{count} accounts matched in {organisation}',
-      'tally.one': 'One item',
-      'tally.other': 'Several items',
-      'item.other': '{count} items',
-    }
+  it('leaves plural forms to the views that fill them', () => {
+    const english = { 'match.other': '{count} accounts matched', 'item.other': '{count} items' }
     const spanish = {
-      'match.one': 'Una cuenta coincidió',
+      'match.one': 'Una cuenta coincidió en {organisation}',
       'match.other': '{count} cuentas coincidieron en {organisation}',
-      'tally.one': 'Un elemento',
-      'tally.other': '{count} elementos',
-      'item.one': '{cuont} elemento',
-      'item.other': '{count} elementos',
+      'item.one': 'Un elemento',
     }
 
-    expect(keys(unmatchedParameters(english, spanish))).toEqual(['item.one'])
+    expect(unmatchedParameters(english, spanish)).toEqual([])
   })
 })
