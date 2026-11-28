@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { CONTRACT_ROLES, CONTRACT_ROUTES, CONTRACT_VALUES } from '@workspace/kernel'
 
+import { textWithValues } from '../../../../../contract-text.test-support'
 import { expectEachCodeMarksItsField } from '../../../../../error-fields.test-support'
 import { expectFieldFacts, renderWithFacts } from '../../../../../field-facts.test-support'
 import { bart, opal, una } from '../../../../../platform/__fixtures__/accounts'
@@ -339,13 +340,18 @@ describe('AccountView', () => {
   })
 
   it.each([
-    ['name', 'name-required', 'console.account.name.name-input'],
-    ['name', 'name-too-long', 'console.account.name.name-input'],
-    ['email', 'email-invalid', 'console.account.email.email-input'],
-    ['email', 'email-taken', 'console.account.email.email-input'],
+    ['name', 'name-required', 'console.account.name.name-input', {}],
+    [
+      'name',
+      'name-too-long',
+      'console.account.name.name-input',
+      { maxLength: CONTRACT_VALUES['profile.name'].maxLength },
+    ],
+    ['email', 'email-invalid', 'console.account.email.email-input', {}],
+    ['email', 'email-taken', 'console.account.email.email-input', {}],
   ] as const)(
     'shows the %s error %s under the field it concerns, marked invalid',
-    (area, code, field) => {
+    (area, code, field, values) => {
       renderView({ errors: { [area]: code } })
 
       const error = byId(`console.account.${area}.error`)
@@ -353,10 +359,7 @@ describe('AccountView', () => {
 
       expect(error.getAttribute('data-code')).toBe(code)
       expect(error.textContent).toBe(
-        en[`console.account.action-error.${code}`].replace(
-          '{maxLength}',
-          String(CONTRACT_VALUES['profile.name'].maxLength),
-        ),
+        textWithValues(en[`console.account.action-error.${code}`], values),
       )
       expect(input.getAttribute('aria-invalid')).toBe('true')
       expect(input.getAttribute('aria-describedby')).toBe(error.id)

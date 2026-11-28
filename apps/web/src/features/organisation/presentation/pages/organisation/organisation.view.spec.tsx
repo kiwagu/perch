@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { identityIdFactory, invitationIdFactory, noteIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
 
+import { type TextValues, textWithValues } from '../../../../../contract-text.test-support'
 import { expectEachCodeMarksItsField } from '../../../../../error-fields.test-support'
 import { expectFieldFacts, renderWithFacts } from '../../../../../field-facts.test-support'
 import en from '../../i18n/organisation.en.json'
@@ -175,10 +176,9 @@ describe('OrganisationView without memberships', () => {
     )
     expect(
       screen.getByText(
-        en['organisation.create.key-hint'].replace(
-          '{maxLength}',
-          String(CONTRACT_VALUES['organisation-key'].maxLength),
-        ),
+        textWithValues(en['organisation.create.key-hint'], {
+          maxLength: CONTRACT_VALUES['organisation-key'].maxLength,
+        }),
       ),
     ).toBeTruthy()
 
@@ -217,6 +217,15 @@ describe('OrganisationView without memberships', () => {
       ['data:OFFLINE', 'failed', 'organisation.error.failed'],
     ]
 
+    const valuesOf: Readonly<Record<string, TextValues>> = {
+      'organisation.error.key-invalid': {
+        maxLength: CONTRACT_VALUES['organisation-key'].maxLength,
+      },
+      'organisation.error.name-too-long': {
+        maxLength: CONTRACT_VALUES['organisation-name'].maxLength,
+      },
+    }
+
     for (const [refusal, code, key] of cases) {
       rerender({
         organisations: [],
@@ -228,14 +237,7 @@ describe('OrganisationView without memberships', () => {
       const error = screen.getByTestId('organisation.create.error')
 
       expect(error.getAttribute('data-code')).toBe(code)
-      expect(error.textContent).toBe(
-        en[key].replace(
-          '{maxLength}',
-          key === 'organisation.error.key-invalid'
-            ? String(CONTRACT_VALUES['organisation-key'].maxLength)
-            : String(CONTRACT_VALUES['organisation-name'].maxLength),
-        ),
-      )
+      expect(error.textContent).toBe(textWithValues(en[key], valuesOf[key] ?? {}))
     }
   })
 
@@ -465,10 +467,9 @@ describe('OrganisationView of a member', () => {
       'text-too-long',
     )
     expect(screen.getByTestId('organisation.notes.error').textContent).toBe(
-      en['organisation.error.text-too-long'].replace(
-        '{maxLength}',
-        String(CONTRACT_VALUES['note.text'].maxLength),
-      ),
+      textWithValues(en['organisation.error.text-too-long'], {
+        maxLength: CONTRACT_VALUES['note.text'].maxLength,
+      }),
     )
   })
 
