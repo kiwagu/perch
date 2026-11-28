@@ -5,9 +5,9 @@
  * never sends away an account its roles name (`authenticated` sends a guest to sign in, so its
  * roles leave `guest` out; `guest` sends a signed-in account away, so its roles name `guest`
  * alone); an anchor's `roles` are among those its screen's bindings serve (the frame, which has
- * no binding, aside); a link to a route that neither a guest nor any signed-in account opens
- * (its roles name neither `guest` nor `identity`) is shown to no device the route refuses: every
- * restriction above the link (its own `roles`, those of each anchor it is declared under, and
+ * no binding, aside); a link to a route is shown to no device the route refuses (a control that
+ * runs an action before it navigates may change who the device is, so it is held so only to a
+ * route that neither a guest nor any signed-in account opens): every restriction above the link (its own `roles`, those of each anchor it is declared under, and
  * the roles its screen's bindings serve, the frame aside) admits a device by the roles it holds
  * together (`heldRoles`), so a device every restriction admits holds a role the route serves; and
  * the binding at `/$` serves every account, so its roles name `guest` and `identity`.
@@ -194,7 +194,13 @@ function fewestRoles(
   )
 }
 
-/** A link to a route some roles alone open, shown to no device the route refuses. */
+/**
+ * A link to a route, shown to no device the route refuses. An action a control (not a link) runs
+ * before a route in its bindings may change who the device is when it navigates there (a
+ * sign-out, then the sign-in page), so such a route is held only when some roles alone open it.
+ * The bindings are read in the order written; a list whose flow runs one of them by mode is read
+ * the same way.
+ */
 function linkProblems(
   declared: DeclaredAnchor,
   routes: ReadonlyMap<string, Binding>,
@@ -202,11 +208,20 @@ function linkProblems(
 ): Problem[] {
   const { def, at } = declared
   const restrictions = restrictionsOf(declared)
+  const refs = bindingRefsOf(def)
 
-  return bindingRefsOf(def).flatMap(({ ref, at: refAt }) => {
+  return refs.flatMap(({ ref, at: refAt }, index) => {
     const binding = 'route' in ref ? routes.get(ref.route) : undefined
+    const afterAction =
+      def.kind !== 'link' && refs.slice(0, index).some((before) => 'action' in before.ref)
 
-    if (binding === undefined || !isRoleLimited(binding)) {
+    if (binding === undefined || (afterAction && !isRoleLimited(binding))) {
+      return []
+    }
+
+    const refused = refusedViewer(restrictions, binding)
+
+    if (refused === undefined) {
       return []
     }
 
@@ -214,12 +229,6 @@ function linkProblems(
 
     if (restrictions.length === 0) {
       return [inScreens(at, `a link to ${serves}, names who sees it: roles`)]
-    }
-
-    const refused = refusedViewer(restrictions, binding)
-
-    if (refused === undefined) {
-      return []
     }
 
     const shown = refused.has(GUEST) ? refused : fewestRoles(restrictions, def.roles ?? [], refused)

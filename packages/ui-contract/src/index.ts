@@ -245,6 +245,11 @@ export {
 } from './routes'
 export {
   formatScenario,
+  GROUP_MARK,
+  groupOf,
+  letterOf,
+  namedAloneIn,
+  onwardFrom,
   parseScenario,
   type Reference,
   referencesIn,
@@ -254,6 +259,8 @@ export {
   type ScenarioProblem,
   scenarioHeaderSchema,
   scenarioSchema,
+  sizingStepsOf,
+  stopCountOf,
 } from './scenarios'
 export {
   actionParamsSchema,
