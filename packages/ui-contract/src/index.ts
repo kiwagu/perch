@@ -259,6 +259,8 @@ export {
   type ScenarioProblem,
   scenarioHeaderSchema,
   scenarioSchema,
+  sizingStepsOf,
+  stopCountsIn,
 } from './scenarios'
 export {
   actionParamsSchema,

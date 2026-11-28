@@ -14,6 +14,10 @@ const printed = (contract = sampleContract()): string[] =>
 /** The file of the sample's first scenario, as a problem names it. */
 const FILE = 'tests/e2e/scenarios/sample/base/thing.md'
 
+/** The problem of a group, at the letter `group`, that no step sizes. */
+const unsizedOf = (group: string): string =>
+  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and stops at an invariant's count: until [invariant:<name>.<value>]`
+
 /** The sample with a further binding of its screen, at `/sample/$key/edit`, beside its first. */
 function withFurtherBinding(): Contract {
   const contract = sampleContract()
@@ -258,7 +262,7 @@ describe('scenariosProblems', () => {
       'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
     }
     scenario.devices = { A: 'member', 'B+': 'member' }
-    const unsized = `${FILE}:1: devices["B+"]: the group B+ is sized by a step that names its devices together, "devices <X> onward" with X at or before B, and an invariant's count: [invariant:<name>.<value>]`
+    const unsized = unsizedOf('B')
 
     expect(printed(contract)).toEqual([unsized])
 
@@ -282,13 +286,52 @@ describe('scenariosProblems', () => {
       'On devices C onward in turn, sign in',
       'On device A, see [invariant:seat-limit.limit] seats',
     ]
-    const unsized = `${FILE}:1: devices["C+"]: the group C+ is sized by a step that names its devices together, "devices <X> onward" with X at or before C, and an invariant's count: [invariant:<name>.<value>]`
+    const unsized = unsizedOf('C')
 
     expect(printed(contract)).toEqual([unsized])
 
     scenario.steps = ['On devices B onward in turn, sign in until [invariant:seat-limit.limit] are']
 
     expect(printed(contract)).toEqual([unsized])
+
+    scenario.steps = [
+      'On devices C onward in turn, see [invariant:seat-limit.limit] seats, sign in',
+    ]
+
+    expect(printed(contract)).toEqual([unsized])
+
+    scenario.steps = ['Then on devices C onward, sign in until [invariant:seat-limit.limit] are']
+
+    expect(printed(contract)).toEqual([unsized])
+  })
+  it('wants one step to size the group, by one count', () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+
+    contract.screens.platform.invariants = {
+      'seat-limit': {
+        rule: 'At most {limit} seats.',
+        refuses: 'saved',
+        values: { limit: 3, spare: 1 },
+      },
+    }
+    scenario.devices = { A: 'member', 'C+': 'member' }
+    scenario.steps = [
+      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are',
+      'On devices A onward in turn, sign out until [invariant:seat-limit.spare] are',
+    ]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: devices["C+"]: the group C+ is sized by one step, and steps[0] and steps[1] both size it`,
+    ])
+
+    scenario.steps = [
+      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] or [invariant:seat-limit.spare] are',
+    ]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: sizes the group C+ by 2 counts after "until": name one`,
+    ])
   })
   it("names the group's devices after its first only together", () => {
     const contract = sampleContract()
@@ -302,12 +345,14 @@ describe('scenariosProblems', () => {
       'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are',
       'On device E, open the page; device C and device A wait',
       'On devices D onward, close it',
+      'Take browser G offline',
     ]
     scenario.expected = ["Device F's page is closed"]
 
     expect(printed(contract)).toEqual([
       `${FILE}:1: steps[1]: names device E alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
       `${FILE}:1: steps[2]: names device D alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
+      `${FILE}:1: steps[3]: names device G alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
       `${FILE}:1: expected[0]: names device F alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
     ])
   })

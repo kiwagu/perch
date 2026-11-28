@@ -137,6 +137,26 @@ describe('activityCoverage', () => {
 
     expect(walkedIn(contract)).toEqual([1])
   })
+  it('walks a text for devices named together from the place each of them is at', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On device C, open [/other]',
+      'On devices C onward in turn, click [sample.save-button]',
+      'On device D, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+
+    expect(walkedIn(contract)).toEqual([1])
+
+    scenario.steps = [
+      'On device C, open [/other]',
+      'On devices C onward in turn, follow [sample.home-link]',
+      'On device D, click [sample.save-button]',
+    ]
+
+    expect(walkedIn(contract)).toEqual([2])
+  })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(
       walkedIn(

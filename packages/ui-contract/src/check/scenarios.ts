@@ -20,10 +20,11 @@ import {
   groupOf,
   letterOf,
   lettersNamedIn,
-  onwardFrom,
   type Reference,
   referencesIn,
   type Scenario,
+  sizingStepsOf,
+  stopCountsIn,
 } from '../scenarios'
 
 import { anchorCarries, type Carried } from './carries'
@@ -119,23 +120,31 @@ function unknownCount(contract: Contract, reference: string, raw: string): strin
       : `${raw} is a duration: a scenario names an invariant's count`
 }
 
-/**
- * Whether a step sizes the group whose letter is `group`: it names the group's devices together
- * from that letter or one of the cast before it (`devices <X> onward`) and an invariant's count.
- */
-const sizesGroup = (scenario: Scenario, group: string): boolean => {
-  const letters = Object.keys(scenario.devices).map(letterOf)
+/** Why the steps at `sizing` do not size the group `group` (`D+`) once, if they do not. */
+function sizingProblems(
+  group: string,
+  sizing: readonly number[],
+  problem: (at: readonly PropertyKey[], message: string) => Problem,
+): Problem[] {
+  const steps = sizing.map((index) => `steps[${index}]`)
 
-  return scenario.steps.some((step) => {
-    const from = onwardFrom(step)
+  if (steps.length === 0) {
+    return [
+      problem(
+        ['devices', group],
+        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and stops at an invariant's count: until [invariant:<name>.<value>]`,
+      ),
+    ]
+  }
 
-    return (
-      from !== undefined &&
-      from <= group &&
-      letters.includes(from) &&
-      referencesIn(step).references.some(({ kind }) => kind === 'invariant')
-    )
-  })
+  return steps.length === 1
+    ? []
+    : [
+        problem(
+          ['devices', group],
+          `the group ${group} is sized by one step, and ${steps.slice(0, -1).join(', ')} and ${steps.at(-1) ?? ''} ${steps.length === 2 ? 'both' : 'all'} size it`,
+        ),
+      ]
 }
 
 /** The devices a text names alone inside the group whose letter is `group`. */
@@ -224,6 +233,7 @@ export function scenariosProblems(contract: Contract): Problem[] {
     const problem = (at: readonly PropertyKey[], message: string): Problem =>
       inFile(file, `${jsonPath(at)}: ${message}`, lineAt(lines, at))
     const { activity } = scenario
+    const sizing = sizingStepsOf(scenario)
 
     return [
       ...(activity === undefined || activities.has(activity)
@@ -233,21 +243,24 @@ export function scenariosProblems(contract: Contract): Problem[] {
         ...(has(contract.vocabulary.roles, role)
           ? []
           : [problem(['devices', device], `"${role}" is not a role of the contract`)]),
-        ...(device.endsWith(GROUP_MARK) && !sizesGroup(scenario, letterOf(device))
-          ? [
-              problem(
-                ['devices', device],
-                `the group ${device} is sized by a step that names its devices together, "devices <X> onward" with X at or before ${letterOf(device)}, and an invariant's count: [invariant:<name>.<value>]`,
-              ),
-            ]
-          : []),
+        ...(device.endsWith(GROUP_MARK) ? sizingProblems(device, sizing, problem) : []),
       ]),
       ...textsOf(scenario).flatMap(({ text, at }) => {
         const { references, problems } = referencesIn(text)
         const group = groupOf(scenario.devices)
         const first = group === undefined ? '' : letterOf(group)
 
+        const counts = at[0] === 'steps' && sizing.includes(Number(at[1])) ? stopCountsIn(text) : []
+
         return [
+          ...(counts.length > 1
+            ? [
+                problem(
+                  at,
+                  `sizes the group ${group ?? ''} by ${counts.length} counts after "until": name one`,
+                ),
+              ]
+            : []),
           ...namedInside(text, group === undefined ? undefined : first).map((letter) =>
             problem(
               at,

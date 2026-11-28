@@ -22,19 +22,17 @@ const camel = (name: string): string =>
 const upFrom = (id: string): string => '../'.repeat(id.split('/').length - 1)
 
 /**
- * A single guest browser starts on a bare page; any other scenario starts signed in, a group of
- * devices (`D+`) being several browsers.
+ * A single guest browser starts on a bare page; a cast with a group of devices (`D+`) on a bare
+ * page and fresh browsers, its steps signing each in; any other scenario starts signed in.
  */
 const fixturesOf = (devices: Scenario['devices']): string => {
-  const entries = Object.entries(devices)
-  const [only] = entries
+  const roles = Object.values(devices)
 
-  return entries.length === 1 &&
-    only !== undefined &&
-    only[1] === 'guest' &&
-    groupOf(devices) === undefined
-    ? '{ page }'
-    : '{ page, signedIn }'
+  if (groupOf(devices) !== undefined) {
+    return '{ page, freshDevices }'
+  }
+
+  return roles.length === 1 && roles[0] === 'guest' ? '{ page }' : '{ page, signedIn }'
 }
 
 /**
