@@ -76,7 +76,7 @@ const checkAccess: ReferenceRule = {
   id: 'check-access',
   title: 'The check of who a route serves',
   text: [
-    "No binding's `guard` sends away an account its `roles` name (`authenticated` with `guest`, or `guest` with any other role), an anchor's `roles` are among those its screen's bindings serve (the frame aside), a link to a route whose roles name neither `guest` nor `identity` is shown to no device the route refuses: every restriction above it (its own `roles`, those of each anchor it is declared under, and its screen's, the frame aside) admits a device by the roles it holds together, so one restriction naming only roles the route serves is enough, wherever it sits on the chain, and the binding at `/$` names `guest` and `identity` (`accessProblems`; see the rule `roles`).",
+    "No binding's `guard` sends away an account its `roles` name (`authenticated` with `guest`, or `guest` with any other role), an anchor's `roles` are among those its screen's bindings serve (the frame aside), a link to a route is shown to no device the route refuses (a control that runs an action before the route in its bindings, read in their order, only when some roles alone open the route, since the action may change who the device is; a link always): every restriction above it (its own `roles`, those of each anchor it is declared under, and its screen's, the frame aside) admits a device by the roles it holds together, so one restriction naming only roles the route serves is enough, wherever it sits on the chain, and the binding at `/$` names `guest` and `identity` (`accessProblems`; see the rule `roles`).",
   ].join('\n\n'),
   keys: ['screen.bindings.roles', 'screen.anchors.<name>.roles'],
 }

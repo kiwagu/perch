@@ -415,6 +415,15 @@ describe('the notices of a platform action', () => {
   })
 })
 
+describe("a scenario's cast sized by an invariant's count", () => {
+  it('tells an agent how a scenario names a count and sizes a group of devices by it', () => {
+    const built = buildManifest({ ...fixtureContract(), product: PRODUCT, now: NOW })
+
+    expect(built.contract.instructions.scenarios).toContain('[invariant:<name>.<value>]')
+    expect(built.contract.instructions.scenarios).toContain('a group, `D+`')
+  })
+})
+
 describe('a field that starts with a search parameter', () => {
   it('carries the binding on the field, and tells an agent how to read it', () => {
     const base = fixtureContract()
