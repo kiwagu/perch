@@ -327,7 +327,8 @@ mail, held to its declaration), `deleteAccount` (presses the button of `user.del
 confirms the frame's question, checked for its code `delete-account`) and `accountDeleted` (the
 page's message once the account is gone).
 `src/support/device-limit.ts`: an account at its limit of devices and a sign-in past it:
-`DEVICE_LIMIT` (the contract's `device-limit`), `signInDevicesCOnward` (signs the account in on
+`DEVICE_LIMIT` (the contract's `device-limit`), `DEVICE_LIMIT_TIMEOUT_MS` (a test's budget, grown
+by a share per device), `signInDevicesCOnward` (signs the account in on
 devices C onward in turn until, with device A, it is at that limit, each synced on `user.profile`,
 the first, device C, with its sync socket routed through the test), `submitSignIn` (submits the
 sign-in form without waiting for its answer), `deviceLimitDialog` (the dialog asking whether to

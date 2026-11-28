@@ -5,6 +5,7 @@ import { CONTRACT_ROUTES } from '@workspace/kernel'
 import { generate } from '../../support/data'
 import {
   DEVICE_LIMIT,
+  DEVICE_LIMIT_TIMEOUT_MS,
   deviceLimitDialog,
   expectDeviceCSignedOut,
   signInDevicesCOnward,
@@ -19,9 +20,9 @@ test.describe('Confirm a sign-in past the device limit once a place freed', {
     page,
     freshDevices,
   }) => {
-    // One device more than the limit signs in, each waiting for its sync channel (18 s alone on
-    // the dev host when last measured): the default budget is not enough when other runs load it.
-    test.slow()
+    // One device more than the limit signs in, each waiting for its sync channel: the budget
+    // grows with the limit.
+    test.setTimeout(DEVICE_LIMIT_TIMEOUT_MS)
 
     const data = { ...generate.account(), name: generate.name() }
 

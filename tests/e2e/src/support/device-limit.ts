@@ -19,6 +19,14 @@ export const DEVICE_LIMIT = CONTRACT_INVARIANTS['device-limit'].limit
 /** Devices C onward: with device A, as many devices as an account may be signed in on at once. */
 const DEVICES_C_ONWARD = DEVICE_LIMIT - 1
 
+/**
+ * The budget of a test that signs in one device more than the limit, each waiting for its sync
+ * channel before the next: Playwright's default 30 seconds for the steps around them, and 6
+ * seconds per device (about 1.6 seconds each alone on the dev host when last measured; other runs
+ * load it), so the budget follows the contract's limit.
+ */
+export const DEVICE_LIMIT_TIMEOUT_MS = 30_000 + (DEVICE_LIMIT + 1) * 6_000
+
 /** Device C, the first of devices C onward, and its network, which the test may take offline. */
 export interface DeviceC {
   readonly page: Page
