@@ -34,7 +34,7 @@ function writtenNumbers(text: string, locale: Locale): { written: string; value:
   const groups = `[${group.replace(/[.\\\]^-]/g, '\\$&')}]`
   const decimals = `(?:\\${decimal}\\d+)?`
   const pattern = new RegExp(
-    `\\d+(?::\\d+)+|\\d{1,3}(?:${groups}\\d{3})+${decimals}(?!\\d)|\\d+${decimals}`,
+    `(?:\\d+|#)(?::(?:\\d+|#))+|\\d{1,3}(?:${groups}\\d{3})+${decimals}(?!\\d)|\\d+${decimals}`,
     'g',
   )
 
@@ -52,8 +52,8 @@ function writtenNumbers(text: string, locale: Locale): { written: string; value:
 
 /**
  * Every number a contract declares, with the names it declares it by: each numeric keyword of each
- * value (its lengths and bounds), each invariant's counts, and each window in each unit where it is
- * a whole number or has at most two decimals (90 seconds is also 1.5 minutes).
+ * value (its lengths and bounds), each invariant's counts, and each window in each unit (90 seconds is
+ * also 1.5 minutes; a share no text can write exactly, as 10 seconds is of a minute, never matches).
  */
 function declaredNumbers(
   values: Records,
@@ -80,11 +80,7 @@ function declaredNumbers(
 
       if (key.endsWith('Ms')) {
         for (const [unit, milliseconds] of UNITS) {
-          const hundredths = (value * 100) / milliseconds
-
-          if (Number.isInteger(hundredths)) {
-            add(hundredths / 100, `${name}.${key} in ${unit}`)
-          }
+          add(value / milliseconds, `${name}.${key} in ${unit}`)
         }
       } else {
         add(value, `${name}.${key}`)
@@ -98,10 +94,13 @@ function declaredNumbers(
 /** The numbers this app's contract declares. */
 const CONTRACT_NUMBERS = declaredNumbers(CONTRACT_VALUES, CONTRACT_INVARIANTS)
 
-/** Each text that writes a number the contract declares, with the names it is declared by. */
+/**
+ * Each text that writes a number the contract declares, with the names it is declared by. A
+ * parameter is read as a mark (`#`) that is no number but still joins a time ("{hour}:30").
+ */
 function restated(catalog: Catalog, locale: Locale, declared = CONTRACT_NUMBERS): string[] {
   return Object.entries(catalog).flatMap(([key, text]) =>
-    writtenNumbers(text.replace(/\{\w+\}/g, ''), locale).flatMap(({ written, value }) => {
+    writtenNumbers(text.replace(/\{\w+\}/g, '#'), locale).flatMap(({ written, value }) => {
       const names = declared.get(value)
 
       return names === undefined
@@ -123,8 +122,9 @@ const groupOf = (key: string): string | undefined =>
 
 /**
  * Each Spanish text that names other parameters than its English text, where a line that lost its
- * parameter in one language would go on saying the number it was written with. A plural form is
- * held to the parameters of its whole English group, and may leave out the count it is chosen by.
+ * parameter in one language would go on saying the number it was written with. A plural form may
+ * name any parameter of its English group, or the count it is chosen by, and leave any out: which
+ * of them a contract-backed line must keep, its call site's view spec holds.
  */
 function unmatchedParameters(english: Catalog, spanish: Catalog): string[] {
   return Object.entries(spanish).flatMap(([key, text]) => {
@@ -142,8 +142,10 @@ function unmatchedParameters(english: Catalog, spanish: Catalog): string[] {
     const wanted = new Set(bases.flatMap((base) => [...parametersOf(base)]))
     const named = parametersOf(text)
     const fits =
-      [...named].every((name) => wanted.has(name)) &&
-      [...wanted].every((name) => named.has(name) || (group !== undefined && name === 'count'))
+      group === undefined
+        ? [...named].every((name) => wanted.has(name)) &&
+          [...wanted].every((name) => named.has(name))
+        : [...named].every((name) => wanted.has(name) || name === 'count')
     const list = (names: ReadonlySet<string>): string => [...names].sort().join(', ')
 
     return fits
@@ -178,6 +180,7 @@ describe('the check of the texts', () => {
     {
       checks: { limit: 3, windowMs: 25_000 },
       sends: { windowMs: 90_000 },
+      slow: { windowMs: 450_000 },
       mails: { windowMs: 2 * DAY },
     },
   )
@@ -205,12 +208,13 @@ describe('the check of the texts', () => {
   })
 
   it('reads a window in a fraction of a unit, as each language writes it', () => {
-    expect(refused(['Try again in 1.5 minutes.'], 'en')).toBe(1)
+    expect(refused(['Try again in 1.5 minutes.', 'Try again in 0.125 hours.'], 'en')).toBe(2)
     expect(refused(['Vuelve a intentarlo en 1,5 minutos.'], 'es')).toBe(1)
   })
 
   it('reads a time or a ratio as no number, and a range as two', () => {
     expect(refused(['Maintenance starts at 10:30.', 'At 10:30:15, shown 16:9.'], 'en')).toBe(0)
+    expect(refused(['Maintenance starts at {hour}:30.', 'At 10:{minute}.'], 'en')).toBe(0)
     expect(refused(['From 10-30 characters.', 'From 10/30.'], 'en')).toBe(4)
   })
 
@@ -229,19 +233,23 @@ describe('the check of the texts', () => {
     expect(keys(unmatchedParameters(english, spanish))).toEqual(['lost', 'misspelt'])
   })
 
-  it('lets a Spanish plural form leave out the count of its English forms, and nothing else', () => {
+  it('lets a Spanish plural form name any parameter of its English forms or the count, and no other', () => {
     const english = {
-      'match.one': '{count} account in {name}',
-      'match.other': '{count} accounts in {name}',
+      'match.one': 'One account matched',
+      'match.other': '{count} accounts matched in {organisation}',
+      'tally.one': 'One item',
+      'tally.other': 'Several items',
       'item.other': '{count} items',
     }
     const spanish = {
-      'match.one': 'Una cuenta en {name}',
-      'match.other': '{count} cuentas',
+      'match.one': 'Una cuenta coincidió',
+      'match.other': '{count} cuentas coincidieron en {organisation}',
+      'tally.one': 'Un elemento',
+      'tally.other': '{count} elementos',
       'item.one': '{cuont} elemento',
       'item.other': '{count} elementos',
     }
 
-    expect(keys(unmatchedParameters(english, spanish))).toEqual(['match.other', 'item.one'])
+    expect(keys(unmatchedParameters(english, spanish))).toEqual(['item.one'])
   })
 })
