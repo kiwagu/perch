@@ -13,7 +13,7 @@ data:
 ---
 # Sign in past the number of devices an account may be signed in on
 
-Where: [screen:user.sign-in] on device B, and [screen:user.profile] on device A and devices C onward, each another browser
+Where: [screen:user.sign-in] on device B, and [screen:user.profile] on device A and devices C onward, each another browser, while [invariant:device-limit.limit] is three or more
 
 ## Scenario: A sign-in past the account's limit asks first and, once confirmed, signs out the device seen least recently rather than the one signed in first, which learns why when it connects again
 
@@ -34,5 +34,5 @@ Where: [screen:user.sign-in] on device B, and [screen:user.profile] on device A 
 - After step 6 [user.sign-in.device-limit-dialog] is gone and device B is still on [screen:user.sign-in]
 - After step 7 [user.sign-in.device-limit-dialog] carries [code:device-limit] again
 - After step 8 device B is on [screen:user.profile]
-- After step 9 [device.list] holds one [device.list.session-item] more than [invariant:device-limit.limit]: device B's in [state:current], device C's in [state:revoked], and device A's and every other device's in neither
+- After step 9 [device.list] holds one [device.list.session-item] more than [invariant:device-limit.limit]: device B's in [state:current], device C's, the second in sign-in order, in [state:revoked], and device A's and every other device's in neither
 - After step 10 device C is on [screen:user.sign-in] once it connects again, where [user.sign-in.notice-message] carries [code:device-limit-elsewhere]
