@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 
-import type { Scenario } from '@workspace/ui-contract'
+import { groupOf, type Scenario } from '@workspace/ui-contract'
 
 export interface ScaffoldOptions {
   /** The scenario's id, written into the test's first line so each names the other. */
@@ -21,11 +21,20 @@ const camel = (name: string): string =>
 /** The way from the test of `id` up to `tests/e2e/src`, where `support/` sits. */
 const upFrom = (id: string): string => '../'.repeat(id.split('/').length - 1)
 
-/** A single guest browser starts on a bare page; any other scenario starts signed in. */
+/**
+ * A single guest browser starts on a bare page; any other scenario starts signed in, a group of
+ * devices (`D+`) being several browsers.
+ */
 const fixturesOf = (devices: Scenario['devices']): string => {
-  const roles = Object.values(devices)
+  const entries = Object.entries(devices)
+  const [only] = entries
 
-  return roles.length === 1 && roles[0] === 'guest' ? '{ page }' : '{ page, signedIn }'
+  return entries.length === 1 &&
+    only !== undefined &&
+    only[1] === 'guest' &&
+    groupOf(devices) === undefined
+    ? '{ page }'
+    : '{ page, signedIn }'
 }
 
 /**

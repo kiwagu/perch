@@ -239,12 +239,15 @@ describe('scenariosProblems', () => {
     firstScenario(contract).steps = [
       'Sign in until [invariant:seat-limit.limit] seats are taken',
       'Wait [invariant:seat-limit.window], then [invariant:gone.limit] and [invariant:seat-limit.size]',
+      'And [invariant:seat-limit.limit.extra], [invariant:seat-limit]',
     ]
 
     expect(printed(contract)).toEqual([
       "tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [invariant:seat-limit.window] is a duration: a scenario names an invariant's count",
       'tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [invariant:gone.limit] names no invariant of the platform',
       'tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [invariant:seat-limit.size] names no value of the invariant seat-limit',
+      'tests/e2e/scenarios/sample/base/thing.md:1: steps[2]: [invariant:seat-limit.limit.extra] is not <name>.<value>',
+      'tests/e2e/scenarios/sample/base/thing.md:1: steps[2]: [invariant:seat-limit] is not <name>.<value>',
     ])
   })
   it("wants a group of devices sized by a step that names an invariant's count", () => {

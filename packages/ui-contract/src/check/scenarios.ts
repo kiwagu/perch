@@ -97,7 +97,13 @@ export function referenceResolver(
 
 /** Why `<name>.<value>` is no count an invariant of the platform declares, or undefined. */
 function unknownCount(contract: Contract, reference: string, raw: string): string | undefined {
-  const [name = '', value = ''] = reference.split('.')
+  const parts = reference.split('.')
+  const [name = '', value = ''] = parts
+
+  if (parts.length !== 2 || name === '' || value === '') {
+    return `${raw} is not <name>.<value>`
+  }
+
   const invariant = own(contract.screens.platform.invariants ?? {}, name)
 
   if (invariant === undefined) {

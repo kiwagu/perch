@@ -245,6 +245,11 @@ export {
 } from './routes'
 export {
   formatScenario,
+  GROUP_MARK,
+  groupOf,
+  letterOf,
+  lettersNamedIn,
+  onwardFrom,
   parseScenario,
   type Reference,
   referencesIn,

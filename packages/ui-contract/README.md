@@ -134,6 +134,10 @@ links to as `contract/REFERENCE.md#<slug>`.
     `validateAgainst(file, schema, data)`.
   - `referencesIn(text)`: the bracket references of a scenario's text, in the order the text
     writes them (`contract/REFERENCE.md#rule-scenario-brackets`).
+  - A scenario's cast and its group (`D+`): `GROUP_MARK`, `letterOf(key)`, `groupOf(devices)`,
+    `onwardFrom(text)` (the letter of `devices <X> onward`) and `lettersNamedIn(text)`, shared by
+    the check, the parser, the coverage's walk and the scaffold
+    (`contract/REFERENCE.md#rule-scenario-format`).
   - The contract check: `checkContract(root)` loads the contract files, the activities and the
     scenarios (stopping at their own problems), then runs the cross-checks, `schemaDrift`,
     `referenceDrift` and `referenceLinkProblems`, sorted by file and line; `loadContract(root)`
