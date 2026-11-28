@@ -52,6 +52,15 @@ describe('scaffoldTest', () => {
     expect(
       scaffoldTest({ ...signUp, devices: { A: 'guest', B: 'guest' } }, { scenarioId: signUp.id }),
     ).toContain('async ({ page, signedIn }) =>')
+    expect(
+      scaffoldTest({ ...signUp, devices: { 'A+': 'guest' } }, { scenarioId: signUp.id }),
+    ).toContain('async ({ page, freshDevices }) =>')
+    expect(
+      scaffoldTest(
+        { ...signUp, devices: { A: 'identity', B: 'guest', 'C+': 'identity' } },
+        { scenarioId: signUp.id },
+      ),
+    ).toContain('async ({ page, freshDevices }) =>')
   })
 
   it('writes the skeleton of the sample', () => {
