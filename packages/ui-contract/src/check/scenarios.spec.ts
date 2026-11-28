@@ -16,7 +16,7 @@ const FILE = 'tests/e2e/scenarios/sample/base/thing.md'
 
 /** The problem of a group, at the letter `group`, that no step sizes. */
 const unsizedOf = (group: string): string =>
-  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and stops at an invariant's count: until [invariant:<name>.<value>]`
+  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and ends at an invariant's count: until <words> [invariant:<name>.<value>] <words>`
 
 /** The sample with a further binding of its screen, at `/sample/$key/edit`, beside its first. */
 function withFurtherBinding(): Contract {
@@ -329,11 +329,15 @@ describe('scenariosProblems', () => {
       'On devices C onward in turn, sign in until [invariant:seat-limit.limit] or [invariant:seat-limit.spare] are',
     ]
 
-    expect(printed(contract)).toEqual([
-      `${FILE}:1: steps[0]: sizes the group C+ by 2 counts after "until": name one`,
-    ])
+    expect(printed(contract)).toEqual([unsizedOf('C')])
+
+    scenario.steps = [
+      'On devices C onward in turn, wait until [sample.save-button] carries [code:saved], then see [invariant:seat-limit.limit] seats',
+    ]
+
+    expect(printed(contract)).toEqual([unsizedOf('C')])
   })
-  it("names the group's devices after its first only together", () => {
+  it("names the group's devices only together, its first one included", () => {
     const contract = sampleContract()
     const scenario = firstScenario(contract)
 
@@ -349,11 +353,15 @@ describe('scenariosProblems', () => {
     ]
     scenario.expected = ["Device F's page is closed"]
 
+    const alone = (at: string, letter: string): string =>
+      `${FILE}:1: ${at}: names device ${letter} alone, inside the group C+: its devices are named only together, as "devices C onward"`
+
     expect(printed(contract)).toEqual([
-      `${FILE}:1: steps[1]: names device E alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
-      `${FILE}:1: steps[2]: names device D alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
-      `${FILE}:1: steps[3]: names device G alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
-      `${FILE}:1: expected[0]: names device F alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
+      alone('steps[1]', 'E'),
+      alone('steps[1]', 'C'),
+      alone('steps[2]', 'D'),
+      alone('steps[3]', 'G'),
+      alone('expected[0]', 'F'),
     ])
   })
   it('resolves a place named by a screen that has a binding', () => {

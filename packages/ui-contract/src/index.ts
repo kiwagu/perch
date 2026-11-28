@@ -248,7 +248,7 @@ export {
   GROUP_MARK,
   groupOf,
   letterOf,
-  lettersNamedIn,
+  namedAloneIn,
   onwardFrom,
   parseScenario,
   type Reference,
@@ -260,7 +260,7 @@ export {
   scenarioHeaderSchema,
   scenarioSchema,
   sizingStepsOf,
-  stopCountsIn,
+  stopCountOf,
 } from './scenarios'
 export {
   actionParamsSchema,

@@ -202,12 +202,17 @@ describe('accessProblems', () => {
       'sample.welcome-button': control({ route: '/welcome' }),
       'sample.console-button': control([{ action: 'platform.sign-out' }, { route: '/console' }]),
       'sample.early-button': control([{ route: '/welcome' }, { action: 'platform.sign-out' }]),
+      'sample.mixed-link': {
+        kind: 'link',
+        binding: [{ action: 'platform.sign-out' }, { route: '/welcome' }],
+      },
     })
 
     expect(printed(contract)).toEqual([
       `${SAMPLE} anchors["sample.welcome-button"].binding.route: "member" is shown a link to /welcome, which serves guest alone`,
       `${SAMPLE} anchors["sample.console-button"].binding[1].route: "member" is shown a link to /console, which serves operator alone`,
       `${SAMPLE} anchors["sample.early-button"].binding[0].route: "member" is shown a link to /welcome, which serves guest alone`,
+      `${SAMPLE} anchors["sample.mixed-link"].binding[1].route: "member" is shown a link to /welcome, which serves guest alone`,
     ])
   })
 

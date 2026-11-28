@@ -195,9 +195,11 @@ function fewestRoles(
 }
 
 /**
- * A link to a route, shown to no device the route refuses. An action an anchor runs before a
- * route in its bindings may change who the device is when it navigates there (a sign-out, then
- * the sign-in page), so such a route is held only when some roles alone open it.
+ * A link to a route, shown to no device the route refuses. An action a control (not a link) runs
+ * before a route in its bindings may change who the device is when it navigates there (a
+ * sign-out, then the sign-in page), so such a route is held only when some roles alone open it.
+ * The bindings are read in the order written; a list whose flow runs one of them by mode is read
+ * the same way.
  */
 function linkProblems(
   declared: DeclaredAnchor,
@@ -210,7 +212,8 @@ function linkProblems(
 
   return refs.flatMap(({ ref, at: refAt }, index) => {
     const binding = 'route' in ref ? routes.get(ref.route) : undefined
-    const afterAction = refs.slice(0, index).some((before) => 'action' in before.ref)
+    const afterAction =
+      def.kind !== 'link' && refs.slice(0, index).some((before) => 'action' in before.ref)
 
     if (binding === undefined || (afterAction && !isRoleLimited(binding))) {
       return []

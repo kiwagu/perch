@@ -19,12 +19,11 @@ import {
   GROUP_MARK,
   groupOf,
   letterOf,
-  lettersNamedIn,
+  namedAloneIn,
   type Reference,
   referencesIn,
   type Scenario,
   sizingStepsOf,
-  stopCountsIn,
 } from '../scenarios'
 
 import { anchorCarries, type Carried } from './carries'
@@ -132,7 +131,7 @@ function sizingProblems(
     return [
       problem(
         ['devices', group],
-        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and stops at an invariant's count: until [invariant:<name>.<value>]`,
+        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and ends at an invariant's count: until <words> [invariant:<name>.<value>] <words>`,
       ),
     ]
   }
@@ -146,10 +145,6 @@ function sizingProblems(
         ),
       ]
 }
-
-/** The devices a text names alone inside the group whose letter is `group`. */
-const namedInside = (text: string, group: string | undefined): string[] =>
-  group === undefined ? [] : lettersNamedIn(text).filter((letter) => letter > group)
 
 const isCarried = (kind: Reference['kind']): kind is Carried =>
   kind === 'code' || kind === 'state' || kind === 'value'
@@ -248,23 +243,13 @@ export function scenariosProblems(contract: Contract): Problem[] {
       ...textsOf(scenario).flatMap(({ text, at }) => {
         const { references, problems } = referencesIn(text)
         const group = groupOf(scenario.devices)
-        const first = group === undefined ? '' : letterOf(group)
-
-        const counts = at[0] === 'steps' && sizing.includes(Number(at[1])) ? stopCountsIn(text) : []
+        const first = group === undefined ? undefined : letterOf(group)
 
         return [
-          ...(counts.length > 1
-            ? [
-                problem(
-                  at,
-                  `sizes the group ${group ?? ''} by ${counts.length} counts after "until": name one`,
-                ),
-              ]
-            : []),
-          ...namedInside(text, group === undefined ? undefined : first).map((letter) =>
+          ...(first === undefined ? [] : namedAloneIn(text, first)).map((letter) =>
             problem(
               at,
-              `names device ${letter} alone, inside the group ${group ?? ''}: its devices after ${first} are named only together, as "devices ${first} onward"`,
+              `names device ${letter} alone, inside the group ${group ?? ''}: its devices are named only together, as "devices ${first ?? ''} onward"`,
             ),
           ),
           ...pairedIn(references).flatMap(({ reference, anchor }) => {

@@ -25,19 +25,21 @@ export const groupOf = (devices: Readonly<Record<string, string>>): string | und
 export const onwardFrom = (text: string): string | undefined =>
   /^On devices ([A-Z]) onward\b/.exec(text)?.[1]
 
-/** The invariants' counts a text stops at: those it names after its `until`. */
-export function stopCountsIn(text: string): Reference[] {
-  const until = /\buntil\b/.exec(text)
+/**
+ * The invariant's count a text ends at: its last clause is `until`, words with no bracket, the
+ * count, and words with no bracket nor `,`, `;` or `.` up to its end
+ * (`until the account is signed in on [invariant:device-limit.limit] devices`).
+ */
+export function stopCountOf(text: string): Reference | undefined {
+  const clause = /\buntil [^[\]]*(\[invariant:[^\]]*\])[^[\],;.]*$/.exec(text)
 
-  return until === null
-    ? []
-    : referencesIn(text.slice(until.index)).references.filter(({ kind }) => kind === 'invariant')
+  return clause?.[1] === undefined ? undefined : referencesIn(clause[1]).references[0]
 }
 
 /**
  * The indexes of the steps that size the cast's group: each opens with `On devices <X> onward`, X
- * a letter of the cast at or before the group's, and stops at an invariant's count. None when
- * the cast has no group.
+ * a letter of the cast at or before the group's, and ends at an invariant's count
+ * (`stopCountOf`). None when the cast has no group.
  */
 export function sizingStepsOf(scenario: {
   readonly devices: Readonly<Record<string, string>>
@@ -54,20 +56,26 @@ export function sizingStepsOf(scenario: {
         return from !== undefined &&
           from <= letterOf(group) &&
           letters.includes(from) &&
-          stopCountsIn(step).length > 0
+          stopCountOf(step) !== undefined
           ? [index]
           : []
       })
 }
 
 /**
- * Each letter a text names a device by, once, in order: `On device E`, `Device E:`, `device E's`,
- * `devices E onward`, `browser E`.
+ * The letters of the group's devices, at and after `group`, that a text names alone, once, in
+ * order: `device D`, `Device E:`, `browser E`, `devices E` and `devices E onward` past the
+ * group's own letter; only `devices <group> onward` and an onward phrase from before it name them
+ * together.
  */
-export const lettersNamedIn = (text: string): string[] => [
-  ...new Set(
-    [...text.matchAll(/\b(?:[Dd]evices?|[Bb]rowsers?) ([A-Z])\b/g)].map(
-      ([, letter = '']) => letter,
-    ),
-  ),
-]
+export function namedAloneIn(text: string, group: string): string[] {
+  const named = [
+    ...text.matchAll(/\b(?:([Dd]evice|[Bb]rowser)|[Dd]evices|[Bb]rowsers) ([A-Z])\b( onward\b)?/g),
+  ].flatMap(([, singular, letter = '', onward]) =>
+    letter > group || (letter === group && (singular !== undefined || onward === undefined))
+      ? [letter]
+      : [],
+  )
+
+  return [...new Set(named)]
+}
