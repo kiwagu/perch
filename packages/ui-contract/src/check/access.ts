@@ -195,9 +195,9 @@ function fewestRoles(
 }
 
 /**
- * A link to a route, shown to no device the route refuses. An anchor that also runs an action
- * may change who the device is before it navigates (a sign-out, then the sign-in page), so its
- * routes are held only when some roles alone open them.
+ * A link to a route, shown to no device the route refuses. An action an anchor runs before a
+ * route in its bindings may change who the device is when it navigates there (a sign-out, then
+ * the sign-in page), so such a route is held only when some roles alone open it.
  */
 function linkProblems(
   declared: DeclaredAnchor,
@@ -207,12 +207,12 @@ function linkProblems(
   const { def, at } = declared
   const restrictions = restrictionsOf(declared)
   const refs = bindingRefsOf(def)
-  const acts = refs.some(({ ref }) => 'action' in ref)
 
-  return refs.flatMap(({ ref, at: refAt }) => {
+  return refs.flatMap(({ ref, at: refAt }, index) => {
     const binding = 'route' in ref ? routes.get(ref.route) : undefined
+    const afterAction = refs.slice(0, index).some((before) => 'action' in before.ref)
 
-    if (binding === undefined || (acts && !isRoleLimited(binding))) {
+    if (binding === undefined || (afterAction && !isRoleLimited(binding))) {
       return []
     }
 
