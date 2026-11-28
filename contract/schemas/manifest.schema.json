@@ -8157,14 +8157,14 @@
             "type": "object",
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Z]$"
+              "pattern": "^[A-Z]\\+?$"
             },
             "additionalProperties": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
               "description": "A role of the contract: of its terms file, or of the vocabulary's Roles."
             },
-            "description": "A letter per browser, each with the role it acts as."
+            "description": "A letter per browser, each with the role it acts as; the last may be a group (`D+`), as many devices as a step names by an invariant's count. See the rule `scenario-format`."
           },
           "where": {
             "type": "string",

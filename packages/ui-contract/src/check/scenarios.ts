@@ -6,11 +6,12 @@
  * `[mail:<action>]` a platform action that declares one, a notice `[notice:<action>.<name>]` a
  * notice of that name the platform action declares), a code, a state or a value is one the
  * anchor named last before it in the same text carries (`anchorCarries`; a mail or a notice
- * ends the pairing), the
- * activity a scenario names is one of `contract/domain/activities`, and every device acts as
- * a role of the contract. Each problem is one of the scenario's file, named by its field and
- * at the line of that field (of the deepest part of its path the file holds); the ids are
- * paths, so each is used once.
+ * ends the pairing), an invariant's count `[invariant:<name>.<value>]` a count that invariant
+ * declares, the activity a scenario names is one of `contract/domain/activities`, every device
+ * acts as a role of the contract, and a cast that ends in a group (`D+`) has a step that names
+ * an invariant's count, which says how many devices the group holds. Each problem is one of the
+ * scenario's file, named by its field and at the line of that field (of the deepest part of its
+ * path the file holds); the ids are paths, so each is used once.
  */
 
 import { ACTIVITIES_DIR, jsonPath, lineAt, type Problem, scenarioFile } from '../files'
@@ -79,9 +80,35 @@ export function referenceResolver(
           : undefined
       case 'notice':
         return unknownNotice(contract.screens.platform, value, raw)
+      case 'invariant':
+        return unknownCount(contract, value, raw)
     }
   }
 }
+
+/** Why `<name>.<value>` is no count an invariant of the platform declares, or undefined. */
+function unknownCount(contract: Contract, reference: string, raw: string): string | undefined {
+  const [name = '', value = ''] = reference.split('.')
+  const invariant = own(contract.screens.platform.invariants ?? {}, name)
+
+  if (invariant === undefined) {
+    return `${raw} names no invariant of the platform`
+  }
+
+  const count = own(invariant.values ?? {}, value)
+
+  return count === undefined
+    ? `${raw} names no value of the invariant ${name}`
+    : typeof count === 'number'
+      ? undefined
+      : `${raw} is a duration: a scenario names an invariant's count`
+}
+
+/** Whether a step of the scenario names an invariant's count. */
+const namesCount = (scenario: Scenario): boolean =>
+  scenario.steps.some((step) =>
+    referencesIn(step).references.some(({ kind }) => kind === 'invariant'),
+  )
 
 const isCarried = (kind: Reference['kind']): kind is Carried =>
   kind === 'code' || kind === 'state' || kind === 'value'
@@ -170,11 +197,19 @@ export function scenariosProblems(contract: Contract): Problem[] {
       ...(activity === undefined || activities.has(activity)
         ? []
         : [problem(['activity'], `"${activity}" is not an activity of ${ACTIVITIES_DIR}`)]),
-      ...Object.entries(scenario.devices).flatMap(([device, role]) =>
-        has(contract.vocabulary.roles, role)
+      ...Object.entries(scenario.devices).flatMap(([device, role]) => [
+        ...(has(contract.vocabulary.roles, role)
           ? []
-          : [problem(['devices', device], `"${role}" is not a role of the contract`)],
-      ),
+          : [problem(['devices', device], `"${role}" is not a role of the contract`)]),
+        ...(device.endsWith('+') && !namesCount(scenario)
+          ? [
+              problem(
+                ['devices', device],
+                `the group ${device} holds as many devices as a step says, and no step names an invariant's count: [invariant:<name>.<value>]`,
+              ),
+            ]
+          : []),
+      ]),
       ...textsOf(scenario).flatMap(({ text, at }) => {
         const { references, problems } = referencesIn(text)
 

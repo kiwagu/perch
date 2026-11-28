@@ -696,7 +696,10 @@ sections ([the format](REFERENCE.md#rule-scenario-format)), and its brackets ref
 contract, each one resolved by the check: a place by its screen's id, `[screen:<screen>]`, never
 by its path, which stays written once, in the screen's binding (only a screen's further binding,
 which no id names, is written `[/path]`), and a code, a state or a value to the anchor
-the text names last before it ([the brackets](REFERENCE.md#rule-scenario-brackets)).
+the text names last before it ([the brackets](REFERENCE.md#rule-scenario-brackets)). A number
+an invariant declares is named by its count, `[invariant:<name>.<value>]`, never written again,
+and a cast that fills such a limit ends in a group, `D+`: that device and the ones after it,
+as many as a step says by the count ([the format](REFERENCE.md#rule-scenario-format)).
 
 The test pairs with the scenario by its path and names it on its first line,
 `// scenario: <id>`, with one `test.step` per step; `bun run e2e:scaffold <id>` writes a

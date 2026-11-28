@@ -56,7 +56,7 @@ describe('scenariosProblems', () => {
       'tests/e2e/scenarios/sample/base/thing.md:1: steps[0]: [state:busy] is not a state of the vocabulary',
       'tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [value:c] is not a choice value of the vocabulary',
       'tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [value:kx] is not a choice value of the vocabulary',
-      'tests/e2e/scenarios/sample/base/thing.md:1: steps[2]: not an anchor, a screen, a route, a code, a state, a value, a mail or a notice: "Save"',
+      'tests/e2e/scenarios/sample/base/thing.md:1: steps[2]: not an anchor, a screen, a route, a code, a state, a value, a mail, a notice or an invariant\'s count: "Save"',
       'tests/e2e/scenarios/sample/base/thing.md:1: expected[0]: [code:lost] is not a code of the vocabulary',
     ])
   })
@@ -220,6 +220,44 @@ describe('scenariosProblems', () => {
       'It shows [code:devices-read-failed] on [sample.save-button]',
       'Choose [value:k12] in [sample.mode-select]',
     ]
+
+    expect(printed(contract)).toEqual([])
+  })
+  it("resolves an invariant's count, and refuses an unknown invariant or value and a duration", () => {
+    const contract = sampleContract()
+
+    contract.screens.platform.invariants = {
+      'seat-limit': {
+        rule: 'At most {limit} seats within {window}.',
+        refuses: 'saved',
+        values: { limit: 3, window: { minutes: 15 } },
+      },
+    }
+    firstScenario(contract).steps = [
+      'Sign in until [invariant:seat-limit.limit] seats are taken',
+      'Wait [invariant:seat-limit.window], then [invariant:gone.limit] and [invariant:seat-limit.size]',
+    ]
+
+    expect(printed(contract)).toEqual([
+      "tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [invariant:seat-limit.window] is a duration: a scenario names an invariant's count",
+      'tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [invariant:gone.limit] names no invariant of the platform',
+      'tests/e2e/scenarios/sample/base/thing.md:1: steps[1]: [invariant:seat-limit.size] names no value of the invariant seat-limit',
+    ])
+  })
+  it("wants a group of devices sized by a step that names an invariant's count", () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+
+    contract.screens.platform.invariants = {
+      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
+    }
+    scenario.devices = { A: 'member', 'B+': 'member' }
+
+    expect(printed(contract)).toEqual([
+      'tests/e2e/scenarios/sample/base/thing.md:1: devices["B+"]: the group B+ holds as many devices as a step says, and no step names an invariant\'s count: [invariant:<name>.<value>]',
+    ])
+
+    scenario.steps = ['On devices B onward in turn, sign in until [invariant:seat-limit.limit] are']
 
     expect(printed(contract)).toEqual([])
   })

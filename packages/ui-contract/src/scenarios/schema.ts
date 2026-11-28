@@ -32,8 +32,27 @@ export const scenarioSchema = z
       .exactOptional()
       .describe('The activity of `contract/domain/activities/` the scenario walks, by its id.'),
     devices: z
-      .record(z.string().regex(/^[A-Z]$/), roleSchema)
-      .describe('A letter per browser, each with the role it acts as.'),
+      .record(z.string().regex(/^[A-Z]\+?$/), roleSchema)
+      .superRefine((devices, context) => {
+        const letters = Object.keys(devices)
+        const groups = letters.filter((letter) => letter.endsWith('+'))
+        const last = letters.toSorted().at(-1)
+
+        if (groups.length > 1) {
+          context.addIssue({
+            code: 'custom',
+            message: `one group of devices at most: ${groups.join(', ')}`,
+          })
+        } else if (groups[0] !== undefined && groups[0] !== last) {
+          context.addIssue({
+            code: 'custom',
+            message: `the group ${groups[0]} comes after every other letter of the cast, and ${last ?? ''} follows it`,
+          })
+        }
+      })
+      .describe(
+        "A letter per browser, each with the role it acts as; the last may be a group (`D+`), as many devices as a step names by an invariant's count. See the rule `scenario-format`.",
+      ),
     where: z.string().describe('Where the scenario starts, with bracket references.'),
     data: z
       .record(z.string(), z.string())
