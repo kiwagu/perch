@@ -99,6 +99,28 @@ function restated(catalog: Catalog, locale: Locale, declared = CONTRACT_NUMBERS)
   )
 }
 
+/** The parameters a text names, `{name}` each, in order. */
+const parametersOf = (text: string): string =>
+  [...new Set(Array.from(text.matchAll(/\{(\w+)\}/g), ([, name]) => name))].sort().join(', ')
+
+/**
+ * Each Spanish text that names other parameters than its English text: a line that lost its
+ * parameter in one language would go on saying the number it was written with.
+ */
+function unmatchedParameters(english: Catalog, spanish: Catalog): string[] {
+  return Object.entries(spanish).flatMap(([key, text]) => {
+    const base = english[key]
+
+    if (base === undefined || parametersOf(base) === parametersOf(text)) {
+      return []
+    }
+
+    return [
+      `${key}: "${text}" names {${parametersOf(text)}}, its English text "${base}" names {${parametersOf(base)}}`,
+    ]
+  })
+}
+
 /**
  * A text the app shows names a number the contract declares by a parameter that the code fills
  * from the contract (`CONTRACT_VALUES`, `CONTRACT_INVARIANTS`), never by hand, so a change of the
@@ -111,6 +133,10 @@ describe("the app's texts", () => {
 
   it('write no number the contract declares, in Spanish', async () => {
     expect(restated(await loadSpanishCatalog(), 'es')).toEqual([])
+  })
+
+  it('name the same parameters in Spanish as in English', async () => {
+    expect(unmatchedParameters(englishCatalog, await loadSpanishCatalog())).toEqual([])
   })
 })
 
@@ -140,5 +166,23 @@ describe('the check of the texts', () => {
     expect(
       refused(['Wait 25 seconds.', 'Wait 2 days.', 'Wait 48 hours.', 'Wait 2880 minutes.'], 'en'),
     ).toBe(4)
+  })
+
+  it('finds a Spanish text that lost or misspelt a parameter of its English text', () => {
+    const english = {
+      lost: 'At most {maxLength}.',
+      misspelt: 'From {from} to {to}.',
+      kept: 'In {when}.',
+    }
+    const spanish = {
+      lost: 'Como máximo 80.',
+      misspelt: 'De {from} a {hasta}.',
+      kept: 'En {when}.',
+    }
+
+    expect(unmatchedParameters(english, spanish).map((line) => line.split(':')[0])).toEqual([
+      'lost',
+      'misspelt',
+    ])
   })
 })
