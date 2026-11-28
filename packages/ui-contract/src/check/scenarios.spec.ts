@@ -16,7 +16,7 @@ const FILE = 'tests/e2e/scenarios/sample/base/thing.md'
 
 /** The problem of a group, at the letter `group`, that no step sizes. */
 const unsizedOf = (group: string): string =>
-  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and ends at an invariant's count: until <words> [invariant:<name>.<value>] <words>`
+  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and ends at an invariant's count: , until <words> [invariant:<name>.<value>] <words>`
 
 /** The sample with a further binding of its screen, at `/sample/$key/edit`, beside its first. */
 function withFurtherBinding(): Contract {
@@ -266,11 +266,15 @@ describe('scenariosProblems', () => {
 
     expect(printed(contract)).toEqual([unsized])
 
-    scenario.steps = ['On devices B onward in turn, sign in until [invariant:seat-limit.limit] are']
+    scenario.steps = [
+      'On devices B onward in turn, sign in, until [invariant:seat-limit.limit] are',
+    ]
 
     expect(printed(contract)).toEqual([])
 
-    scenario.steps = ['On devices A onward in turn, sign in until [invariant:seat-limit.limit] are']
+    scenario.steps = [
+      'On devices A onward in turn, sign in, until [invariant:seat-limit.limit] are',
+    ]
 
     expect(printed(contract)).toEqual([])
   })
@@ -290,7 +294,9 @@ describe('scenariosProblems', () => {
 
     expect(printed(contract)).toEqual([unsized])
 
-    scenario.steps = ['On devices B onward in turn, sign in until [invariant:seat-limit.limit] are']
+    scenario.steps = [
+      'On devices B onward in turn, sign in, until [invariant:seat-limit.limit] are',
+    ]
 
     expect(printed(contract)).toEqual([unsized])
 
@@ -317,8 +323,8 @@ describe('scenariosProblems', () => {
     }
     scenario.devices = { A: 'member', 'C+': 'member' }
     scenario.steps = [
-      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are',
-      'On devices A onward in turn, sign out until [invariant:seat-limit.spare] are',
+      'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are',
+      'On devices A onward in turn, sign out, until [invariant:seat-limit.spare] are',
     ]
 
     expect(printed(contract)).toEqual([
@@ -342,6 +348,10 @@ describe('scenariosProblems', () => {
       'On devices C onward in turn, wait until the account syncs then see [invariant:seat-limit.limit] seats',
       'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are, then wait',
       'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are then wait',
+      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are',
+      'On devices C onward in turn, wait until the account syncs and check that the limit is [invariant:seat-limit.limit] seats',
+      'On devices C onward in turn, wait, until the account syncs and check that the limit is [invariant:seat-limit.limit] seats',
+      'On devices C onward in turn, wait, until the account syncs or the limit is [invariant:seat-limit.limit] seats',
     ]) {
       scenario.steps = [step]
 
@@ -357,7 +367,7 @@ describe('scenariosProblems', () => {
     }
     scenario.devices = { A: 'member', 'C+': 'member' }
     scenario.steps = [
-      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are',
+      'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are',
       'On device E, open the page; device C and device A wait',
       'On devices D onward, close it',
       'Take browser G offline',

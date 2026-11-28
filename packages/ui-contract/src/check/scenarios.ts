@@ -131,7 +131,7 @@ function sizingProblems(
     return [
       problem(
         ['devices', group],
-        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and ends at an invariant's count: until <words> [invariant:<name>.<value>] <words>`,
+        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and ends at an invariant's count: , until <words> [invariant:<name>.<value>] <words>`,
       ),
     ]
   }
