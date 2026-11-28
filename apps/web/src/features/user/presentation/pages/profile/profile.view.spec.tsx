@@ -5,6 +5,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ProfileId } from '@workspace/ids'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 import { loadScreens } from '@workspace/ui-contract'
 
 import { expectEachCodeMarksItsField } from '../../../../../error-fields.test-support'
@@ -151,10 +152,22 @@ describe('ProfileView', () => {
       en['user.profile.error.name-required'],
     )
 
+    rerender({ error: 'profile:NAME_TOO_LONG' })
+
+    expect(screen.getByTestId('user.profile.error').textContent).toBe(
+      en['user.profile.error.name-too-long'].replace(
+        '{maxLength}',
+        String(CONTRACT_VALUES['profile.name'].maxLength),
+      ),
+    )
+
     rerender({ error: 'profile:BIO_TOO_LONG' })
 
     expect(screen.getByTestId('user.profile.error').textContent).toBe(
-      en['user.profile.error.bio-too-long'],
+      en['user.profile.error.bio-too-long'].replace(
+        '{maxLength}',
+        String(CONTRACT_VALUES['profile.bio'].maxLength),
+      ),
     )
 
     rerender({ error: 'data:WRITE_FAILED' })

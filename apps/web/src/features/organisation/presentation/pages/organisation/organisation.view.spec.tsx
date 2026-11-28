@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { identityIdFactory, invitationIdFactory, noteIdFactory } from '@workspace/ids'
-import { CONTRACT_ROLES } from '@workspace/kernel'
+import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
 
 import { expectEachCodeMarksItsField } from '../../../../../error-fields.test-support'
 import { expectFieldFacts, renderWithFacts } from '../../../../../field-facts.test-support'
@@ -173,7 +173,14 @@ describe('OrganisationView without memberships', () => {
     expect(screen.getByLabelText(en['organisation.create.key'])).toBe(
       field('organisation.create.key-input'),
     )
-    expect(screen.getByText(en['organisation.create.key-hint'])).toBeTruthy()
+    expect(
+      screen.getByText(
+        en['organisation.create.key-hint'].replace(
+          '{maxLength}',
+          String(CONTRACT_VALUES['organisation-key'].maxLength),
+        ),
+      ),
+    ).toBeTruthy()
 
     type('organisation.create.key-input', 'acme')
     type('organisation.create.name-input', 'Acme')
@@ -221,7 +228,14 @@ describe('OrganisationView without memberships', () => {
       const error = screen.getByTestId('organisation.create.error')
 
       expect(error.getAttribute('data-code')).toBe(code)
-      expect(error.textContent).toBe(en[key])
+      expect(error.textContent).toBe(
+        en[key].replace(
+          '{maxLength}',
+          key === 'organisation.error.key-invalid'
+            ? String(CONTRACT_VALUES['organisation-key'].maxLength)
+            : String(CONTRACT_VALUES['organisation-name'].maxLength),
+        ),
+      )
     }
   })
 
@@ -451,7 +465,10 @@ describe('OrganisationView of a member', () => {
       'text-too-long',
     )
     expect(screen.getByTestId('organisation.notes.error').textContent).toBe(
-      en['organisation.error.text-too-long'],
+      en['organisation.error.text-too-long'].replace(
+        '{maxLength}',
+        String(CONTRACT_VALUES['note.text'].maxLength),
+      ),
     )
   })
 

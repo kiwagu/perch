@@ -6,7 +6,7 @@
 
 import { err, ok, type Result } from 'neverthrow'
 
-import { isTenantKey, keepsPasswordRules } from '@workspace/kernel'
+import { CONTRACT_VALUES, isTenantKey, keepsPasswordRules } from '@workspace/kernel'
 import { z } from '@workspace/zod'
 
 /** Seed data is addressed to this domain only, so the sweep can find all of it. */
@@ -14,9 +14,9 @@ export const SEED_EMAIL_DOMAIN = 'example.test'
 
 const AccountPreset = z.strictObject({
   ref: z.string().regex(/^[a-z][a-z0-9-]*$/),
-  // The profile refuses an empty name or one over 80 characters; the catalog test
-  // checks every preset against the profile's own rule.
-  name: z.string().trim().min(1).max(80),
+  // The profile refuses an empty name or one longer than the contract allows; the catalog
+  // test checks every preset against the profile's own rule.
+  name: z.string().trim().min(1).max(CONTRACT_VALUES['profile.name'].maxLength),
   bio: z.string().trim().min(1),
   locale: z.enum(['en', 'es']),
   /** Marked, the account is made an operator of the platform once the seed has created it. */
@@ -27,7 +27,7 @@ const OrganisationPreset = z.strictObject({
   ref: z.string().regex(/^[a-z][a-z0-9-]*$/),
   /** The key of a `demo` seed; a `fresh` seed appends its run id. */
   key: z.string(),
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(CONTRACT_VALUES['organisation-name'].maxLength),
   /** The account ref that creates the organisation: its administrator. */
   admin: z.string(),
   /** The account refs the administrator invites. */

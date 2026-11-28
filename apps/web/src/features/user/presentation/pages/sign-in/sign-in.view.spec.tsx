@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
+import { CONTRACT_VALUES } from '@workspace/kernel'
 import { UnsavedInputScope } from '@workspace/ui/unsaved-input'
 
 import { expectEachCodeMarksItsField } from '../../../../../error-fields.test-support'
@@ -565,12 +566,18 @@ describe('SignInView', () => {
     expect(tonesOf(SYMBOL)).toEqual(['text-muted-foreground', 'text-success'])
   })
 
+  /** The length rule's text with the new password's bounds the contract states. */
+  const lengthRule = (text: string): string =>
+    text
+      .replace('{minLength}', String(CONTRACT_VALUES['new-password'].minLength))
+      .replace('{maxLength}', String(CONTRACT_VALUES['new-password'].maxLength))
+
   it('reads each rule with whether it is met, the icons left out', () => {
     renderView({ mode: 'sign-up' })
     type('user.sign-in.password-input', 'abcdefghij')
 
     expect(screen.getByTestId(LENGTH).textContent).toBe(
-      `${en['user.password-rule.length']}${en['user.password-rule.met']}`,
+      `${lengthRule(en['user.password-rule.length'])}${en['user.password-rule.met']}`,
     )
     expect(screen.getByTestId(SYMBOL).textContent).toBe(
       `${en['user.password-rule.symbol']}${en['user.password-rule.not-met']}`,
@@ -587,7 +594,7 @@ describe('SignInView', () => {
 
     expect(RULE_ITEMS.map((testId) => screen.getByTestId(testId).textContent)).toEqual(
       [
-        es['user.password-rule.length'],
+        lengthRule(es['user.password-rule.length']),
         es['user.password-rule.characters'],
         es['user.password-rule.digit'],
         es['user.password-rule.uppercase'],
@@ -642,7 +649,14 @@ describe('SignInView', () => {
 
   it.each([
     ['profile:NAME_REQUIRED', 'name-required', en['user.sign-in.error.name-required']],
-    ['profile:NAME_TOO_LONG', 'name-too-long', en['user.sign-in.error.name-too-long']],
+    [
+      'profile:NAME_TOO_LONG',
+      'name-too-long',
+      en['user.sign-in.error.name-too-long'].replace(
+        '{maxLength}',
+        String(CONTRACT_VALUES['profile.name'].maxLength),
+      ),
+    ],
   ])('says %s under the name, describing it', (failure, code, text) => {
     renderView({ mode: 'sign-up', error: failure })
 
