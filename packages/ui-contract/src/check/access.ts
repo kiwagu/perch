@@ -5,8 +5,7 @@
  * never sends away an account its roles name (`authenticated` sends a guest to sign in, so its
  * roles leave `guest` out; `guest` sends a signed-in account away, so its roles name `guest`
  * alone); an anchor's `roles` are among those its screen's bindings serve (the frame, which has
- * no binding, aside); a link to a route that neither a guest nor any signed-in account opens
- * (its roles name neither `guest` nor `identity`) is shown to no device the route refuses: every
+ * no binding, aside); a link to a route is shown to no device the route refuses: every
  * restriction above the link (its own `roles`, those of each anchor it is declared under, and
  * the roles its screen's bindings serve, the frame aside) admits a device by the roles it holds
  * together (`heldRoles`), so a device every restriction admits holds a role the route serves; and
@@ -32,10 +31,6 @@ const NOT_FOUND_PATH = '/$'
 const servedBy = (screen: Screen): string[] => [
   ...new Set(screen.bindings.flatMap(({ roles }) => roles)),
 ]
-
-/** Whether a binding serves some roles alone: neither a guest nor any signed-in account. */
-const isRoleLimited = (binding: Binding): boolean =>
-  !binding.roles.includes(GUEST) && !binding.roles.includes(IDENTITY)
 
 /** A guard that sends away an account the binding's roles name, as the header says. */
 function guardProblems(
@@ -194,7 +189,7 @@ function fewestRoles(
   )
 }
 
-/** A link to a route some roles alone open, shown to no device the route refuses. */
+/** A link to a route, shown to no device the route refuses. */
 function linkProblems(
   declared: DeclaredAnchor,
   routes: ReadonlyMap<string, Binding>,
@@ -206,7 +201,9 @@ function linkProblems(
   return bindingRefsOf(def).flatMap(({ ref, at: refAt }) => {
     const binding = 'route' in ref ? routes.get(ref.route) : undefined
 
-    if (binding === undefined || !isRoleLimited(binding)) {
+    const refused = binding === undefined ? undefined : refusedViewer(restrictions, binding)
+
+    if (binding === undefined || refused === undefined) {
       return []
     }
 
@@ -214,12 +211,6 @@ function linkProblems(
 
     if (restrictions.length === 0) {
       return [inScreens(at, `a link to ${serves}, names who sees it: roles`)]
-    }
-
-    const refused = refusedViewer(restrictions, binding)
-
-    if (refused === undefined) {
-      return []
     }
 
     const shown = refused.has(GUEST) ? refused : fewestRoles(restrictions, def.roles ?? [], refused)

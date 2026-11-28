@@ -22,10 +22,10 @@ and the tests. The rule: `.cursor/rules/ui-contract.mdc`; the examples: `pattern
    schema no value can be built for must); check it with `bun run contract:routes`. `roles`
    are the roles the route serves: an account that holds none gets the not-found screen at
    the same address, after the `guard` and before the search is read. A route that must not
-   show itself to a guest leaves `guard` out and names no `guest`; a link to a route whose
-   roles name neither `guest` nor `identity` is seen by no device the route refuses: its own
-   `roles`, or those of a container it is declared under (the frame's nav link to such a route
-   says `roles` itself, or sits in a nav that does), name only roles the route serves.
+   show itself to a guest leaves `guard` out and names no `guest`; a link to a route is seen
+   by no device the route refuses: its own `roles`, or those of a container it is declared
+   under (the frame's nav link to a route that refuses some device says `roles` itself, or
+   sits in a nav that does), name only roles the route serves.
 5. **The root.** A container that scopes the screen: a page `status`, a `form` or a
    `section`.
 6. **The controls.** Every control a test or an agent drives (button, link, input,
