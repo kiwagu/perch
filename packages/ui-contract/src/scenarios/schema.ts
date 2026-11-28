@@ -7,6 +7,8 @@ import { z } from '@workspace/zod'
 
 import { kebabNameSchema, roleSchema } from '../names.schema'
 
+import { GROUP_MARK, letterOf } from './cast'
+
 /** The second segment of a scenario's id, from the entity on its own to one function. */
 const LAYERS = {
   base: 'the entity works on its own',
@@ -34,24 +36,31 @@ export const scenarioSchema = z
     devices: z
       .record(z.string().regex(/^[A-Z]\+?$/), roleSchema)
       .superRefine((devices, context) => {
-        const letters = Object.keys(devices)
-        const groups = letters.filter((letter) => letter.endsWith('+'))
-        const last = letters.toSorted().at(-1)
+        const keys = Object.keys(devices)
+        const groups = keys.filter((key) => key.endsWith(GROUP_MARK))
+        const [group] = groups
+        const notBefore =
+          group === undefined
+            ? undefined
+            : keys
+                .filter((key) => key !== group && letterOf(key) >= letterOf(group))
+                .toSorted()
+                .at(0)
 
         if (groups.length > 1) {
           context.addIssue({
             code: 'custom',
             message: `one group of devices at most: ${groups.join(', ')}`,
           })
-        } else if (groups[0] !== undefined && groups[0] !== last) {
+        } else if (group !== undefined && notBefore !== undefined) {
           context.addIssue({
             code: 'custom',
-            message: `the group ${groups[0]} comes after every other letter of the cast, and ${last ?? ''} follows it`,
+            message: `the group ${group} comes after every other letter of the cast: ${notBefore} is not before it`,
           })
         }
       })
       .describe(
-        "A letter per browser, each with the role it acts as; the last may be a group (`D+`), as many devices as a step names by an invariant's count. See the rule `scenario-format`.",
+        'A letter per browser, each with the role it acts as; the last may be a group (`D+`): one at most, after every other letter, sized by one step. See the rule `scenario-format`.',
       ),
     where: z.string().describe('Where the scenario starts, with bracket references.'),
     data: z

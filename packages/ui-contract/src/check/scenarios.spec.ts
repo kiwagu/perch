@@ -11,6 +11,9 @@ import { scenariosProblems } from './scenarios'
 const printed = (contract = sampleContract()): string[] =>
   scenariosProblems(contract).map(formatProblem)
 
+/** The file of the sample's first scenario, as a problem names it. */
+const FILE = 'tests/e2e/scenarios/sample/base/thing.md'
+
 /** The sample with a further binding of its screen, at `/sample/$key/edit`, beside its first. */
 function withFurtherBinding(): Contract {
   const contract = sampleContract()
@@ -252,14 +255,58 @@ describe('scenariosProblems', () => {
       'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
     }
     scenario.devices = { A: 'member', 'B+': 'member' }
+    const unsized = `${FILE}:1: devices["B+"]: the group B+ is sized by a step that names its devices together, "devices <X> onward" with X at or before B, and an invariant's count: [invariant:<name>.<value>]`
 
-    expect(printed(contract)).toEqual([
-      'tests/e2e/scenarios/sample/base/thing.md:1: devices["B+"]: the group B+ holds as many devices as a step says, and no step names an invariant\'s count: [invariant:<name>.<value>]',
-    ])
+    expect(printed(contract)).toEqual([unsized])
 
     scenario.steps = ['On devices B onward in turn, sign in until [invariant:seat-limit.limit] are']
 
     expect(printed(contract)).toEqual([])
+
+    scenario.steps = ['On devices A onward in turn, sign in until [invariant:seat-limit.limit] are']
+
+    expect(printed(contract)).toEqual([])
+  })
+  it('sizes the group by the step that names its devices together, never by a count elsewhere', () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+
+    contract.screens.platform.invariants = {
+      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
+    }
+    scenario.devices = { A: 'member', 'C+': 'member' }
+    scenario.steps = [
+      'On devices C onward in turn, sign in',
+      'On device A, see [invariant:seat-limit.limit] seats',
+    ]
+    const unsized = `${FILE}:1: devices["C+"]: the group C+ is sized by a step that names its devices together, "devices <X> onward" with X at or before C, and an invariant's count: [invariant:<name>.<value>]`
+
+    expect(printed(contract)).toEqual([unsized])
+
+    scenario.steps = ['On devices B onward in turn, sign in until [invariant:seat-limit.limit] are']
+
+    expect(printed(contract)).toEqual([unsized])
+  })
+  it("names the group's devices after its first only together", () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+
+    contract.screens.platform.invariants = {
+      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
+    }
+    scenario.devices = { A: 'member', 'C+': 'member' }
+    scenario.steps = [
+      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are',
+      'On device E, open the page; device C and device A wait',
+      'On devices D onward, close it',
+    ]
+    scenario.expected = ["Device F's page is closed"]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[1]: names device E alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
+      `${FILE}:1: steps[2]: names device D alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
+      `${FILE}:1: expected[0]: names device F alone, inside the group C+: its devices after C are named only together, as "devices C onward"`,
+    ])
   })
   it('resolves a place named by a screen that has a binding', () => {
     const contract = sampleContract()

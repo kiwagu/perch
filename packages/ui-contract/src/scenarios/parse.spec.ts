@@ -229,8 +229,15 @@ describe('parseScenario', () => {
       'devices: one group of devices at most: A+, B+',
     ])
     expect(cast(['  A+: member', '  B: member']).problems.map(({ message }) => message)).toEqual([
-      'devices: the group A+ comes after every other letter of the cast, and B follows it',
+      'devices: the group A+ comes after every other letter of the cast: B is not before it',
     ])
+    expect(cast(['  D: guest', '  D+: identity']).problems.map(({ message }) => message)).toEqual([
+      'devices: the group D+ comes after every other letter of the cast: D is not before it',
+    ])
+    expect(cast(['  A: member', '  Z+: member']).scenario?.devices).toEqual({
+      A: 'member',
+      'Z+': 'member',
+    })
   })
   it('reports a device with a bad letter and a key the header does not hold, by line', () => {
     const markdown = fixture

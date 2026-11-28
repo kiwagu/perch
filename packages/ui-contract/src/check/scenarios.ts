@@ -15,7 +15,16 @@
  */
 
 import { ACTIVITIES_DIR, jsonPath, lineAt, type Problem, scenarioFile } from '../files'
-import { type Reference, referencesIn, type Scenario } from '../scenarios'
+import {
+  GROUP_MARK,
+  groupOf,
+  letterOf,
+  lettersNamedIn,
+  onwardFrom,
+  type Reference,
+  referencesIn,
+  type Scenario,
+} from '../scenarios'
 
 import { anchorCarries, type Carried } from './carries'
 import {
@@ -104,11 +113,28 @@ function unknownCount(contract: Contract, reference: string, raw: string): strin
       : `${raw} is a duration: a scenario names an invariant's count`
 }
 
-/** Whether a step of the scenario names an invariant's count. */
-const namesCount = (scenario: Scenario): boolean =>
-  scenario.steps.some((step) =>
-    referencesIn(step).references.some(({ kind }) => kind === 'invariant'),
-  )
+/**
+ * Whether a step sizes the group whose letter is `group`: it names the group's devices together
+ * from that letter or one of the cast before it (`devices <X> onward`) and an invariant's count.
+ */
+const sizesGroup = (scenario: Scenario, group: string): boolean => {
+  const letters = Object.keys(scenario.devices).map(letterOf)
+
+  return scenario.steps.some((step) => {
+    const from = onwardFrom(step)
+
+    return (
+      from !== undefined &&
+      from <= group &&
+      letters.includes(from) &&
+      referencesIn(step).references.some(({ kind }) => kind === 'invariant')
+    )
+  })
+}
+
+/** The devices a text names alone inside the group whose letter is `group`. */
+const namedInside = (text: string, group: string | undefined): string[] =>
+  group === undefined ? [] : lettersNamedIn(text).filter((letter) => letter > group)
 
 const isCarried = (kind: Reference['kind']): kind is Carried =>
   kind === 'code' || kind === 'state' || kind === 'value'
@@ -201,19 +227,27 @@ export function scenariosProblems(contract: Contract): Problem[] {
         ...(has(contract.vocabulary.roles, role)
           ? []
           : [problem(['devices', device], `"${role}" is not a role of the contract`)]),
-        ...(device.endsWith('+') && !namesCount(scenario)
+        ...(device.endsWith(GROUP_MARK) && !sizesGroup(scenario, letterOf(device))
           ? [
               problem(
                 ['devices', device],
-                `the group ${device} holds as many devices as a step says, and no step names an invariant's count: [invariant:<name>.<value>]`,
+                `the group ${device} is sized by a step that names its devices together, "devices <X> onward" with X at or before ${letterOf(device)}, and an invariant's count: [invariant:<name>.<value>]`,
               ),
             ]
           : []),
       ]),
       ...textsOf(scenario).flatMap(({ text, at }) => {
         const { references, problems } = referencesIn(text)
+        const group = groupOf(scenario.devices)
+        const first = group === undefined ? '' : letterOf(group)
 
         return [
+          ...namedInside(text, group === undefined ? undefined : first).map((letter) =>
+            problem(
+              at,
+              `names device ${letter} alone, inside the group ${group ?? ''}: its devices after ${first} are named only together, as "devices ${first} onward"`,
+            ),
+          ),
           ...pairedIn(references).flatMap(({ reference, anchor }) => {
             const unresolved = byPath(reference) ?? resolve(reference) ?? pair(reference, anchor)
 
