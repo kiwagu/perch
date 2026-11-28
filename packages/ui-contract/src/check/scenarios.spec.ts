@@ -336,6 +336,17 @@ describe('scenariosProblems', () => {
     ]
 
     expect(printed(contract)).toEqual([unsizedOf('C')])
+
+    for (const step of [
+      'On devices C onward in turn, wait until the account syncs, then see [invariant:seat-limit.limit] seats',
+      'On devices C onward in turn, wait until the account syncs then see [invariant:seat-limit.limit] seats',
+      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are, then wait',
+      'On devices C onward in turn, sign in until [invariant:seat-limit.limit] are then wait',
+    ]) {
+      scenario.steps = [step]
+
+      expect(printed(contract)).toEqual([unsizedOf('C')])
+    }
   })
   it("names the group's devices only together, its first one included", () => {
     const contract = sampleContract()

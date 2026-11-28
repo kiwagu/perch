@@ -122,7 +122,7 @@ describe('activityCoverage', () => {
     const contract = walking('[/sample/$key] on device A', [
       'On device A, open [/sample/$key]',
       'On devices C onward in turn, open [/other]',
-      'On device D, follow [sample.home-link]',
+      'On devices D onward, follow [sample.home-link]',
     ])
     const scenario = scenarioIn(contract)
 
@@ -141,7 +141,7 @@ describe('activityCoverage', () => {
     const contract = walking('[/sample/$key] on device A', [
       'On device C, open [/other]',
       'On devices C onward in turn, click [sample.save-button]',
-      'On device D, follow [sample.home-link]',
+      'On devices D onward, follow [sample.home-link]',
     ])
     const scenario = scenarioIn(contract)
 
@@ -152,7 +152,7 @@ describe('activityCoverage', () => {
     scenario.steps = [
       'On device C, open [/other]',
       'On devices C onward in turn, follow [sample.home-link]',
-      'On device D, click [sample.save-button]',
+      'On devices D onward, click [sample.save-button]',
     ]
 
     expect(walkedIn(contract)).toEqual([2])
