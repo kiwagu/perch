@@ -176,7 +176,7 @@ describe('OrganisationView without memberships', () => {
     )
     expect(
       screen.getByText(
-        textWithValues(en['organisation.create.key-hint'], {
+        textWithValues({ en, es }, 'organisation.create.key-hint', {
           maxLength: CONTRACT_VALUES['organisation-key'].maxLength,
         }),
       ),
@@ -237,7 +237,7 @@ describe('OrganisationView without memberships', () => {
       const error = screen.getByTestId('organisation.create.error')
 
       expect(error.getAttribute('data-code')).toBe(code)
-      expect(error.textContent).toBe(textWithValues(en[key], valuesOf[key] ?? {}))
+      expect(error.textContent).toBe(textWithValues({ en, es }, key, valuesOf[key] ?? {}))
     }
   })
 
@@ -467,7 +467,7 @@ describe('OrganisationView of a member', () => {
       'text-too-long',
     )
     expect(screen.getByTestId('organisation.notes.error').textContent).toBe(
-      textWithValues(en['organisation.error.text-too-long'], {
+      textWithValues({ en, es }, 'organisation.error.text-too-long', {
         maxLength: CONTRACT_VALUES['note.text'].maxLength,
       }),
     )

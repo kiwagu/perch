@@ -9,6 +9,7 @@ type Records = Readonly<Record<string, Readonly<Record<string, unknown>>>>
 
 /** The units a text may give a window in, by the milliseconds each holds. */
 const UNITS = [
+  ['milliseconds', 1],
   ['seconds', 1000],
   ['minutes', 60_000],
   ['hours', 3_600_000],
@@ -110,37 +111,6 @@ function restated(catalog: Catalog, locale: Locale, declared = CONTRACT_NUMBERS)
   )
 }
 
-/** The parameters a text names, `{name}` each. */
-const parametersOf = (text: string): ReadonlySet<string> =>
-  new Set(
-    [...text.matchAll(/\{(\w+)\}/g)].flatMap(([, name]) => (name === undefined ? [] : [name])),
-  )
-
-/** Whether a key is a plural form (`<group>.one`, `<group>.other` and the like). */
-const isPluralForm = (key: string): boolean => /\.(?:zero|one|two|few|many|other)$/.test(key)
-
-/**
- * Each Spanish text that names other parameters than its English text, where a line that lost its
- * parameter in one language would go on saying the number it was written with. A plural form is left
- * to the view that fills it: a form may rightly leave out a parameter, or name one only Spanish uses,
- * and which parameter a contract-backed line must keep, its call site's view spec holds.
- */
-function unmatchedParameters(english: Catalog, spanish: Catalog): string[] {
-  const list = (text: string): string => [...parametersOf(text)].sort().join(', ')
-
-  return Object.entries(spanish).flatMap(([key, text]) => {
-    const base = english[key]
-
-    if (base === undefined || isPluralForm(key) || list(base) === list(text)) {
-      return []
-    }
-
-    return [
-      `${key}: "${text}" names {${list(text)}}, its English text "${base}" names {${list(base)}}`,
-    ]
-  })
-}
-
 /**
  * A text the app shows names a number the contract declares by a parameter that the code fills
  * from the contract (`CONTRACT_VALUES`, `CONTRACT_INVARIANTS`), never by hand, so a change of the
@@ -153,10 +123,6 @@ describe("the app's texts", () => {
 
   it('write no number the contract declares, in Spanish', async () => {
     expect(restated(await loadSpanishCatalog(), 'es')).toEqual([])
-  })
-
-  it('name the same parameters in Spanish as in English', async () => {
-    expect(unmatchedParameters(englishCatalog, await loadSpanishCatalog())).toEqual([])
   })
 })
 
@@ -171,7 +137,6 @@ describe('the check of the texts', () => {
       mails: { windowMs: 2 * DAY },
     },
   )
-  const keys = (lines: readonly string[]): string[] => lines.map((line) => line.split(':')[0] ?? '')
   const refused = (texts: readonly string[], locale: Locale): number =>
     restated(Object.fromEntries(texts.map((text, at) => [`sample.${at}`, text])), locale, declared)
       .length
@@ -194,6 +159,11 @@ describe('the check of the texts', () => {
     ).toBe(4)
   })
 
+  it('reads a window in milliseconds, the unit the contract gives it in', () => {
+    expect(refused(['Wait 25,000 ms.'], 'en')).toBe(1)
+    expect(refused(['Espera 25.000 ms.'], 'es')).toBe(1)
+  })
+
   it('reads a window in a fraction of a unit, as each language writes it', () => {
     expect(
       refused(['In 1.5 minutes.', 'In 0.125 hours.', 'In .125 hours.', 'In (.125 hours).'], 'en'),
@@ -205,31 +175,5 @@ describe('the check of the texts', () => {
     expect(refused(['Maintenance starts at 10:30.', 'At 10:30:15, shown 16:9.'], 'en')).toBe(0)
     expect(refused(['Maintenance starts at {hour}:30.', 'At 10:{minute}.'], 'en')).toBe(0)
     expect(refused(['From 10-30 characters.', 'From 10/30.'], 'en')).toBe(4)
-  })
-
-  it('finds a Spanish text that lost or misspelt a parameter of its English text', () => {
-    const english = {
-      lost: 'At most {maxLength}.',
-      misspelt: 'From {from} to {to}.',
-      kept: 'In {when}.',
-    }
-    const spanish = {
-      lost: 'Como máximo 80.',
-      misspelt: 'De {from} a {hasta}.',
-      kept: 'En {when}.',
-    }
-
-    expect(keys(unmatchedParameters(english, spanish))).toEqual(['lost', 'misspelt'])
-  })
-
-  it('leaves plural forms to the views that fill them', () => {
-    const english = { 'match.other': '{count} accounts matched', 'item.other': '{count} items' }
-    const spanish = {
-      'match.one': 'Una cuenta coincidió en {organisation}',
-      'match.other': '{count} cuentas coincidieron en {organisation}',
-      'item.one': 'Un elemento',
-    }
-
-    expect(unmatchedParameters(english, spanish)).toEqual([])
   })
 })

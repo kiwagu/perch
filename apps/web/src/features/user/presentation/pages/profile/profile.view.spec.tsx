@@ -156,7 +156,7 @@ describe('ProfileView', () => {
     rerender({ error: 'profile:NAME_TOO_LONG' })
 
     expect(screen.getByTestId('user.profile.error').textContent).toBe(
-      textWithValues(en['user.profile.error.name-too-long'], {
+      textWithValues({ en, es }, 'user.profile.error.name-too-long', {
         maxLength: CONTRACT_VALUES['profile.name'].maxLength,
       }),
     )
@@ -164,7 +164,7 @@ describe('ProfileView', () => {
     rerender({ error: 'profile:BIO_TOO_LONG' })
 
     expect(screen.getByTestId('user.profile.error').textContent).toBe(
-      textWithValues(en['user.profile.error.bio-too-long'], {
+      textWithValues({ en, es }, 'user.profile.error.bio-too-long', {
         maxLength: CONTRACT_VALUES['profile.bio'].maxLength,
       }),
     )

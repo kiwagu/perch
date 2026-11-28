@@ -359,7 +359,7 @@ describe('AccountView', () => {
 
       expect(error.getAttribute('data-code')).toBe(code)
       expect(error.textContent).toBe(
-        textWithValues(en[`console.account.action-error.${code}`], values),
+        textWithValues({ en, es }, `console.account.action-error.${code}`, values),
       )
       expect(input.getAttribute('aria-invalid')).toBe('true')
       expect(input.getAttribute('aria-describedby')).toBe(error.id)
