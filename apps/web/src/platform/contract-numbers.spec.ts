@@ -26,24 +26,34 @@ const MARKS: Readonly<Record<Locale, { readonly group: string; readonly decimal:
 
 /**
  * Each number a text writes, read whole as its language writes it: "2,000" is 2000 in English and
- * "10,5" is 10.5 in Spanish.
+ * "10,5" is 10.5 in Spanish. Digits joined by a colon, a time or a ratio ("10:30", "16:9"), are no
+ * number; digits joined by a dash or a slash are two, so a range ("10-35") is read as its bounds.
  */
 function writtenNumbers(text: string, locale: Locale): { written: string; value: number }[] {
   const { group, decimal } = MARKS[locale]
   const groups = `[${group.replace(/[.\\\]^-]/g, '\\$&')}]`
   const decimals = `(?:\\${decimal}\\d+)?`
-  const pattern = new RegExp(`\\d{1,3}(?:${groups}\\d{3})+${decimals}(?!\\d)|\\d+${decimals}`, 'g')
+  const pattern = new RegExp(
+    `\\d+(?::\\d+)+|\\d{1,3}(?:${groups}\\d{3})+${decimals}(?!\\d)|\\d+${decimals}`,
+    'g',
+  )
 
-  return [...text.matchAll(pattern)].map(([written]) => ({
-    written,
-    value: Number(written.replace(new RegExp(groups, 'g'), '').replace(decimal, '.')),
-  }))
+  return [...text.matchAll(pattern)].flatMap(([written]) =>
+    written.includes(':')
+      ? []
+      : [
+          {
+            written,
+            value: Number(written.replace(new RegExp(groups, 'g'), '').replace(decimal, '.')),
+          },
+        ],
+  )
 }
 
 /**
- * Every whole number a contract declares, with the names it declares it by: each numeric keyword of
- * each value (its lengths and bounds), each invariant's counts, and each window in each unit it is a
- * whole number of.
+ * Every number a contract declares, with the names it declares it by: each numeric keyword of each
+ * value (its lengths and bounds), each invariant's counts, and each window in each unit where it is
+ * a whole number or has at most two decimals (90 seconds is also 1.5 minutes).
  */
 function declaredNumbers(
   values: Records,
@@ -51,9 +61,7 @@ function declaredNumbers(
 ): ReadonlyMap<number, readonly string[]> {
   const declared = new Map<number, string[]>()
   const add = (value: number, name: string): void => {
-    if (Number.isInteger(value)) {
-      declared.set(value, [...(declared.get(value) ?? []), name])
-    }
+    declared.set(value, [...(declared.get(value) ?? []), name])
   }
 
   for (const [name, keywords] of Object.entries(values)) {
@@ -72,7 +80,11 @@ function declaredNumbers(
 
       if (key.endsWith('Ms')) {
         for (const [unit, milliseconds] of UNITS) {
-          add(value / milliseconds, `${name}.${key} in ${unit}`)
+          const hundredths = (value * 100) / milliseconds
+
+          if (Number.isInteger(hundredths)) {
+            add(hundredths / 100, `${name}.${key} in ${unit}`)
+          }
         }
       } else {
         add(value, `${name}.${key}`)
@@ -99,25 +111,44 @@ function restated(catalog: Catalog, locale: Locale, declared = CONTRACT_NUMBERS)
   )
 }
 
-/** The parameters a text names, `{name}` each, in order. */
-const parametersOf = (text: string): string =>
-  [...new Set(Array.from(text.matchAll(/\{(\w+)\}/g), ([, name]) => name))].sort().join(', ')
+/** The parameters a text names, `{name}` each. */
+const parametersOf = (text: string): ReadonlySet<string> =>
+  new Set(
+    [...text.matchAll(/\{(\w+)\}/g)].flatMap(([, name]) => (name === undefined ? [] : [name])),
+  )
+
+/** The group of a plural form (`<group>.one`, `<group>.other` and the like), or none. */
+const groupOf = (key: string): string | undefined =>
+  /^(.+)\.(?:zero|one|two|few|many|other)$/.exec(key)?.[1]
 
 /**
- * Each Spanish text that names other parameters than its English text: a line that lost its
- * parameter in one language would go on saying the number it was written with.
+ * Each Spanish text that names other parameters than its English text, where a line that lost its
+ * parameter in one language would go on saying the number it was written with. A plural form is
+ * held to the parameters of its whole English group, and may leave out the count it is chosen by.
  */
 function unmatchedParameters(english: Catalog, spanish: Catalog): string[] {
   return Object.entries(spanish).flatMap(([key, text]) => {
-    const base = english[key]
+    const group = groupOf(key)
+    const bases = Object.entries(english)
+      .filter(([other]) =>
+        group === undefined ? other === key : groupOf(other) === group || other === group,
+      )
+      .map(([, base]) => base)
 
-    if (base === undefined || parametersOf(base) === parametersOf(text)) {
+    if (bases.length === 0) {
       return []
     }
 
-    return [
-      `${key}: "${text}" names {${parametersOf(text)}}, its English text "${base}" names {${parametersOf(base)}}`,
-    ]
+    const wanted = new Set(bases.flatMap((base) => [...parametersOf(base)]))
+    const named = parametersOf(text)
+    const fits =
+      [...named].every((name) => wanted.has(name)) &&
+      [...wanted].every((name) => named.has(name) || (group !== undefined && name === 'count'))
+    const list = (names: ReadonlySet<string>): string => [...names].sort().join(', ')
+
+    return fits
+      ? []
+      : [`${key}: "${text}" names {${list(named)}}, its English text {${list(wanted)}}`]
   })
 }
 
@@ -143,9 +174,14 @@ describe("the app's texts", () => {
 describe('the check of the texts', () => {
   const DAY = 86_400_000
   const declared = declaredNumbers(
-    { text: { type: 'string', minLength: 10, maxLength: 2000 } },
-    { checks: { limit: 3, windowMs: 25_000 }, mails: { windowMs: 2 * DAY } },
+    { text: { type: 'string', minLength: 10, maxLength: 2000 }, code: { maxLength: 30 } },
+    {
+      checks: { limit: 3, windowMs: 25_000 },
+      sends: { windowMs: 90_000 },
+      mails: { windowMs: 2 * DAY },
+    },
   )
+  const keys = (lines: readonly string[]): string[] => lines.map((line) => line.split(':')[0] ?? '')
   const refused = (texts: readonly string[], locale: Locale): number =>
     restated(Object.fromEntries(texts.map((text, at) => [`sample.${at}`, text])), locale, declared)
       .length
@@ -168,6 +204,16 @@ describe('the check of the texts', () => {
     ).toBe(4)
   })
 
+  it('reads a window in a fraction of a unit, as each language writes it', () => {
+    expect(refused(['Try again in 1.5 minutes.'], 'en')).toBe(1)
+    expect(refused(['Vuelve a intentarlo en 1,5 minutos.'], 'es')).toBe(1)
+  })
+
+  it('reads a time or a ratio as no number, and a range as two', () => {
+    expect(refused(['Maintenance starts at 10:30.', 'At 10:30:15, shown 16:9.'], 'en')).toBe(0)
+    expect(refused(['From 10-30 characters.', 'From 10/30.'], 'en')).toBe(4)
+  })
+
   it('finds a Spanish text that lost or misspelt a parameter of its English text', () => {
     const english = {
       lost: 'At most {maxLength}.',
@@ -180,9 +226,22 @@ describe('the check of the texts', () => {
       kept: 'En {when}.',
     }
 
-    expect(unmatchedParameters(english, spanish).map((line) => line.split(':')[0])).toEqual([
-      'lost',
-      'misspelt',
-    ])
+    expect(keys(unmatchedParameters(english, spanish))).toEqual(['lost', 'misspelt'])
+  })
+
+  it('lets a Spanish plural form leave out the count of its English forms, and nothing else', () => {
+    const english = {
+      'match.one': '{count} account in {name}',
+      'match.other': '{count} accounts in {name}',
+      'item.other': '{count} items',
+    }
+    const spanish = {
+      'match.one': 'Una cuenta en {name}',
+      'match.other': '{count} cuentas',
+      'item.one': '{cuont} elemento',
+      'item.other': '{count} elementos',
+    }
+
+    expect(keys(unmatchedParameters(english, spanish))).toEqual(['match.other', 'item.one'])
   })
 })
