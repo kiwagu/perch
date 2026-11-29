@@ -7,12 +7,14 @@ import { expectFieldFacts, renderWithFacts } from '../../../../../field-facts.te
 import { SETTINGS_PASSWORDS_DIFFER } from '../../../application/settings/settings-machine'
 
 import {
+  type PasswordFormClears,
   type PasswordFormValues,
   PasswordFormView,
   type PasswordFormViewProps,
 } from './password-form.view'
 
 const EMPTY: PasswordFormValues = { current: '', password: '', confirmation: '' }
+const NO_PASSWORD_CLEARS: PasswordFormClears = { current: 0, password: 0, confirmation: 0 }
 
 const CURRENT = 'user.settings.password.current-password-input'
 const NEW = 'user.settings.password.new-password-input'
@@ -20,13 +22,55 @@ const CONFIRMATION = 'user.settings.password.password-confirmation-input'
 
 function renderView(props: Partial<PasswordFormViewProps> = {}) {
   const handlers = { onChange: vi.fn(), onSave: vi.fn(() => Promise.resolve(true)) }
+  const view = (next: Partial<PasswordFormViewProps>) => (
+    <PasswordFormView
+      values={EMPTY}
+      clears={NO_PASSWORD_CLEARS}
+      can={() => true}
+      {...handlers}
+      {...next}
+    />
+  )
+  const { rerender } = renderWithFacts(view(props))
 
-  renderWithFacts(<PasswordFormView values={EMPTY} can={() => true} {...handlers} {...props} />)
-
-  return handlers
+  return {
+    ...handlers,
+    /** Renders the view again with `next` over the props it was given, as the page does. */
+    again: (next: Partial<PasswordFormViewProps>) => rerender(view({ ...props, ...next })),
+  }
 }
 
 const input = (testId: string) => screen.getByTestId(testId) as HTMLInputElement
+const eye = (testId: string) => screen.getByTestId(`${testId}.visibility-button`)
+
+describe('PasswordFormView, a password shown', () => {
+  it('keeps each one shown and focused through new values, and starts one over hidden each time the flow empties it', () => {
+    const typed = { current: 'Secret-old1', password: 'Secret-new1', confirmation: 'Secret-new1' }
+    const view = renderView({ values: typed })
+    const fields = [CURRENT, NEW, CONFIRMATION].map(input)
+
+    for (const testId of [CURRENT, NEW, CONFIRMATION]) {
+      fireEvent.click(eye(testId))
+    }
+    input(NEW).focus()
+
+    // New values that are not the flow's clear: the same fields, still shown, even once erased.
+    view.again({ values: { ...typed, password: 'Secret-new12' } })
+    view.again({ values: EMPTY })
+    expect([CURRENT, NEW, CONFIRMATION].map(input)).toStrictEqual(fields)
+    expect(fields.map((field) => field.type)).toEqual(['text', 'text', 'text'])
+    expect(document.activeElement).toBe(input(NEW))
+
+    // The flow empties the current password: that field starts over hidden, the others as they were.
+    view.again({ values: EMPTY, clears: { ...NO_PASSWORD_CLEARS, current: 1 } })
+    expect([input(CURRENT).type, eye(CURRENT).getAttribute('data-value')]).toEqual([
+      'password',
+      'show',
+    ])
+    expect([input(NEW), input(CONFIRMATION)]).toStrictEqual(fields.slice(1))
+    expect([input(NEW).type, input(CONFIRMATION).type]).toEqual(['text', 'text'])
+  })
+})
 
 describe('PasswordFormView', () => {
   it('tells each keystroke with every value as it is after it', () => {

@@ -9,13 +9,45 @@ import { DeletionFormView, type DeletionFormViewProps } from './deletion-form.vi
 
 function renderView(props: Partial<DeletionFormViewProps> = {}) {
   const handlers = { onChange: vi.fn(), onSend: vi.fn(() => Promise.resolve(true)) }
+  const view = (next: Partial<DeletionFormViewProps>) => (
+    <DeletionFormView password="" passwordClears={0} can={() => true} {...handlers} {...next} />
+  )
+  const { rerender } = renderWithFacts(view(props))
 
-  renderWithFacts(<DeletionFormView password="" can={() => true} {...handlers} {...props} />)
-
-  return handlers
+  return {
+    ...handlers,
+    /** Renders the view again with `next` over the props it was given, as the page does. */
+    again: (next: Partial<DeletionFormViewProps>) => rerender(view({ ...props, ...next })),
+  }
 }
 
 const input = (testId: string) => screen.getByTestId(testId) as HTMLInputElement
+
+describe('DeletionFormView, the password shown', () => {
+  const PASSWORD = 'user.settings.deletion.password-input'
+  const EYE = `${PASSWORD}.visibility-button`
+
+  it('stays shown and focused through new values, and starts over hidden each time the flow empties it', () => {
+    const view = renderView({ password: 'Secret-ann1' })
+    const field = input(PASSWORD)
+
+    fireEvent.click(screen.getByTestId(EYE))
+    field.focus()
+
+    // New values that are not the flow's clear: the same field, still shown, even once erased.
+    view.again({ password: 'Secret-ann12' })
+    view.again({ password: '' })
+    expect(input(PASSWORD)).toBe(field)
+    expect(field.type).toBe('text')
+    expect(document.activeElement).toBe(field)
+
+    // The flow empties it, already empty or not: the field starts over, hidden.
+    view.again({ password: '', passwordClears: 1 })
+    expect(input(PASSWORD).value).toBe('')
+    expect(input(PASSWORD).type).toBe('password')
+    expect(screen.getByTestId(EYE).getAttribute('data-value')).toBe('show')
+  })
+})
 
 describe('DeletionFormView', () => {
   it('warns that the link deletes the account for good, with a secret password and its eye', () => {

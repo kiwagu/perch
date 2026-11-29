@@ -35,9 +35,17 @@ export interface PasswordFormValues {
   readonly confirmation: string
 }
 
+/** How many times the flow's `clear` has emptied each field of the form. */
+export type PasswordFormClears = Readonly<Record<keyof PasswordFormValues, number>>
+
 export interface PasswordFormViewProps {
   /** The values of the fields, which the page holds: a change empties them. */
   readonly values: PasswordFormValues
+  /**
+   * How many times the flow's `clear` has emptied each field: a field starts over, hidden, at
+   * each one, and keeps what it holds, its focus and its eye through anything else.
+   */
+  readonly clears: PasswordFormClears
   /** The code of the last failure, or of the password typed again differing. */
   readonly error?: string | undefined
   /** Whether the flow takes the event now: the button is enabled exactly while it does. */
@@ -143,6 +151,8 @@ export function PasswordFormView(props: PasswordFormViewProps) {
             <Field data-invalid={concerns === 'current' ? true : undefined}>
               <FieldLabel htmlFor={ids.current}>{t('user.settings.password.current')}</FieldLabel>
               <PasswordInput
+                // A field emptied by the flow is a new one, hidden; so are the two below.
+                key={props.clears.current}
                 {...field('current')}
                 aria-invalid={concerns === 'current' ? true : undefined}
                 testId="user.settings.password.current-password-input"
@@ -152,6 +162,7 @@ export function PasswordFormView(props: PasswordFormViewProps) {
             <Field data-invalid={concerns === 'password' ? true : undefined}>
               <FieldLabel htmlFor={ids.password}>{t('user.settings.password.new')}</FieldLabel>
               <PasswordInput
+                key={props.clears.password}
                 {...field('password')}
                 aria-invalid={concerns === 'password' ? true : undefined}
                 testId="user.settings.password.new-password-input"
@@ -169,6 +180,7 @@ export function PasswordFormView(props: PasswordFormViewProps) {
                 {t('user.settings.password.confirmation')}
               </FieldLabel>
               <PasswordInput
+                key={props.clears.confirmation}
                 {...field('confirmation')}
                 aria-invalid={concerns === 'confirmation' ? true : undefined}
                 testId="user.settings.password.password-confirmation-input"

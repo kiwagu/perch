@@ -26,12 +26,17 @@ import { TWO_FACTOR_SERVICE } from '../../../application/two-factor.service'
 import { DeletionFormView } from './deletion-form.view'
 import { type EmailFormValues, EmailFormView } from './email-form.view'
 import { PasskeysListView } from './passkeys-list.view'
-import { type PasswordFormValues, PasswordFormView } from './password-form.view'
+import {
+  type PasswordFormClears,
+  type PasswordFormValues,
+  PasswordFormView,
+} from './password-form.view'
 import { useSectionRead } from './section-read'
 import { SettingsView } from './settings.view'
 import { TwoFactorSectionView } from './two-factor-section.view'
 
 const EMPTY_PASSWORDS: PasswordFormValues = { current: '', password: '', confirmation: '' }
+const NO_PASSWORD_CLEARS: PasswordFormClears = { current: 0, password: 0, confirmation: 0 }
 const EMPTY_EMAIL: EmailFormValues = { email: '', password: '' }
 
 /**
@@ -55,10 +60,12 @@ export function SettingsContainer() {
   const setLocale = useSetLocale()
   const writes = useSettingsWrites()
   const [passwords, setPasswords] = useState(EMPTY_PASSWORDS)
+  // Each clear of the flow starts the password field it empties over, hidden.
+  const [passwordClears, setPasswordClears] = useState(NO_PASSWORD_CLEARS)
   const [email, setEmail] = useState(EMPTY_EMAIL)
   const [deletionPassword, setDeletionPassword] = useState('')
+  const [deletionPasswordClears, setDeletionPasswordClears] = useState(0)
   const [factorPassword, setFactorPassword] = useState('')
-  // Each clear of the flow starts the second factor's password field over, hidden.
   const [factorPasswordClears, setFactorPasswordClears] = useState(0)
   const [factorCode, setFactorCode] = useState('')
   const factor = useSectionRead(() => twoFactor.read())
@@ -131,15 +138,21 @@ export function SettingsContainer() {
     return () => read.unsubscribe()
   }, [actor, factor.again, listed.again])
 
+  /** Empties a field of the password form, which starts over hidden. */
+  const clearPassword = (field: keyof PasswordFormValues) => () => {
+    setPasswords((now) => ({ ...now, [field]: '' }))
+    setPasswordClears((now) => ({ ...now, [field]: now[field] + 1 }))
+  }
+
   // A changed password empties its form, and a deletion link sent its password, as the flow says.
   useFieldClears(actor, {
-    'user.settings.password.current-password-input': () =>
-      setPasswords((now) => ({ ...now, current: '' })),
-    'user.settings.password.new-password-input': () =>
-      setPasswords((now) => ({ ...now, password: '' })),
-    'user.settings.password.password-confirmation-input': () =>
-      setPasswords((now) => ({ ...now, confirmation: '' })),
-    'user.settings.deletion.password-input': () => setDeletionPassword(''),
+    'user.settings.password.current-password-input': clearPassword('current'),
+    'user.settings.password.new-password-input': clearPassword('password'),
+    'user.settings.password.password-confirmation-input': clearPassword('confirmation'),
+    'user.settings.deletion.password-input': () => {
+      setDeletionPassword('')
+      setDeletionPasswordClears((clears) => clears + 1)
+    },
     'user.settings.two-factor.password-input': () => {
       setFactorPassword('')
       setFactorPasswordClears((clears) => clears + 1)
@@ -158,6 +171,7 @@ export function SettingsContainer() {
       />
       <PasswordFormView
         values={passwords}
+        clears={passwordClears}
         error={state.context.passwordError}
         can={can}
         onChange={(field, next) => {
@@ -243,6 +257,7 @@ export function SettingsContainer() {
       />
       <DeletionFormView
         password={deletionPassword}
+        passwordClears={deletionPasswordClears}
         error={state.context.deletionError}
         message={state.context.deletionMessage}
         can={can}

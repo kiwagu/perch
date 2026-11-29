@@ -144,8 +144,8 @@ const DELETION_PASSWORD = 'user.settings.deletion.password-input'
 
 const value = (testId: string) => (screen.getByTestId(testId) as HTMLInputElement).value
 
-/** Types the current password and the new one twice, and saves. */
-async function change(): Promise<void> {
+/** Types the current password and the new one twice, shows those `shown` names, and saves. */
+async function change(shown: readonly string[] = []): Promise<void> {
   await screen.findByTestId('user.settings.password.form')
 
   for (const [testId, typed] of [
@@ -154,6 +154,10 @@ async function change(): Promise<void> {
     [CONFIRMATION, 'Secret-new1'],
   ] as const) {
     fireEvent.change(screen.getByTestId(testId), { target: { value: typed } })
+  }
+
+  for (const testId of shown) {
+    fireEvent.click(screen.getByTestId(`${testId}.visibility-button`))
   }
 
   expect(unsavedNow).toBe(true)
@@ -238,6 +242,94 @@ describe('SettingsContainer', () => {
     )
     expect(value(DELETION_PASSWORD)).toBe('Wrong-pass1')
     expect(screen.queryByTestId('user.settings.deletion.message')).toBeNull()
+  })
+})
+
+/** Whether a password field shows what it holds (`text`), and what a press on its eye does. */
+const masking = (testId: string) => [
+  (screen.getByTestId(testId) as HTMLInputElement).type,
+  screen.getByTestId(`${testId}.visibility-button`).getAttribute('data-value'),
+]
+const HIDDEN = ['password', 'show']
+const SHOWN = ['text', 'hide']
+const PASSWORDS = [CURRENT, NEW, CONFIRMATION]
+
+/** Types the deletion password, shows it, and sends the deletion link. */
+async function sendShown(password: string): Promise<void> {
+  await screen.findByTestId('user.settings.deletion.form')
+  fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: password } })
+  fireEvent.click(screen.getByTestId(`${DELETION_PASSWORD}.visibility-button`))
+  expect(masking(DELETION_PASSWORD)).toEqual(SHOWN)
+  await act(async () => fireEvent.click(screen.getByTestId('user.settings.deletion.send-button')))
+}
+
+const deletionCode = () =>
+  screen.getByTestId('user.settings.deletion.error').getAttribute('data-code')
+
+describe('SettingsContainer, a password shown once the flow empties it', () => {
+  it('hides the three passwords once a change empties them, and the next one typed too', async () => {
+    open(() => okAsync(undefined))
+
+    await change(PASSWORDS)
+
+    await waitFor(() => expect(value(CURRENT)).toBe(''))
+    for (const testId of PASSWORDS) {
+      expect(masking(testId), testId).toEqual(HIDDEN)
+    }
+    fireEvent.change(screen.getByTestId(NEW), { target: { value: 'Secret-next1' } })
+    expect(masking(NEW)).toEqual(HIDDEN)
+  })
+
+  it('keeps the three shown when a refused change keeps them as typed', async () => {
+    open(() => errAsync({ code: 'data:INVALID_CREDENTIALS' as const, message: 'wrong' }))
+
+    await change(PASSWORDS)
+
+    await waitFor(() =>
+      expect(screen.getByTestId('user.settings.password.error').getAttribute('data-code')).toBe(
+        'invalid-credentials',
+      ),
+    )
+    for (const testId of PASSWORDS) {
+      expect(masking(testId), testId).toEqual(SHOWN)
+    }
+  })
+
+  it('hides the deletion password once the link went out and empties it, and the next one typed too', async () => {
+    open(() => okAsync(undefined))
+
+    await sendShown('Secret-ann1')
+
+    await waitFor(() => expect(value(DELETION_PASSWORD)).toBe(''))
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+    fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: 'Secret-ann2' } })
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+  })
+
+  it('hides the deletion password once the last admin is refused and it is emptied', async () => {
+    open(
+      () => okAsync(undefined),
+      () => errAsync({ code: 'data:LAST_ADMIN' as const, message: 'last admin' }),
+    )
+
+    await sendShown('Secret-ann1')
+
+    await waitFor(() => expect(deletionCode()).toBe('last-admin'))
+    expect(value(DELETION_PASSWORD)).toBe('')
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+  })
+
+  it('keeps the deletion password shown when a wrong one is refused and kept as typed', async () => {
+    open(
+      () => okAsync(undefined),
+      () => errAsync({ code: 'data:INVALID_CREDENTIALS' as const, message: 'wrong' }),
+    )
+
+    await sendShown('Wrong-pass1')
+
+    await waitFor(() => expect(deletionCode()).toBe('invalid-credentials'))
+    expect(value(DELETION_PASSWORD)).toBe('Wrong-pass1')
+    expect(masking(DELETION_PASSWORD)).toEqual(SHOWN)
   })
 })
 

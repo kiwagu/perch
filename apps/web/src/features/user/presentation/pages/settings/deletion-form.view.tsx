@@ -23,6 +23,11 @@ const DELETION_ERROR_TEST_ID = 'user.settings.deletion.error'
 export interface DeletionFormViewProps {
   /** The password typed, which the page holds: the mail going out empties it. */
   readonly password: string
+  /**
+   * How many times the flow's `clear` has emptied the password: the field starts over, hidden, at
+   * each one, and keeps what it holds, its focus and its eye through anything else.
+   */
+  readonly passwordClears: number
   /** The code of the last failure. */
   readonly error?: string | undefined
   /** The code of the message, once the mail with the deletion link went out. */
@@ -103,6 +108,8 @@ export function DeletionFormView(props: DeletionFormViewProps) {
             <Field data-invalid={concerns === 'password' ? true : undefined}>
               <FieldLabel htmlFor={ids.password}>{t('user.settings.deletion.password')}</FieldLabel>
               <PasswordInput
+                // A field emptied by the flow is a new one, hidden whether or not it was emptied already.
+                key={props.passwordClears}
                 id={ids.password}
                 value={props.password}
                 onChange={(event) => props.onChange(event.target.value)}
