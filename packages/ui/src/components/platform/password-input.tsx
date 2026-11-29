@@ -1,6 +1,6 @@
 import { cn } from 'cn'
 import { EyeIcon, EyeOffIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { Button } from '@workspace/ui/components/ui/button'
 import { Input, type InputProps } from '@workspace/ui/components/ui/input'
@@ -39,10 +39,27 @@ export function PasswordInput({
   const [shown, setShown] = useState(false)
   const [hiddenAt, setHiddenAt] = useState(clears)
 
+  // The count of clears as a press of the eye began: a press the flow's clear outlived does nothing,
+  // so a press begun on hide never ends by showing the emptied field.
+  const pressedAt = useRef<{ readonly clears: number | undefined } | undefined>(undefined)
+
   // A new count of the flow's clears hides it again, in the same render.
   if (clears !== hiddenAt) {
     setHiddenAt(clears)
     setShown(false)
+  }
+
+  const press = () => {
+    pressedAt.current = { clears }
+  }
+  const toggle = () => {
+    const began = pressedAt.current
+
+    pressedAt.current = undefined
+
+    if (began === undefined || began.clears === clears) {
+      setShown((now) => !now)
+    }
   }
 
   return (
@@ -59,7 +76,9 @@ export function PasswordInput({
         className="absolute inset-y-0 right-0 h-full w-11 rounded-l-none text-muted-foreground"
         aria-label={shown ? hideLabel : showLabel}
         aria-pressed={shown}
-        onClick={() => setShown((now) => !now)}
+        onPointerDown={press}
+        onKeyDown={press}
+        onClick={toggle}
         data-testid={testIdFor(testId, 'visibility-button')}
         data-value={shown ? 'hide' : 'show'}
       >

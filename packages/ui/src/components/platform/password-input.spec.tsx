@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -107,6 +107,30 @@ describe('a PasswordInput its flow empties', () => {
     expect(pressed.getAttribute('data-value')).toBe('show')
     expect(document.activeElement).toBe(pressed)
   })
+
+  it.each([
+    ['a pointer', (button: HTMLElement) => fireEvent.pointerDown(button)],
+    ['a key', (button: HTMLElement) => fireEvent.keyDown(button, { key: ' ' })],
+  ])(
+    'stays hidden when the flow empties it during a press of the eye by %s that began on hide',
+    async (_, begin) => {
+      const { rerender } = render(field(0, 'Secret-ann1'))
+
+      await userEvent.click(eye())
+      expect(eye().getAttribute('data-value')).toBe('hide')
+
+      // The press begins on hide, the flow empties the field, then the press ends.
+      begin(eye())
+      rerender(field(1, ''))
+      fireEvent.click(eye())
+
+      expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+
+      // The next press, begun after the clear, works as ever.
+      await userEvent.click(eye())
+      expect(input().type).toBe('text')
+    },
+  )
 })
 
 describe('a PasswordInput inside a provider of facts', () => {
