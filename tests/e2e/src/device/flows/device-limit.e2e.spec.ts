@@ -4,9 +4,10 @@ import { CONTRACT_ROUTES } from '@workspace/kernel'
 
 import { generate } from '../../support/data'
 import {
+  DEVICE_LIMIT_TIMEOUT_MS,
   deviceLimitDialog,
   expectDeviceCSignedOut,
-  signInDevicesCToK,
+  signInDevicesCOnward,
   submitSignIn,
 } from '../../support/device-limit'
 import {
@@ -27,9 +28,9 @@ test.describe('Sign in past the number of devices an account may be signed in on
     page,
     freshDevices,
   }) => {
-    // Eleven devices sign in, each waiting for its sync channel: the default budget is not enough
-    // when other runs load the dev host.
-    test.slow()
+    // One device more than the limit signs in, each waiting for its sync channel: the budget
+    // grows with the limit.
+    test.setTimeout(DEVICE_LIMIT_TIMEOUT_MS)
 
     const data = { ...generate.account(), name: generate.name() }
 
@@ -38,8 +39,8 @@ test.describe('Sign in past the number of devices an account may be signed in on
     })
 
     const deviceC =
-      await test.step('2. On devices C to K in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], so the account is signed in on ten devices', async () =>
-        signInDevicesCToK(freshDevices, data))
+      await test.step('2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices', async () =>
+        signInDevicesCOnward(freshDevices, data))
 
     await test.step('3. On device A, reload [screen:user.profile] and wait for [app-shell.sync-message] to carry [code:synced]', async () => {
       // Device A is seen again at its hello, before its welcome, so once it is synced device C is
@@ -88,9 +89,9 @@ test.describe('Sign in past the number of devices an account may be signed in on
     await test.step('9. On device B, open [screen:device]', async () => {
       await deviceB.getByTestId('app-shell.nav.devices-link').click()
       await expectPathname(deviceB, CONTRACT_ROUTES.device)
-      // Expected: After step 9 [device.list] holds eleven [device.list.session-item]: device B's
-      //   in [state:current], device C's in [state:revoked], and device A's and the eight others
-      //   in neither
+      // Expected: After step 9 [device.list] holds one [device.list.session-item] more than
+      //   [invariant:device-limit.limit]: device B's in [state:current], device C's, the second in
+      //   sign-in order, in [state:revoked], and device A's and every other device's in neither
       await expectDeviceCSignedOut(deviceB)
     })
 
