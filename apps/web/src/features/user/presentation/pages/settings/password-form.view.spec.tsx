@@ -44,7 +44,7 @@ const input = (testId: string) => screen.getByTestId(testId) as HTMLInputElement
 const eye = (testId: string) => screen.getByTestId(`${testId}.visibility-button`)
 
 describe('PasswordFormView, a password shown', () => {
-  it('keeps each one shown and focused through new values, and starts one over hidden each time the flow empties it', () => {
+  it('keeps each one shown and focused through new values, and hides one again each time the flow empties it', () => {
     const typed = { current: 'Secret-old1', password: 'Secret-new1', confirmation: 'Secret-new1' }
     const view = renderView({ values: typed })
     const fields = [CURRENT, NEW, CONFIRMATION].map(input)
@@ -61,18 +61,18 @@ describe('PasswordFormView, a password shown', () => {
     expect(fields.map((field) => field.type)).toEqual(['text', 'text', 'text'])
     expect(document.activeElement).toBe(input(NEW))
 
-    // The flow empties the current password: that field starts over hidden, the others as they were.
+    // The flow empties the current password: that same field hides it again, the others as they were.
     view.again({ values: EMPTY, clears: { ...NO_PASSWORD_CLEARS, current: 1 } })
+    expect([CURRENT, NEW, CONFIRMATION].map(input)).toStrictEqual(fields)
     expect([input(CURRENT).type, eye(CURRENT).getAttribute('data-value')]).toEqual([
       'password',
       'show',
     ])
-    expect([input(NEW), input(CONFIRMATION)]).toStrictEqual(fields.slice(1))
     expect([input(NEW).type, input(CONFIRMATION).type]).toEqual(['text', 'text'])
     expect(document.activeElement).toBe(input(NEW))
   })
 
-  it('keeps the focus in a field the flow empties while the person is in it', () => {
+  it('keeps the focus in a field, or on its eye, that the flow empties while the person is there', () => {
     const view = renderView({ values: { ...EMPTY, confirmation: 'Secret-new1' } })
 
     fireEvent.click(eye(CONFIRMATION))
@@ -82,10 +82,14 @@ describe('PasswordFormView, a password shown', () => {
     expect(document.activeElement).toBe(input(CONFIRMATION))
     expect(input(CONFIRMATION).type).toBe('password')
 
-    // A field the person is not in takes no focus when the flow empties it.
-    input(CONFIRMATION).blur()
+    fireEvent.click(eye(CONFIRMATION))
+    eye(CONFIRMATION).focus()
+    const pressed = eye(CONFIRMATION)
+
     view.again({ values: EMPTY, clears: { ...NO_PASSWORD_CLEARS, confirmation: 2 } })
-    expect(document.activeElement).toBe(document.body)
+    expect(eye(CONFIRMATION)).toBe(pressed)
+    expect(pressed.getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(pressed)
   })
 })
 

@@ -64,6 +64,51 @@ describe('PasswordInput', () => {
   })
 })
 
+describe('a PasswordInput its flow empties', () => {
+  const field = (clears: number, value: string) => (
+    <PasswordInput
+      testId="x.y.password-input"
+      showLabel="Show"
+      hideLabel="Hide"
+      value={value}
+      onChange={() => {}}
+      clears={clears}
+    />
+  )
+
+  it('hides what it holds again at each new count of clears, the same input keeping the focus', async () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+    const shown = input()
+
+    await userEvent.click(eye())
+    shown.focus()
+
+    // A new value that is not the flow's clear keeps it shown, even once erased.
+    rerender(field(0, ''))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['text', 'hide'])
+
+    // The flow empties it: hidden again, the same input, still focused.
+    rerender(field(1, ''))
+    expect(input()).toBe(shown)
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+    expect(document.activeElement).toBe(shown)
+  })
+
+  it('keeps the focus on its eye when the flow empties it while the eye has it', async () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    await userEvent.click(eye())
+    const pressed = eye()
+
+    expect(document.activeElement).toBe(pressed)
+
+    rerender(field(1, ''))
+    expect(eye()).toBe(pressed)
+    expect(pressed.getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(pressed)
+  })
+})
+
 describe('a PasswordInput inside a provider of facts', () => {
   it('takes the limit and the need to be filled of its anchor and keeps its own type, shown or hidden', async () => {
     render(

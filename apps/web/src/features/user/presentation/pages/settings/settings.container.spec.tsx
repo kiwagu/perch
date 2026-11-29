@@ -352,27 +352,36 @@ describe('SettingsContainer, a password shown once the flow empties it', () => {
     expect(masking(CONFIRMATION)).toEqual(HIDDEN)
   })
 
-  it('keeps the focus in the deletion password the person went back to while the link was sent', async () => {
-    let answer: () => void = () => expect.unreachable('the request was not sent')
+  it.each([
+    ['the deletion password', DELETION_PASSWORD],
+    ['its eye', `${DELETION_PASSWORD}.visibility-button`],
+  ])(
+    'keeps the focus on %s, where the person went back while the link was sent',
+    async (_, testId) => {
+      let answer: () => void = () => expect.unreachable('the request was not sent')
 
-    open(
-      () => okAsync(undefined),
-      () =>
-        ResultAsync.fromSafePromise(
-          new Promise<void>((resolve) => {
-            answer = resolve
-          }),
-        ),
-    )
-    await sendShown('Secret-ann1')
-    screen.getByTestId(DELETION_PASSWORD).focus()
+      open(
+        () => okAsync(undefined),
+        () =>
+          ResultAsync.fromSafePromise(
+            new Promise<void>((resolve) => {
+              answer = resolve
+            }),
+          ),
+      )
+      await sendShown('Secret-ann1')
+      const there = screen.getByTestId(testId)
 
-    await act(async () => answer())
+      there.focus()
 
-    await waitFor(() => expect(value(DELETION_PASSWORD)).toBe(''))
-    expect(document.activeElement).toBe(screen.getByTestId(DELETION_PASSWORD))
-    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
-  })
+      await act(async () => answer())
+
+      await waitFor(() => expect(value(DELETION_PASSWORD)).toBe(''))
+      expect(screen.getByTestId(testId)).toBe(there)
+      expect(document.activeElement).toBe(there)
+      expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+    },
+  )
 })
 
 const FACTOR = {

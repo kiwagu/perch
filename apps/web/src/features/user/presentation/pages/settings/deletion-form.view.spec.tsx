@@ -27,7 +27,7 @@ describe('DeletionFormView, the password shown', () => {
   const PASSWORD = 'user.settings.deletion.password-input'
   const EYE = `${PASSWORD}.visibility-button`
 
-  it('stays shown and focused through new values, and starts over hidden each time the flow empties it', () => {
+  it('stays shown and focused through new values, and hides it again each time the flow empties it', () => {
     const view = renderView({ password: 'Secret-ann1' })
     const field = input(PASSWORD)
 
@@ -41,19 +41,26 @@ describe('DeletionFormView, the password shown', () => {
     expect(field.type).toBe('text')
     expect(document.activeElement).toBe(field)
 
-    // The flow empties it, already empty or not: the field starts over, hidden, keeping the focus.
+    // The flow empties it, already empty or not: the same field hides it again, keeping the focus.
     view.again({ password: '', passwordClears: 1 })
-    expect(input(PASSWORD).value).toBe('')
-    expect(input(PASSWORD).type).toBe('password')
+    expect(input(PASSWORD)).toBe(field)
+    expect(field.value).toBe('')
+    expect(field.type).toBe('password')
     expect(screen.getByTestId(EYE).getAttribute('data-value')).toBe('show')
-    expect(document.activeElement).toBe(input(PASSWORD))
+    expect(document.activeElement).toBe(field)
   })
 
-  it('takes no focus when the flow empties it while the person is elsewhere', () => {
+  it('keeps the focus on the eye when the flow empties the password while the eye has it', () => {
     const view = renderView({ password: 'Secret-ann1' })
+    const pressed = screen.getByTestId(EYE)
+
+    fireEvent.click(pressed)
+    pressed.focus()
 
     view.again({ password: '', passwordClears: 1 })
-    expect(document.activeElement).toBe(document.body)
+    expect(screen.getByTestId(EYE)).toBe(pressed)
+    expect(pressed.getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(pressed)
   })
 })
 

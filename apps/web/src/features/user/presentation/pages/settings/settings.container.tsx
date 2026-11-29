@@ -60,7 +60,7 @@ export function SettingsContainer() {
   const setLocale = useSetLocale()
   const writes = useSettingsWrites()
   const [passwords, setPasswords] = useState(EMPTY_PASSWORDS)
-  // Each clear of the flow starts the password field it empties over, hidden.
+  // Each clear of the flow hides the password field it empties again.
   const [passwordClears, setPasswordClears] = useState(NO_PASSWORD_CLEARS)
   const [email, setEmail] = useState(EMPTY_EMAIL)
   const [deletionPassword, setDeletionPassword] = useState('')
@@ -138,7 +138,7 @@ export function SettingsContainer() {
     return () => read.unsubscribe()
   }, [actor, factor.again, listed.again])
 
-  /** Empties a field of the password form, which starts over hidden. */
+  /** Empties a field of the password form, which hides it again. */
   const clearPassword = (field: keyof PasswordFormValues) => () => {
     setPasswords((now) => ({ ...now, [field]: '' }))
     setPasswordClears((now) => ({ ...now, [field]: now[field] + 1 }))

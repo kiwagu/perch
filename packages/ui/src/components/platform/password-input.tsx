@@ -13,22 +13,37 @@ export interface PasswordInputProps extends Omit<InputProps, 'type'> {
   readonly showLabel: string
   /** The eye's accessible name while the input shows what it holds: a click hides it. */
   readonly hideLabel: string
+  /**
+   * How many times the screen's flow has emptied the input: each new count hides what it holds
+   * again, the same input and eye keeping their focus; any other change of its value leaves it as
+   * it is.
+   */
+  readonly clears?: number | undefined
 }
 
 /**
  * A password input with its eye beside it, which shows what the input holds as typed or hides it
  * again. Whether it shows is the input's own: presentation only, never an event of a flow, so the
  * eye is always enabled, the input disabled or not, and its `data-value` names what a click does
- * (`show` while the input hides its value, `hide` while it shows it).
+ * (`show` while the input hides its value, `hide` while it shows it). Only the flow's emptying of
+ * it, counted in `clears`, hides it on its own.
  */
 export function PasswordInput({
   testId,
   showLabel,
   hideLabel,
+  clears,
   className,
   ...props
 }: PasswordInputProps) {
   const [shown, setShown] = useState(false)
+  const [hiddenAt, setHiddenAt] = useState(clears)
+
+  // A new count of the flow's clears hides it again, in the same render.
+  if (clears !== hiddenAt) {
+    setHiddenAt(clears)
+    setShown(false)
+  }
 
   return (
     <div className="relative w-full">

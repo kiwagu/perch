@@ -15,8 +15,6 @@ import {
 } from '../../../application/settings/settings-machine'
 import { PasswordRuleList } from '../../components/password-rule-list/password-rule-list'
 
-import { useFocusCarry } from './focus-carry'
-
 /** The anchor of the form's error, drawn above the form or under the field its code concerns. */
 const PASSWORD_ERROR_TEST_ID = 'user.settings.password.error'
 
@@ -44,8 +42,8 @@ export interface PasswordFormViewProps {
   /** The values of the fields, which the page holds: a change empties them. */
   readonly values: PasswordFormValues
   /**
-   * How many times the flow's `clear` has emptied each field: a field starts over, hidden, at
-   * each one, and keeps what it holds, its focus and its eye through anything else.
+   * How many times the flow's `clear` has emptied each field: the field hides what it holds again
+   * at each one, keeping its focus; anything else leaves it shown or hidden as it is.
    */
   readonly clears: PasswordFormClears
   /** The code of the last failure, or of the password typed again differing. */
@@ -111,16 +109,11 @@ export function PasswordFormView(props: PasswordFormViewProps) {
     rules: useId(),
     error: useId(),
   }
-  const carries = {
-    current: useFocusCarry(),
-    password: useFocusCarry(),
-    confirmation: useFocusCarry(),
-  }
   const error = props.error ? errorOf(t, props.error) : undefined
   const concerns = concernsOf(ERROR_FIELDS, error?.code)
   const field = (name: keyof PasswordFormValues) => ({
-    ref: carries[name],
     id: ids[name],
+    clears: props.clears[name],
     value: props.values[name],
     onChange: (event: { readonly target: { readonly value: string } }) =>
       props.onChange(name, { ...props.values, [name]: event.target.value }),
@@ -159,9 +152,6 @@ export function PasswordFormView(props: PasswordFormViewProps) {
             <Field data-invalid={concerns === 'current' ? true : undefined}>
               <FieldLabel htmlFor={ids.current}>{t('user.settings.password.current')}</FieldLabel>
               <PasswordInput
-                // A field emptied by the flow is a new one, hidden, with the focus the old one held;
-                // so are the two below.
-                key={props.clears.current}
                 {...field('current')}
                 aria-invalid={concerns === 'current' ? true : undefined}
                 testId="user.settings.password.current-password-input"
@@ -171,7 +161,6 @@ export function PasswordFormView(props: PasswordFormViewProps) {
             <Field data-invalid={concerns === 'password' ? true : undefined}>
               <FieldLabel htmlFor={ids.password}>{t('user.settings.password.new')}</FieldLabel>
               <PasswordInput
-                key={props.clears.password}
                 {...field('password')}
                 aria-invalid={concerns === 'password' ? true : undefined}
                 testId="user.settings.password.new-password-input"
@@ -189,7 +178,6 @@ export function PasswordFormView(props: PasswordFormViewProps) {
                 {t('user.settings.password.confirmation')}
               </FieldLabel>
               <PasswordInput
-                key={props.clears.confirmation}
                 {...field('confirmation')}
                 aria-invalid={concerns === 'confirmation' ? true : undefined}
                 testId="user.settings.password.password-confirmation-input"

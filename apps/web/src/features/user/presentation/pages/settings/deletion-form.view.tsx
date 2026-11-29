@@ -17,8 +17,6 @@ import { Form } from '@workspace/ui/components/ui/form'
 import { concernsOf } from '../../../../../platform/concerns'
 import type { SettingsEvent } from '../../../application/settings/settings-machine'
 
-import { useFocusCarry } from './focus-carry'
-
 /** The anchor of the form's error, drawn above the form or under the field its code concerns. */
 const DELETION_ERROR_TEST_ID = 'user.settings.deletion.error'
 
@@ -26,8 +24,8 @@ export interface DeletionFormViewProps {
   /** The password typed, which the page holds: the mail going out empties it. */
   readonly password: string
   /**
-   * How many times the flow's `clear` has emptied the password: the field starts over, hidden, at
-   * each one, and keeps what it holds, its focus and its eye through anything else.
+   * How many times the flow's `clear` has emptied the password: the field hides what it holds
+   * again at each one, keeping its focus; anything else leaves it shown or hidden as it is.
    */
   readonly passwordClears: number
   /** The code of the last failure. */
@@ -76,7 +74,6 @@ const ERROR_FIELDS: Partial<Record<DeletionErrorCode, 'password'>> = {
 export function DeletionFormView(props: DeletionFormViewProps) {
   const t = useT()
   const ids = { password: useId(), error: useId() }
-  const carry = useFocusCarry()
   const error = props.error ? errorOf(t, props.error) : undefined
   const concerns = concernsOf(ERROR_FIELDS, error?.code)
 
@@ -111,11 +108,8 @@ export function DeletionFormView(props: DeletionFormViewProps) {
             <Field data-invalid={concerns === 'password' ? true : undefined}>
               <FieldLabel htmlFor={ids.password}>{t('user.settings.deletion.password')}</FieldLabel>
               <PasswordInput
-                // A field emptied by the flow is a new one, hidden whether or not it was emptied
-                // already, with the focus the old one held.
-                key={props.passwordClears}
-                ref={carry}
                 id={ids.password}
+                clears={props.passwordClears}
                 value={props.password}
                 onChange={(event) => props.onChange(event.target.value)}
                 autoComplete="current-password"
