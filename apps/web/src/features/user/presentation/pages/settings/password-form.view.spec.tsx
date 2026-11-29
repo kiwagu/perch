@@ -69,6 +69,23 @@ describe('PasswordFormView, a password shown', () => {
     ])
     expect([input(NEW), input(CONFIRMATION)]).toStrictEqual(fields.slice(1))
     expect([input(NEW).type, input(CONFIRMATION).type]).toEqual(['text', 'text'])
+    expect(document.activeElement).toBe(input(NEW))
+  })
+
+  it('keeps the focus in a field the flow empties while the person is in it', () => {
+    const view = renderView({ values: { ...EMPTY, confirmation: 'Secret-new1' } })
+
+    fireEvent.click(eye(CONFIRMATION))
+    input(CONFIRMATION).focus()
+
+    view.again({ values: EMPTY, clears: { ...NO_PASSWORD_CLEARS, confirmation: 1 } })
+    expect(document.activeElement).toBe(input(CONFIRMATION))
+    expect(input(CONFIRMATION).type).toBe('password')
+
+    // A field the person is not in takes no focus when the flow empties it.
+    input(CONFIRMATION).blur()
+    view.again({ values: EMPTY, clears: { ...NO_PASSWORD_CLEARS, confirmation: 2 } })
+    expect(document.activeElement).toBe(document.body)
   })
 })
 

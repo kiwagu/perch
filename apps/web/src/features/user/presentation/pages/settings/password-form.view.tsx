@@ -15,6 +15,8 @@ import {
 } from '../../../application/settings/settings-machine'
 import { PasswordRuleList } from '../../components/password-rule-list/password-rule-list'
 
+import { useFocusCarry } from './focus-carry'
+
 /** The anchor of the form's error, drawn above the form or under the field its code concerns. */
 const PASSWORD_ERROR_TEST_ID = 'user.settings.password.error'
 
@@ -109,9 +111,15 @@ export function PasswordFormView(props: PasswordFormViewProps) {
     rules: useId(),
     error: useId(),
   }
+  const carries = {
+    current: useFocusCarry(),
+    password: useFocusCarry(),
+    confirmation: useFocusCarry(),
+  }
   const error = props.error ? errorOf(t, props.error) : undefined
   const concerns = concernsOf(ERROR_FIELDS, error?.code)
   const field = (name: keyof PasswordFormValues) => ({
+    ref: carries[name],
     id: ids[name],
     value: props.values[name],
     onChange: (event: { readonly target: { readonly value: string } }) =>
@@ -151,7 +159,8 @@ export function PasswordFormView(props: PasswordFormViewProps) {
             <Field data-invalid={concerns === 'current' ? true : undefined}>
               <FieldLabel htmlFor={ids.current}>{t('user.settings.password.current')}</FieldLabel>
               <PasswordInput
-                // A field emptied by the flow is a new one, hidden; so are the two below.
+                // A field emptied by the flow is a new one, hidden, with the focus the old one held;
+                // so are the two below.
                 key={props.clears.current}
                 {...field('current')}
                 aria-invalid={concerns === 'current' ? true : undefined}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createMemoryHistory, Outlet, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { errAsync, okAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { describe, expect, it, vi } from 'vitest'
 
 import { I18nProvider } from '@workspace/i18n'
@@ -330,6 +330,48 @@ describe('SettingsContainer, a password shown once the flow empties it', () => {
     await waitFor(() => expect(deletionCode()).toBe('invalid-credentials'))
     expect(value(DELETION_PASSWORD)).toBe('Wrong-pass1')
     expect(masking(DELETION_PASSWORD)).toEqual(SHOWN)
+  })
+
+  it('keeps the focus in the password typed again when Enter there saves and the change empties it', async () => {
+    open(() => okAsync(undefined))
+    await screen.findByTestId('user.settings.password.form')
+    for (const [testId, typed] of [
+      [CURRENT, 'Secret-old1'],
+      [NEW, 'Secret-new1'],
+      [CONFIRMATION, 'Secret-new1'],
+    ] as const) {
+      fireEvent.change(screen.getByTestId(testId), { target: { value: typed } })
+    }
+    fireEvent.click(screen.getByTestId(`${CONFIRMATION}.visibility-button`))
+    screen.getByTestId(CONFIRMATION).focus()
+
+    await act(async () => fireEvent.submit(screen.getByTestId('user.settings.password.form')))
+
+    await waitFor(() => expect(value(CONFIRMATION)).toBe(''))
+    expect(document.activeElement).toBe(screen.getByTestId(CONFIRMATION))
+    expect(masking(CONFIRMATION)).toEqual(HIDDEN)
+  })
+
+  it('keeps the focus in the deletion password the person went back to while the link was sent', async () => {
+    let answer: () => void = () => expect.unreachable('the request was not sent')
+
+    open(
+      () => okAsync(undefined),
+      () =>
+        ResultAsync.fromSafePromise(
+          new Promise<void>((resolve) => {
+            answer = resolve
+          }),
+        ),
+    )
+    await sendShown('Secret-ann1')
+    screen.getByTestId(DELETION_PASSWORD).focus()
+
+    await act(async () => answer())
+
+    await waitFor(() => expect(value(DELETION_PASSWORD)).toBe(''))
+    expect(document.activeElement).toBe(screen.getByTestId(DELETION_PASSWORD))
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
   })
 })
 

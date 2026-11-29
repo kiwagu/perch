@@ -41,11 +41,19 @@ describe('DeletionFormView, the password shown', () => {
     expect(field.type).toBe('text')
     expect(document.activeElement).toBe(field)
 
-    // The flow empties it, already empty or not: the field starts over, hidden.
+    // The flow empties it, already empty or not: the field starts over, hidden, keeping the focus.
     view.again({ password: '', passwordClears: 1 })
     expect(input(PASSWORD).value).toBe('')
     expect(input(PASSWORD).type).toBe('password')
     expect(screen.getByTestId(EYE).getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(input(PASSWORD))
+  })
+
+  it('takes no focus when the flow empties it while the person is elsewhere', () => {
+    const view = renderView({ password: 'Secret-ann1' })
+
+    view.again({ password: '', passwordClears: 1 })
+    expect(document.activeElement).toBe(document.body)
   })
 })
 
