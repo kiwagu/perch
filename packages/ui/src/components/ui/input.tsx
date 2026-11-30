@@ -18,9 +18,10 @@ export interface InputProps extends React.ComponentProps<'input'> {
   /** Whether the field colors its border by its state (its facts' say, else its form's, else true); `data-state` stays either way. */
   readonly marksState?: boolean | undefined
   /**
-   * How many times the screen's flow has emptied the field: at each new count the value it is
-   * given holds no unsaved input, even when the person had erased it already, and a submit that
-   * began before it marks nothing.
+   * How many times the screen's flow has emptied the field, which the flow gives with the emptied
+   * `value` (a controlled field; an uncontrolled one keeps its baseline): at each new count that
+   * value holds no unsaved input, even when the person had erased it already, and a submit that
+   * began before it marks nothing in this field.
    */
   readonly clears?: number | undefined
 }

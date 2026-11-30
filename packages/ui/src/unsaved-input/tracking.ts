@@ -10,9 +10,10 @@
  * shows a stored value; none otherwise. The saved value lives in this instance alone: a remount
  * starts with none, and the app giving another value clears it.
  *
- * A screen's flow that empties the field counts it in `clears`: at each new count the value the
- * field is given is the app's, even when it equals the field's own last change, the saved value
- * goes, and a submit that began before it marks nothing, since the flow's emptying came after it.
+ * A screen's flow that empties a controlled field gives the emptied value and counts it in
+ * `clears`: at each new count that value is the app's, even when it equals the field's own last
+ * change, the saved value goes, and a submit that began before it marks nothing in this field,
+ * since the flow's emptying came after it.
  *
  * A render only reads: what the field was given and what it showed are written once React
  * commits, so a render React abandons (a transition that never commits) leaves no trace.
@@ -36,7 +37,10 @@ export interface TrackedInput<Value> {
   readonly defaultValue: Value
   /** Whether two values are the same; `Object.is` when left out. */
   readonly same?: ((a: Value, b: Value) => boolean) | undefined
-  /** How many times the screen's flow has emptied the field; none for a field it never empties. */
+  /**
+   * How many times the screen's flow has emptied the field, giving the emptied `value` with each
+   * new count; none for a field it never empties. An uncontrolled field keeps its baseline.
+   */
   readonly clears?: number | undefined
 }
 
