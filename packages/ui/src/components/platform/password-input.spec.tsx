@@ -234,6 +234,28 @@ describe('a PasswordInput its flow empties', () => {
     fireEvent.keyUp(eye(), { key: 'Enter' })
     expect(eye().getAttribute('data-value')).toBe('show')
   })
+
+  it('lets a Space held while focus left the eye and came back press nothing, so a clear leaves the field hidden', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    shownByPointer()
+
+    // Space goes down on hide, focus leaves the eye and comes back with Space still held, the flow
+    // empties the field, and the key repeats: a repeat the browser would arm a click with is cancelled.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    fireEvent.blur(eye())
+    fireEvent.focus(eye())
+    rerender(field(1, ''))
+    expect(fireEvent.keyDown(eye(), { key: ' ', repeat: true })).toBe(false)
+    fireEvent.keyUp(eye(), { key: ' ' })
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+
+    // A fresh press of Space acts as ever.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    fireEvent.keyUp(eye(), { key: ' ' })
+    fireEvent.click(eye())
+    expect(eye().getAttribute('data-value')).toBe('hide')
+  })
 })
 
 /**

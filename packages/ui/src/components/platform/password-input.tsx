@@ -82,13 +82,17 @@ export function PasswordInput({
         }}
         onKeyDown={(event) => {
           // A held key repeats its keydown: its press began at the first one, and a held Enter,
-          // whose repeats the browser would click, acts once. Other keys press nothing.
+          // whose repeats the browser would click, acts once. A held Space whose first keydown the
+          // eye did not keep (focus left it meanwhile) presses nothing: the browser would arm a
+          // click on release with its repeat. Other keys press nothing.
           if (event.key === 'Enter' && event.repeat) {
             event.preventDefault()
           } else if (event.key === 'Enter') {
             entering.current = true
           } else if (event.key === ' ' && !event.repeat) {
             spaceAt.current = { clears }
+          } else if (event.key === ' ' && spaceAt.current === undefined) {
+            event.preventDefault()
           }
         }}
         onKeyUp={(event) => {
