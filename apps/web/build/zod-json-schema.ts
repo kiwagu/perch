@@ -8,8 +8,8 @@
  * called. Zod reaches two kinds of export without writing a schema, and they keep working:
  * `aggregateChecks`, which a schema's bounds (`maxLength`, `minValue` and the like) read, stays
  * Zod's own, and the factories of the two methods return the failing function rather than fail
- * themselves, since Zod calls the standard schema's factory whenever a schema's standard schema
- * is read, to validate with it as well.
+ * themselves, since Zod calls the standard schema's factory the first time a schema's standard
+ * schema is read, to validate with it as well.
  */
 
 import { readFileSync } from 'node:fs'
