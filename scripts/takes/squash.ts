@@ -135,7 +135,7 @@ function squashedOf(message: Message): Landed | string {
   }
 
   return (
-    parseSquashed(trailer.value) ??
+    parseSquashed(trailer.literal, true) ??
     `its trailer reads "${TRAILER_FORM}", the tip as 7 to 40 hex digits in parentheses, then the cards: "${SQUASHED}: ${trailer.value}" is not.`
   )
 }

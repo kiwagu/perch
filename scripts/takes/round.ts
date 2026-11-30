@@ -27,9 +27,14 @@ export interface Round {
 /** A landing's trailer: the branch up to the first space (a branch's name holds none), its tip, its cards. */
 const LANDED = /^([^ \t]+) \(([0-9a-f]{7,40})\)((?: [A-Z][A-Z0-9]*-[1-9][0-9]*)*)$/
 
-/** What the `Squashed-from` trailer's `value` names, or undefined when it is not in its form. */
-export function parseSquashed(value: string): Landed | undefined {
-  const [, branch, tip, cards] = LANDED.exec(gitTrimmed(value)) ?? []
+/**
+ * What the `Squashed-from` trailer's `value` names, or undefined when it is not in its form. The
+ * value is read trimmed of any whitespace around it, as the landings already made were read;
+ * `literal` keeps its start as git gives it, so a new landing's branch is the name it was given.
+ */
+export function parseSquashed(value: string, literal = false): Landed | undefined {
+  const read = literal ? gitTrimmed(value).trimEnd() : value.trim()
+  const [, branch, tip, cards] = LANDED.exec(read) ?? []
 
   if (branch === undefined || tip === undefined) {
     return undefined

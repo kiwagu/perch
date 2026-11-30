@@ -308,6 +308,51 @@ describe('contract-take --round', () => {
     expect(result.stdout).toEndWith('(1) is in its form\n')
   })
 
+  it('leaves out what an earlier landing carried, its trailer ending in a no-break space', () => {
+    const { root } = trunk()
+
+    oldForm(root)
+
+    const tip = git(root, 'rev-parse', '--short', 'feat/me')
+
+    git(root, 'switch', '-q', 'main')
+    author(root, 'merge', '-q', '--squash', 'feat/me')
+    author(
+      root,
+      'commit',
+      '-q',
+      '-m',
+      'feat(web): land the page',
+      '-m',
+      `Squashed-from: feat/me (${tip}) ABC-1\u00a0`,
+    )
+    git(root, 'switch', '-q', 'feat/me')
+    merge(root, 'main')
+    code(root, 'shown')
+
+    const result = runRound(root)
+
+    passes(result)
+    expect(result.stdout).toEndWith('(1) is in its form\n')
+  })
+
+  it('keeps a recorded business commit in its form, its trailer ending in a no-break space', () => {
+    const { root } = trunk()
+
+    stage(root, SCREEN, 'written')
+    author(
+      root,
+      'commit',
+      '-q',
+      '-m',
+      'feat(contract): model the page',
+      '-m',
+      'Written-on-branch: ABC-1\u00a0',
+    )
+
+    passes(runRound(root))
+  })
+
   it('leaves out what a branch landed under another name', () => {
     const { root } = trunk()
 
@@ -600,7 +645,13 @@ describe('contract-take --round', () => {
 
     expect(readingOf(text, ';')).toEqual({
       subject: 'feat(contract): model the page',
-      trailers: [{ key: 'Taken-from', value: 'contract/trunk abc1234 ABC-1' }],
+      trailers: [
+        {
+          key: 'Taken-from',
+          value: 'contract/trunk abc1234 ABC-1',
+          literal: 'contract/trunk abc1234 ABC-1',
+        },
+      ],
     })
     expect(readingOf('feat(web): show the page\n\nno trailer here\n', ';')).toEqual({
       subject: 'feat(web): show the page',
