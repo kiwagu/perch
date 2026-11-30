@@ -40,11 +40,11 @@ function count(restart: Restart, standing: 'waiting' | 'ended'): number {
 /**
  * Restarts the gateway under the devices that are live and measures the return, printing the
  * step's header and row; `undefined`, with a note, when no device is live to be brought back.
- * The new gateway starts once the old one has exited and the run's down time has passed. A
- * timer at the deadline, 120 s after the down time, aborts the loops: an open still waiting for
- * its welcome is cancelled and its socket closed, and a welcome after the deadline does not
- * count. A new gateway that does not start throws. The restart stays marked on the run: what the devices receive after it no
- * longer feeds the latency book.
+ * The new gateway starts once the old one has exited and the run's down time, counted from the
+ * stop, has passed. A timer at the deadline, 120 s after the down time, aborts the loops: an
+ * open still waiting for its welcome is cancelled and its socket closed, and a welcome after the
+ * deadline does not count. A new gateway that does not start throws. The restart stays marked
+ * on the run: what the devices receive after it no longer feeds the latency book.
  */
 export async function runRestart(run: Run): Promise<RestartReport | undefined> {
   const old = run.gateway ?? fail('no gateway to restart')

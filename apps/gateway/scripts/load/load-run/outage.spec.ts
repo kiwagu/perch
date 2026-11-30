@@ -48,27 +48,41 @@ describe('outage', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('counts the down time from the moment the old gateway has stopped', async () => {
-    const events: string[] = []
-    const started = outage(
-      {
-        stop: async () => {
-          await new Promise((done) => setTimeout(done, 3_000))
-          events.push(`stopped@${Date.now()}`)
-        },
-        start: async () => {
-          events.push(`start@${Date.now()}`)
-        },
+  /** A stop whose old gateway takes `exitMs` to exit, writing down when it has. */
+  function slowStop(events: string[], exitMs: number) {
+    return {
+      stop: async (): Promise<void> => {
+        await new Promise((done) => setTimeout(done, exitMs))
+        events.push(`exited@${Date.now()}`)
       },
-      5_000,
-    )
+      start: async (): Promise<void> => {
+        events.push(`start@${Date.now()}`)
+      },
+    }
+  }
 
-    await vi.advanceTimersByTimeAsync(7_999)
-    expect(events).toEqual(['stopped@3000'])
+  it('counts the down time from the stop, while the old gateway is still exiting', async () => {
+    const events: string[] = []
+    const started = outage(slowStop(events, 3_000), 5_000)
+
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(events).toEqual(['exited@3000'])
 
     await vi.advanceTimersByTimeAsync(1)
     await started
-    expect(events).toEqual(['stopped@3000', 'start@8000'])
+    expect(events).toEqual(['exited@3000', 'start@5000'])
+  })
+
+  it('starts the new gateway once the old one has exited when that outlasts the down time', async () => {
+    const events: string[] = []
+    const started = outage(slowStop(events, 7_000), 5_000)
+
+    await vi.advanceTimersByTimeAsync(6_999)
+    expect(events).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(1)
+    await started
+    expect(events).toEqual(['exited@7000', 'start@7000'])
   })
 })
 
