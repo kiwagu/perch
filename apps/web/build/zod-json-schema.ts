@@ -3,12 +3,13 @@
  * and the standard schema's `jsonSchema`, so its two generator modules
  * (`zod/v4/core/to-json-schema.js` and `json-schema-processors.js`) are bundled with any use of
  * `z`, though nothing the browser runs writes a JSON schema: the contract's schemas are written by
- * the engine, under Node, which keeps the generator. Here each of the two modules is replaced by
- * one with the same exports, each failing with a message that names this file when called. Zod
- * reaches two kinds of export without writing a schema, and they keep working:
+ * the engine's command line, under Bun, which keeps the generator. Here each of the two modules is
+ * replaced by one with the same exports, each failing with a message that names this file when
+ * called. Zod reaches two kinds of export without writing a schema, and they keep working:
  * `aggregateChecks`, which a schema's bounds (`maxLength`, `minValue` and the like) read, stays
- * Zod's own, and the factories of the two methods, which run whenever a schema is made or its
- * standard schema is read, return the failing function.
+ * Zod's own, and the factories of the two methods return the failing function rather than fail
+ * themselves, since Zod calls the standard schema's factory whenever a schema's standard schema
+ * is read, to validate with it as well.
  */
 
 import { readFileSync } from 'node:fs'
