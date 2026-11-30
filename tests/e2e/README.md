@@ -394,7 +394,12 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   checkouts go at the same time, each on its own stand (its ports come from the checkout's
   slot) with its browser in a network of its own, so a gate never waits for another checkout's.
   Within one checkout a run and `perf:measure` share its stand, and the later one's `--reload`
-  empties it under the earlier one: one at a time there.
+  would empty it under the earlier one, so one at a time there: each first takes the checkout's
+  stand lock (`scripts/stand-lock.ts`, before `mcproc exec` and its lease) and holds it until its
+  command has ended, and a second one in the same checkout is refused at once (exit 75), naming
+  the command and the pid of the run that holds it (`kill <pid>` stops that run). The lock is a
+  flock lock (util-linux's `flock`) on `e2e-stand.lock` in the checkout's own git directory, which
+  the kernel drops when its holder ends, however it ends.
 - The browser's own network (`scripts/isolated-network.ts`): Chromium on Linux aborts every
   request in flight (`net::ERR_NETWORK_CHANGED`) when a network interface it can see comes, goes
   or changes its address, and every container started or stopped on the host adds or removes one,
@@ -411,7 +416,8 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   stops before the build and names the package; it never runs the browser on the host's network.
   `perf:measure` stays on the host's network, as pasta's forwarding would weigh on its timings.
 - `bun run perf:measure [--runs=5] [--slow-4g]` (repository root): the start's timings against
-  their budgets (`scripts/perf-measure.ts`, through `mcproc exec` under a 3G lease and in
+  their budgets (`scripts/perf-measure.ts`, under the checkout's stand lock as a run is, then
+  through `mcproc exec` under a 3G lease and in
   mcproc's `e2e` group, `--exclusive e2e`, so two measurements never run at once). The e2e runs
   stay out of that group, so a measurement taken while `mcproc leases` shows one running
   shares the CPU with it: measure when none runs. It builds

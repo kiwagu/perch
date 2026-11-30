@@ -219,4 +219,23 @@ describe("the e2e stand's lock of a checkout", () => {
       expect(result.stderr).toContain('Usage: bun tests/e2e/scripts/stand-lock.ts <name> --')
     }
   })
+
+  it('is taken first by both root commands that restart the stand, under their own names', () => {
+    const manifest: unknown = JSON.parse(
+      readFileSync(join(import.meta.dir, '..', '..', '..', 'package.json'), 'utf8'),
+    )
+    const scripts =
+      typeof manifest === 'object' && manifest !== null && 'scripts' in manifest
+        ? manifest.scripts
+        : undefined
+
+    for (const name of ['test:e2e', 'perf:measure']) {
+      const script: unknown =
+        typeof scripts === 'object' && scripts !== null && name in scripts
+          ? Reflect.get(scripts, name)
+          : undefined
+
+      expect(script).toStartWith(`bun tests/e2e/scripts/stand-lock.ts ${name} -- mcproc exec `)
+    }
+  })
 })
