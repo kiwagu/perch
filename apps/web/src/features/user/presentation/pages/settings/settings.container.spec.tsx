@@ -384,12 +384,81 @@ describe('SettingsContainer, a password shown once the flow empties it', () => {
   )
 })
 
+/** An answer that waits until `answer` gives it. */
+function deferred(): { readonly answer: () => void; readonly result: ResultAsync<void, never> } {
+  let answer: () => void = () => expect.unreachable('the request was not sent')
+  const result = ResultAsync.fromSafePromise(
+    new Promise<void>((resolve) => {
+      answer = resolve
+    }),
+  )
+
+  return { answer: () => answer(), result }
+}
+
 /** Whether a field of the page says it holds unsaved input, once everything pending has run. */
 async function unsavedOnceSettled(testId: string): Promise<readonly unknown[]> {
   await act(async () => {})
 
   return [unsavedNow, screen.getByTestId(testId).getAttribute('data-state')]
 }
+
+describe('SettingsContainer, a password erased while its request runs', () => {
+  it('holds no unsaved input once the change empties the form, the password typed again erased meanwhile', async () => {
+    const request = deferred()
+
+    open(() => request.result)
+    await change()
+    // The request took what was typed; the person goes back and erases a field meanwhile.
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: '' } })
+
+    await act(async () => request.answer())
+
+    await waitFor(() => expect(PASSWORDS.map(value)).toEqual(['', '', '']))
+    expect(await unsavedOnceSettled(CONFIRMATION)).toEqual([false, null])
+  })
+
+  it('holds no unsaved input once the link went out and empties the password, erased meanwhile', async () => {
+    const request = deferred()
+
+    open(
+      () => okAsync(undefined),
+      () => request.result,
+    )
+    await screen.findByTestId('user.settings.deletion.form')
+    fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: 'Secret-ann1' } })
+    await act(async () => fireEvent.click(screen.getByTestId('user.settings.deletion.send-button')))
+    fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: '' } })
+
+    await act(async () => request.answer())
+
+    await waitFor(() =>
+      expect(screen.getByTestId('user.settings.deletion.message').getAttribute('data-code')).toBe(
+        'check-your-mail',
+      ),
+    )
+    expect(value(DELETION_PASSWORD)).toBe('')
+    expect(await unsavedOnceSettled(DELETION_PASSWORD)).toEqual([false, null])
+  })
+
+  it('still holds what is typed after the change empties the form', async () => {
+    const request = deferred()
+
+    open(() => request.result)
+    await change()
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: '' } })
+    await act(async () => request.answer())
+    await waitFor(() => expect(PASSWORDS.map(value)).toEqual(['', '', '']))
+
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: 'Secret-new2' } })
+
+    expect(await unsavedOnceSettled(CONFIRMATION)).toEqual([true, 'unsaved'])
+
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: '' } })
+
+    expect(await unsavedOnceSettled(CONFIRMATION)).toEqual([false, null])
+  })
+})
 
 const FACTOR = {
   section: 'user.settings.two-factor.section',
