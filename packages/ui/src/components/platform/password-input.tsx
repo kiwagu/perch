@@ -15,8 +15,8 @@ export interface PasswordInputProps extends Omit<InputProps, 'type'> {
   readonly hideLabel: string
   /**
    * How many times the screen's flow has emptied the input: each new count hides what it holds
-   * again, the same input and eye keeping their focus; any other change of its value leaves it as
-   * it is.
+   * again, the same input and eye keeping their focus, and the input takes the emptied value as
+   * the app's (`Input`'s `clears`); any other change of its value leaves it as it is.
    */
   readonly clears?: number | undefined
 }
@@ -66,6 +66,7 @@ export function PasswordInput({
     <div className="relative w-full">
       <Input
         {...props}
+        clears={clears}
         type={shown ? 'text' : 'password'}
         className={cn('pr-11', className)}
         data-testid={testId}
