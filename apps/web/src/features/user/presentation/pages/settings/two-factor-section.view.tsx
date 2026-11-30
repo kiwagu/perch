@@ -62,9 +62,10 @@ export interface TwoFactorSectionViewProps {
   /** The password typed, which the page holds: the flow's `clear` empties it. */
   readonly password: string
   /**
-   * How many times the flow's `clear` has emptied the password: the field hides what it holds
-   * again at each one, keeping its focus; anything else, a read too, leaves it shown or hidden as
-   * it is.
+   * How many times the flow's `clear` has emptied the password: at each one that leaves the
+   * password step on screen the field hides what it holds again, keeping its focus (a start or a
+   * renewal that succeeds moves on, and the field goes with the step); anything else, a read too,
+   * leaves it shown or hidden as it is.
    */
   readonly passwordClears: number
   /** The code typed for the key shown, which the page holds the same way. */
