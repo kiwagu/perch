@@ -930,7 +930,7 @@ describe('contract-take on main', () => {
         '-m',
         squashedFrom(tip, 'feat/slice-1-user-module'),
       ),
-      "contract take: feat/slice-1-user-module is not an area branch's name: `1` reads as a slice or sequence label, a card number or a date.",
+      "contract take: feat/slice-1-user-module is not an area branch's name: `1` is a bare number: a number is a word only with its unit after it (30-days).",
       `An area branch is ${NAME_FORM}.`,
       'Rename the branch (git branch -m feat/slice-1-user-module <kind>/<area>) and land it under its new name.',
       SQUASH_FORM,
