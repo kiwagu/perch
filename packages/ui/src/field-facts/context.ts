@@ -1,8 +1,8 @@
 /**
- * What a field takes from a provider when its element says nothing itself: facts about the field,
- * keyed by its anchor, the `data-testid` its element renders. The kit knows no contract and no
- * app: whoever mounts the provider passes the map in, and without a provider a field takes
- * nothing.
+ * What a field takes from a provider: facts about the field, keyed by its anchor, the `data-testid`
+ * its element renders, which give what its element says nothing of, and a `required` that wins over
+ * the element's own. The kit knows no contract and no app: whoever mounts the provider passes the
+ * map in, and without a provider a field takes nothing.
  */
 
 import { createContext, type HTMLInputTypeAttribute, useContext } from 'react'
@@ -17,6 +17,8 @@ export interface FieldFacts {
   readonly marksState?: boolean | undefined
   /** Whether the field keeps what is typed until an action takes it; false for a choice that applies at once. */
   readonly holdsInput?: boolean | undefined
+  /** The native `required` an `Input` or a `Textarea` takes, over its own prop: the field's mark wins. */
+  readonly required?: boolean | undefined
 }
 
 /** The facts of the fields, by the anchor each renders. */

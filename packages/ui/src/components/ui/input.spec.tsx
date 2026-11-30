@@ -298,7 +298,7 @@ describe.each([
 
 /** The facts of some fields, by the anchor each renders. */
 const FACTS = {
-  'x.name-input': { maxLength: 7, type: 'email', marksState: false },
+  'x.name-input': { maxLength: 7, type: 'email', marksState: false, required: true },
   'x.once-input': { holdsInput: false },
   'x.marked-input': { marksState: true },
   'x.silent-input': {},
@@ -331,7 +331,16 @@ describe.each([
     expect(element.className).not.toContain('border-success')
   })
 
-  it('keeps what its own props say, whatever the facts say', () => {
+  it('must be filled when the facts of its anchor say so: the browser finds it empty', () => {
+    inFacts(field({ 'data-testid': 'x.name-input' }))
+
+    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
+
+    expect(element.required).toBe(true)
+    expect(element.validity.valueMissing).toBe(true)
+  })
+
+  it('keeps its own maxLength and state colours, whatever the facts say', () => {
     inFacts(field({ 'data-testid': 'x.name-input', maxLength: 3, marksState: true }))
 
     const element = screen.getByLabelText('f')
@@ -340,31 +349,94 @@ describe.each([
     expect(element.className).toContain('border-warning')
   })
 
-  it('takes a prop it was given undefined from the facts', () => {
-    inFacts(field({ 'data-testid': 'x.name-input', maxLength: undefined, marksState: undefined }))
+  it('must be filled when its facts say so, whatever required its own prop says', () => {
+    inFacts(field({ 'data-testid': 'x.name-input', required: false }))
 
-    const element = screen.getByLabelText('f')
+    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
+
+    expect(element.required).toBe(true)
+    expect(element.validity.valueMissing).toBe(true)
+  })
+
+  it('must be filled when its facts say so, whatever required a wrapper computes for it', () => {
+    const DEFAULTS = { required: false }
+
+    /** A wrapper that fixes its field's `required` by a default of its own. */
+    function Wrapper(props: { readonly 'data-testid': string; readonly required?: boolean }) {
+      const { required: fallback } = DEFAULTS
+
+      return field({ ...props, required: props.required ?? fallback })
+    }
+
+    inFacts(<Wrapper data-testid="x.name-input" />)
+
+    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
+
+    expect(element.required).toBe(true)
+    expect(element.validity.valueMissing).toBe(true)
+  })
+
+  it('takes its own required where its facts say nothing of it', () => {
+    inFacts(field({ 'data-testid': 'x.silent-input', required: true }))
+    expect((screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement).required).toBe(
+      true,
+    )
+
+    cleanup()
+    inFacts(field({ 'data-testid': 'x.marked-input', required: false }))
+    expect((screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement).required).toBe(
+      false,
+    )
+
+    cleanup()
+    render(field({ 'data-testid': 'x.name-input', required: true }))
+    expect((screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement).required).toBe(
+      true,
+    )
+  })
+
+  it('takes a prop it was given undefined from the facts', () => {
+    inFacts(
+      field({
+        'data-testid': 'x.name-input',
+        maxLength: undefined,
+        marksState: undefined,
+        required: undefined,
+      }),
+    )
+
+    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
 
     expect(element.getAttribute('maxlength')).toBe('7')
     expect(element.className).not.toContain('border-warning')
+    expect(element.required).toBe(true)
   })
 
-  it('takes nothing without a provider, for an anchor with no entry, or with no anchor', () => {
+  it('takes nothing without a provider, for an anchor with an empty entry or none, or with no anchor', () => {
     render(field({ 'data-testid': 'x.name-input' }))
 
     const bare = screen.getByLabelText('f')
 
     expect(bare.hasAttribute('maxlength')).toBe(false)
+    expect(bare.hasAttribute('required')).toBe(false)
     expect(bare.className).toContain('border-warning')
 
     cleanup()
     inFacts(field({ 'data-testid': 'x.silent-input' }))
     expect(screen.getByLabelText('f').hasAttribute('maxlength')).toBe(false)
+    expect(screen.getByLabelText('f').hasAttribute('required')).toBe(false)
+    expect(screen.getByLabelText('f').className).toContain('border-warning')
+
+    cleanup()
+    inFacts(field({ 'data-testid': 'x.unlisted-input' }))
+    expect(screen.getByLabelText('f').hasAttribute('maxlength')).toBe(false)
+    expect(screen.getByLabelText('f').hasAttribute('required')).toBe(false)
     expect(screen.getByLabelText('f').className).toContain('border-warning')
 
     cleanup()
     inFacts(field({}))
     expect(screen.getByLabelText('f').hasAttribute('maxlength')).toBe(false)
+    expect(screen.getByLabelText('f').hasAttribute('required')).toBe(false)
     expect(screen.getByLabelText('f').className).toContain('border-warning')
   })
 

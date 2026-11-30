@@ -22,10 +22,15 @@ export interface TextareaProps extends React.ComponentProps<'textarea'> {
 const text = (value: React.ComponentProps<'textarea'>['value']): string | undefined =>
   value === undefined ? undefined : Array.isArray(value) ? value.join(',') : String(value)
 
-/** A textarea: what its element does not say, its facts (by its anchor) give: `maxLength`. */
+/**
+ * A textarea: what its element does not say, its facts (by its anchor) give: `maxLength`. A
+ * `required` its facts give wins over its own, so a field they mark must be filled whatever its
+ * element or a wrapper passes; its own counts where they say nothing.
+ */
 function Textarea({
   className,
   maxLength,
+  required,
   holdsInput,
   marksState,
   onChange,
@@ -46,6 +51,7 @@ function Textarea({
   return (
     <textarea
       maxLength={maxLength ?? facts?.maxLength}
+      required={facts?.required ?? required}
       data-slot="textarea"
       data-state={state}
       className={cn(

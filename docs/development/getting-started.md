@@ -16,6 +16,8 @@
 - `bunx playwright install` for the browsers the e2e specs run in, and pasta (package `passt`,
   `sudo apt install passt` on Debian or Ubuntu), the rootless network namespace the e2e launcher
   runs the browser in, so the host's containers coming and going cannot abort its requests.
+- `flock` from util-linux (`sudo apt install util-linux` where it is missing), through which
+  `bun run test:e2e` and `bun run perf:measure` take their checkout's stand lock.
 - The SurrealDB CLI (`surreal`) for the git hooks that validate staged `.surql` files.
 - Screenshot baselines of the e2e specs are git-ignored and rebuilt per machine: the first run
   writes them. A machine that kept baselines from an older layout rebuilds them with
@@ -55,7 +57,7 @@ worktrees, and [infra/dev/README.md](../../infra/dev/README.md) the front and th
    http://127.0.0.1:1080, shows the verification mail; its link signs the device in.
 3. `bun run seed --reset` seeds the demo accounts and the organisation `acme`, with `ann` as its
    administrator and `beto` as a member (the passwords are in [seed/README.md](../../seed/README.md)).
-   Sign in as either one and open `/org` in the app: the organisation's name, your role and its
+   Sign in as either one and open the organisation page (`organisation`) in the app: the organisation's name, your role and its
    shared notes; a note written by one member reaches the other's open page. The e2e scenarios
    of `tests/e2e/scenarios/organisation/flows/` cover the sharing, an outsider, a change of
    membership and who may edit which note across two accounts, and the gateway smoke test

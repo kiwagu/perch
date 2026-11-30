@@ -1,4 +1,5 @@
 import type { useT } from '@workspace/i18n'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 
 /** The codes of an error of the organisation page, whichever part of the page raised it. */
 export type OrganisationErrorCode =
@@ -30,13 +31,23 @@ export function organisationErrorOf(
   switch (code) {
     case 'organisation:KEY_INVALID':
     case 'key-invalid':
-      return { code: 'key-invalid', text: t('organisation.error.key-invalid') }
+      return {
+        code: 'key-invalid',
+        text: t('organisation.error.key-invalid', {
+          maxLength: CONTRACT_VALUES['organisation-key'].maxLength,
+        }),
+      }
     case 'organisation:NAME_REQUIRED':
     case 'name-required':
       return { code: 'name-required', text: t('organisation.error.name-required') }
     case 'organisation:NAME_TOO_LONG':
     case 'name-too-long':
-      return { code: 'name-too-long', text: t('organisation.error.name-too-long') }
+      return {
+        code: 'name-too-long',
+        text: t('organisation.error.name-too-long', {
+          maxLength: CONTRACT_VALUES['organisation-name'].maxLength,
+        }),
+      }
     case 'key-taken':
       return { code: 'key-taken', text: t('organisation.error.key-taken') }
     case 'already-member':
@@ -60,7 +71,12 @@ export function organisationErrorOf(
     case 'note:TEXT_REQUIRED':
       return { code: 'text-required', text: t('organisation.error.text-required') }
     case 'note:TEXT_TOO_LONG':
-      return { code: 'text-too-long', text: t('organisation.error.text-too-long') }
+      return {
+        code: 'text-too-long',
+        text: t('organisation.error.text-too-long', {
+          maxLength: CONTRACT_VALUES['note.text'].maxLength,
+        }),
+      }
     default:
       return { code: 'failed', text: t('organisation.error.failed') }
   }

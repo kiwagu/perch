@@ -544,7 +544,7 @@ accounts and the organisations they created are swept; it applies the directory 
 gateway does, which leaves a stand that already has it alone. `openStandTenant()` opens an organisation's database on the stand the same way. `checkProfileName` is the profile name rule the seed catalog is checked against. Entry point `src/main.tsx`; `src/modules.ts` lists the feature modules;
 `src/test-utils.tsx` renders components with the application providers.
 `src/field-state-colour.test-support.ts` is the one assertion that a field the contract opts out draws no state colour.
-`src/platform/field-facts.gen.ts` (generated, `bun run emit`) holds what the contract says of each field by its anchor (its limit, input type, whether it marks its state, whether it holds input), and `src/main.tsx` gives it to the kit's `FieldFactsProvider` around the app, so the fields take it from there: a view gives its fields none of these itself, and the domain rules and the console's route search read their bounds from `CONTRACT_VALUES` of `@workspace/kernel`. `src/field-facts.test-support.ts` renders a view inside that provider (`renderWithFacts`) and holds each declared field it renders to the facts (`expectFieldFacts`).
+`src/platform/field-facts.gen.ts` (generated, `bun run emit`) holds what the contract says of each field by its anchor (its limit, input type, whether it marks its state, whether it holds input, whether it must be filled), and `src/main.tsx` gives it to the kit's `FieldFactsProvider` around the app, so the fields take it from there: a view gives its fields none of these itself, and the domain rules and the console's route search read their bounds from `CONTRACT_VALUES` of `@workspace/kernel`. `src/field-facts.test-support.ts` renders a view inside that provider (`renderWithFacts`) and holds each declared field it renders to the facts (`expectFieldFacts`).
 
 ## Commands
 
@@ -557,8 +557,12 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   manifest names; a commit or a new version rebuilds, so the bundle and the manifest stay one
   build. Every build also strips the `sourceMappingURL` custom section from the WASM it emits
   (`build/wasm-source-maps.ts`, in the main and the worker bundles): loro-crdt ships its module
-  naming a source map on a CDN, which DevTools would ask for and the front's policy block. And
-  every build writes the web app manifest and the service worker (`build/pwa.ts`,
+  naming a source map on a CDN, which DevTools would ask for and the front's policy block. Every
+  build leaves Zod's JSON-schema generator out of the main bundle (`build/zod-json-schema.ts`),
+  as nothing the browser runs uses it: its two modules give way to stand-ins with the same
+  exports, which fail with a message naming that file where a JSON schema would be written and
+  keep what Zod reads without writing one (a schema's bounds, its standard schema); the engine's
+  command line still writes the contract's JSON schemas, under Bun. And every build writes the web app manifest and the service worker (`build/pwa.ts`,
   `vite-plugin-pwa`): the icons are `public/icon.svg` with its PNG sizes; the worker caches the
   page (as `/offline-shell`, an address nothing links to) and its hashed scripts and styles when
   it installs, answers a page load from the network and only offline from that cached page,
