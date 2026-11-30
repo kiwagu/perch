@@ -384,6 +384,13 @@ describe('SettingsContainer, a password shown once the flow empties it', () => {
   )
 })
 
+/** Whether a field of the page says it holds unsaved input, once everything pending has run. */
+async function unsavedOnceSettled(testId: string): Promise<readonly unknown[]> {
+  await act(async () => {})
+
+  return [unsavedNow, screen.getByTestId(testId).getAttribute('data-state')]
+}
+
 const FACTOR = {
   section: 'user.settings.two-factor.section',
   onBadge: 'user.settings.two-factor.on-badge',
@@ -843,6 +850,69 @@ describe('SettingsContainer, the password shown once the flow empties it', () =>
     typed(FACTOR.password, FACTOR_PASSWORD)
 
     expect(kind()).toBe('password')
+  })
+
+  it.each([
+    ['the password', FACTOR.password],
+    ['its eye', EYE],
+  ])(
+    'keeps the focus on %s, where the person went back while turning it off ran',
+    async (_, testId) => {
+      const twoFactor = await openOn()
+
+      typed(FACTOR.password, FACTOR_PASSWORD)
+      await pressed(EYE)
+
+      const release = twoFactor.holdWrites()
+
+      await pressed(FACTOR.disable)
+      await waitFor(() => expect(twoFactor.calls).toContainEqual(['disable', FACTOR_PASSWORD]))
+      const there = screen.getByTestId(testId)
+
+      there.focus()
+
+      await released(release)
+
+      expect(await screen.findByTestId(FACTOR.offBadge)).toBeTruthy()
+      expect(value(FACTOR.password)).toBe('')
+      expect(screen.getByTestId(testId)).toBe(there)
+      expect(document.activeElement).toBe(there)
+      expect([kind(), eyeOffers()]).toEqual(['password', 'show'])
+    },
+  )
+
+  it('holds no unsaved input once turning it off empties the password, erased meanwhile', async () => {
+    const twoFactor = await openOn()
+
+    typed(FACTOR.password, FACTOR_PASSWORD)
+
+    const release = twoFactor.holdWrites()
+
+    await pressed(FACTOR.disable)
+    await waitFor(() => expect(twoFactor.calls).toContainEqual(['disable', FACTOR_PASSWORD]))
+    typed(FACTOR.password, '')
+    await released(release)
+
+    expect(await screen.findByTestId(FACTOR.offBadge)).toBeTruthy()
+    expect(await unsavedOnceSettled(FACTOR.password)).toEqual([false, null])
+  })
+
+  it('holds no unsaved input in the password asked again after a start that took it, erased meanwhile', async () => {
+    const { twoFactor } = await openOff()
+
+    typed(FACTOR.password, FACTOR_PASSWORD)
+
+    const release = twoFactor.holdWrites()
+
+    await pressed(FACTOR.enable)
+    await waitFor(() => expect(twoFactor.calls).toContainEqual(['enable', FACTOR_PASSWORD]))
+    typed(FACTOR.password, '')
+    await released(release)
+    await screen.findByTestId(FACTOR.key)
+    await pressed(FACTOR.stop)
+
+    expect(value(FACTOR.password)).toBe('')
+    expect(await unsavedOnceSettled(FACTOR.password)).toEqual([false, null])
   })
 
   it('hides it when a start finds it turned on elsewhere and empties it', async () => {

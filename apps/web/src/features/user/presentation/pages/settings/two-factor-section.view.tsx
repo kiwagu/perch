@@ -62,8 +62,9 @@ export interface TwoFactorSectionViewProps {
   /** The password typed, which the page holds: the flow's `clear` empties it. */
   readonly password: string
   /**
-   * How many times the flow's `clear` has emptied the password: the field starts over, hidden, at
-   * each one, and keeps what it holds, its focus and its eye through anything else, a read too.
+   * How many times the flow's `clear` has emptied the password: the field hides what it holds
+   * again at each one, keeping its focus; anything else, a read too, leaves it shown or hidden as
+   * it is.
    */
   readonly passwordClears: number
   /** The code typed for the key shown, which the page holds the same way. */
@@ -108,9 +109,8 @@ export function TwoFactorSectionView(props: TwoFactorSectionViewProps) {
     <Field data-invalid={concerns === 'password' ? true : undefined}>
       <FieldLabel htmlFor={ids.password}>{t('user.settings.two-factor.password')}</FieldLabel>
       <PasswordInput
-        // A field emptied by the flow is a new one, hidden whether or not it was emptied already.
-        key={props.passwordClears}
         id={ids.password}
+        clears={props.passwordClears}
         value={props.password}
         onChange={(event) => props.onPassword(event.target.value)}
         autoComplete="current-password"
