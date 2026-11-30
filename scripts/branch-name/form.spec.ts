@@ -91,6 +91,15 @@ const REFUSED: readonly (readonly [string, string])[] = [
     'its area, `Load_Test`, is not lower-case words joined by hyphens, beginning with a letter.',
   ],
   ['backup/main-base/dev', 'it is not one kind and one area joined by one slash.'],
+  [
+    'feat feature/load-test',
+    `\`feat feature\` is no kind of work: the kind is one of ${KINDS.join(', ')}.`,
+  ],
+  [
+    'feat/load test',
+    'its area, `load test`, is not lower-case words joined by hyphens, beginning with a letter.',
+  ],
+  ['feat/*', 'its area, `*`, is not lower-case words joined by hyphens, beginning with a letter.'],
 ]
 
 /** The names the definition is proven on that pass, beside this repository's own. */
