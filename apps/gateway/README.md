@@ -201,7 +201,7 @@ total. One table row is printed per step; a step's devices stay open for the nex
 | `--json <path>` | none | also writes the steps with the run id, arguments, host and start time |
 | `--stop-on-degrade` | off | stops after the first degraded step |
 | `--no-restart` | off | leaves out the restart of the gateway after the last step |
-| `--restart-down <s>` | `0` | seconds the restart keeps the gateway down before it starts the new one, as a deploy or a database failover would; 0 or above |
+| `--restart-down <s>` | `0` | seconds the restart keeps the gateway down before it starts the new one, as a deploy or a database failover would; from 0 to 2147483.647, the longest a timer waits |
 
 Columns:
 
@@ -268,7 +268,8 @@ one row, and `--json` gains `restart` beside `steps`:
 A device has 30 s to open its socket, say hello and be welcomed, and 30 s more to get its
 snapshot; one that fails is counted as an error and dropped. The arguments are checked: devices
 positive integers that grow, members a positive integer, writers from 0 to 1, rate and hold
-above 0, the port 1-65535, the restart's down time 0 or above; a violation names the flag.
+above 0, the port 1-65535, the restart's down time from 0 to 2147483.647 s (2^31 - 1 ms, the
+longest a timer waits); a violation names the flag.
 
 The run exits 0, or 1 when the setup, a step or the restart failed; SIGINT and SIGTERM stop the
 devices and the child gateway, the latest one, and exit 130. The load accounts live on the
