@@ -22,10 +22,11 @@
  * parent is by then, unless it leaves on purpose as a daemon does. A signal that stops a run
  * (SIGINT, SIGTERM, SIGHUP) goes to the whole group, and again to each process that joins the
  * group afterwards, so `kill <pid>` of the holder a refusal names stops the whole run; the lock is
- * held until the group has no process left. The lock file holds the holder's line and the run's
- * group: a refusal quotes the line, and when a holder is killed outright (SIGKILL) while its run
- * goes on, the next run is refused until that group is empty (`kill -- -<group>` ends it). A run
- * that ends cleanly empties the file.
+ * held until no process is left in the group. The lock file holds the holder's line and the run's
+ * group with the start of its first process: a refusal quotes the line, and when a holder is
+ * killed outright (SIGKILL) while its run goes on, the next run is refused until that group is
+ * empty, unless the group's number was taken since by another process. A run that ends cleanly
+ * empties the file.
  *
  *   bun tests/e2e/scripts/stand-lock.ts <name> -- <command> [args...]
  *
@@ -45,7 +46,7 @@ import {
 import { constants } from 'node:os'
 import { join } from 'node:path'
 
-import { groupMembers, startOf } from './process-group'
+import { groupMembers, groupRuns, startOf } from './process-group'
 import { root } from './stand'
 
 /** The exit code of a run refused because another run of the checkout holds its stand. */
@@ -63,8 +64,15 @@ const QUIET_FOR = 2000
 
 /** The lock held, with its run's group kept in its file, or the line of the run that holds it. */
 export type StandLock =
-  | { readonly group: (id: number) => void; readonly release: () => void }
+  | { readonly group: (id: number, start: number) => void; readonly release: () => void }
   | { readonly holder: string }
+
+/** The processes of the group `group` for a message, as `pid N (name)`. */
+function named(group: number): string {
+  const members = groupMembers(group).map((found) => `pid ${found.pid} (${found.name})`)
+
+  return members.length > 0 ? members.join(', ') : 'its processes'
+}
 
 /** Where the stand lock of the checkout at `checkout` lives: in that checkout's own git directory. */
 export function standLockPath(checkout: string): string {
@@ -97,7 +105,7 @@ export function takeStandLock(path: string, name: string): StandLock {
     )
   }
 
-  // The holder's line, its own `<pid> <start>`, and `group <id>` once its command runs.
+  // The holder's line, its own `<pid> <start>`, and `group <id> <start>` once its command runs.
   const [line = '', self = '', groupLine = ''] = readFileSync(path, 'utf8').split('\n')
 
   if (locked.status === REFUSED) {
@@ -110,14 +118,17 @@ export function takeStandLock(path: string, name: string): StandLock {
     return { holder: named ? line : 'another run, which has not named itself yet' }
   }
 
-  const earlier = /^group (\d+)$/.exec(groupLine)
-  const left = earlier === null ? [] : groupMembers(Number(earlier[1]))
+  const [, id = '', first = ''] = /^group (\d+) (\d+)$/.exec(groupLine) ?? []
+  const earlier = Number(id)
+  // While a process with the group's number runs with another start, the number was taken anew:
+  // Linux gives no process the number of a group that still has a process.
+  const reused = startOf(earlier) !== undefined && startOf(earlier) !== Number(first)
 
-  if (left.length > 0) {
+  if (id !== '' && !reused && groupRuns(earlier)) {
     closeSync(file)
 
     return {
-      holder: `${line}, whose run goes on without it in process group ${earlier?.[1]}: ${left.map((found) => `pid ${found.pid} (${found.name})`).join(', ')}`,
+      holder: `${line}, whose run goes on without it in process group ${id}: ${named(earlier)}`,
     }
   }
 
@@ -130,7 +141,7 @@ export function takeStandLock(path: string, name: string): StandLock {
   write(holder)
 
   return {
-    group: (id) => write(`${holder}group ${id}\n`),
+    group: (id, start) => write(`${holder}group ${id} ${start}\n`),
     release: () => {
       ftruncateSync(file, 0)
       closeSync(file)
@@ -206,7 +217,7 @@ export async function runLocked(
     group = child.pid
 
     if (group !== undefined) {
-      lock.group(group)
+      lock.group(group, startOf(group) ?? 0)
     }
 
     const code = await new Promise<number>((resolve) => {
@@ -221,14 +232,10 @@ export async function runLocked(
     const ended = Date.now()
     let told = false
 
-    for (
-      let left = group === undefined ? [] : groupMembers(group);
-      left.length > 0;
-      left = group === undefined ? [] : groupMembers(group)
-    ) {
+    while (group !== undefined && groupRuns(group)) {
       if (!told && Date.now() - ended > QUIET_FOR) {
         console.error(
-          `stand-lock: ${name}'s command has ended; the stand stays locked until the rest of its run (process group ${group}) has: ${left.map((found) => `pid ${found.pid} (${found.name})`).join(', ')}`,
+          `stand-lock: ${name}'s command has ended; the stand stays locked until the rest of its run (process group ${group}) has: ${named(group)}`,
         )
         told = true
       }

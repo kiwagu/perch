@@ -3,8 +3,10 @@
  * process group of its own and holds the checkout's stand until the group has no process left.
  * Every process the command starts stays in its group, also once its parent has ended, unless
  * it leaves on purpose for a group or a session of its own, as a daemon does (pm2's) and as
- * Playwright's browsers do, which end with their driver. A process that has ended and waits
- * for its parent to collect it (a zombie) runs nothing and is not counted.
+ * Playwright's browsers do, which end with their driver. Whether a group still has a process is
+ * the kernel's answer (`groupRuns`), which no fork or exit in between can mislead; a reading of
+ * /proc can, so it only names the processes and finds the ones that joined late. A process that
+ * has ended and waits for its parent to collect it (a zombie) runs nothing and is not named.
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
@@ -54,4 +56,22 @@ export function groupMembers(group: number): Member[] {
       ? [{ pid: found.pid, name: found.name, start: found.start }]
       : []
   })
+}
+
+/**
+ * Whether any process is in the group `group`, by the kernel's own answer: a signal 0 to the
+ * group fails with ESRCH only when no process is in it, and a parent that forks and ends in
+ * between cannot slip past it. A process that has ended still counts until it is collected,
+ * which for a process of a run comes at once: its parent is another process of the run, the
+ * holder (for the first one) or init (for an orphan), and each of them collects it.
+ */
+export function groupRuns(group: number): boolean {
+  try {
+    process.kill(-group, 0)
+
+    return true
+  } catch (error) {
+    // EPERM says a process is there, of another user; only ESRCH says none is.
+    return !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+  }
 }

@@ -1,10 +1,10 @@
 import { afterAll, afterEach, describe, expect, it } from 'bun:test'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { groupMembers, startOf } from './process-group'
+import { groupMembers, groupRuns, startOf } from './process-group'
 
 const scratch = mkdtempSync(join(tmpdir(), 'process-group-'))
 const groups: number[] = []
@@ -38,9 +38,13 @@ async function until(check: () => boolean): Promise<void> {
 function group(command: string): number {
   const child = spawn('sh', ['-c', command], { stdio: 'ignore', detached: true })
 
-  groups.push(child.pid ?? 0)
+  if (child.pid === undefined) {
+    throw new Error('process-group.spec: sh did not start')
+  }
 
-  return child.pid ?? 0
+  groups.push(child.pid)
+
+  return child.pid
 }
 
 describe('the processes of a process group', () => {
@@ -76,6 +80,22 @@ describe('the processes of a process group', () => {
     await until(() => readFileSync(`/proc/${zombie}/stat`, 'utf8').includes(') Z '))
 
     expect(groupMembers(zombie)).toEqual([])
+  })
+
+  it('run, by the kernel, while any process is in the group, however fast its processes hand on', async () => {
+    const [stop, relay] = [join(scratch, 'stop'), join(scratch, 'relay')]
+
+    writeFileSync(relay, `[ -e ${stop} ] && exit 0\nsh ${relay} &\n`)
+
+    const id = group(`exec sh ${relay}`)
+
+    for (let look = 0; look < 200; look += 1) {
+      expect(groupRuns(id)).toBe(true)
+      await Bun.sleep(5)
+    }
+
+    writeFileSync(stop, '')
+    await until(() => !groupRuns(id))
   })
 
   it('carry their start, which tells a process from a later one with its pid', () => {

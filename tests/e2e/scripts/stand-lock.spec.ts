@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { groupRuns, startOf } from './process-group'
 import { runLocked, type StandLock, standLockPath, takeStandLock } from './stand-lock'
 
 // The runs below start processes of their own, and a loaded host slows them down.
@@ -26,6 +27,7 @@ const locks: StandLock[] = []
 const holders: ChildProcess[] = []
 const groups: number[] = []
 const pids: number[] = []
+const stops: string[] = []
 
 /** Sends `signal` to `pid`, or to the group `-pid`, when it still runs. */
 function signal(pid: number, name: NodeJS.Signals): void {
@@ -37,6 +39,10 @@ function signal(pid: number, name: NodeJS.Signals): void {
 }
 
 afterEach(() => {
+  for (const stop of stops.splice(0)) {
+    writeFileSync(stop, '')
+  }
+
   for (const lock of locks.splice(0)) {
     if ('release' in lock) {
       lock.release()
@@ -113,7 +119,7 @@ process.exit(await runLocked(${JSON.stringify(path)}, ${JSON.stringify(name)}, $
 
 /** The process group the lock file at `path` records for its run, once it does. */
 async function groupIn(path: string): Promise<number> {
-  const recorded = () => /^group (\d+)$/m.exec(readFileSync(path, 'utf8'))?.[1]
+  const recorded = () => /^group (\d+) \d+$/m.exec(readFileSync(path, 'utf8'))?.[1]
 
   await until(() => existsSync(path) && recorded() !== undefined)
 
@@ -135,14 +141,22 @@ async function pidIn(file: string): Promise<number> {
   return pid
 }
 
+/** Whether `pid` still runs: one that has ended and waits to be collected does not. */
 function runs(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
+  return startOf(pid) !== undefined
+}
 
-    return true
-  } catch {
-    return false
-  }
+/**
+ * A run that hands itself on from process to process, each starting the next and ending at
+ * once, until the file `stop` appears: a reading of /proc may catch none of them.
+ */
+function handingOn(stop: string): string[] {
+  const relay = fresh('relay')
+
+  stops.push(stop)
+  writeFileSync(relay, `[ -e ${stop} ] && exit 0\nsh ${relay} &\n`)
+
+  return ['sh', relay]
 }
 
 function exited(child: ChildProcess): Promise<number | null> {
@@ -327,6 +341,24 @@ describe("the e2e stand's lock of a checkout", () => {
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
 
+  it('holds the stand while its run hands itself on from process to process after its command has ended', async () => {
+    const path = fresh('lock')
+    const stop = fresh('stop')
+    const first = holder(path, 'test:e2e', handingOn(stop))
+    const ended = exited(first)
+
+    await groupIn(path)
+    await Bun.sleep(1500)
+
+    expect(first.exitCode).toBeNull()
+    expect(holderOf(take(path, 'perf:measure'))).toContain('test:e2e')
+
+    writeFileSync(stop, '')
+
+    expect(await ended).toBe(0)
+    expect('release' in take(path, 'perf:measure')).toBe(true)
+  })
+
   it('does not wait for a process that leaves its run, as a daemon does', async () => {
     const path = fresh('lock')
     const pidFile = fresh('pid')
@@ -371,6 +403,50 @@ describe("the e2e stand's lock of a checkout", () => {
 
     signal(leaf, 'SIGKILL')
     await until(() => !runs(leaf))
+
+    expect('release' in take(path, 'perf:measure')).toBe(true)
+  })
+
+  it('refuses the next run while the run of a holder killed outright hands itself on from process to process', async () => {
+    const path = fresh('lock')
+    const stop = fresh('stop')
+    const first = holder(path, 'test:e2e', handingOn(stop))
+    const group = await groupIn(path)
+
+    first.kill('SIGKILL')
+    await exited(first)
+
+    for (let look = 0; look < 20; look += 1) {
+      expect(holderOf(take(path, 'perf:measure'))).toContain(
+        `whose run goes on without it in process group ${group}`,
+      )
+      await Bun.sleep(50)
+    }
+
+    writeFileSync(stop, '')
+    await until(() => !groupRuns(group))
+
+    expect('release' in take(path, 'perf:measure')).toBe(true)
+  })
+
+  it('takes the group a holder killed outright recorded for its own, unless its number now belongs to another', () => {
+    const path = fresh('lock')
+    // Another process group, under the number of the one recorded.
+    const other = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' })
+
+    if (other.pid === undefined) {
+      throw new Error('stand-lock.spec: sleep did not start')
+    }
+
+    groups.push(other.pid)
+
+    const ended = `test:e2e (pid ${process.pid}, since 2026-01-01T00:00:00.000Z)\n${process.pid} 1\n`
+
+    writeFileSync(path, `${ended}group ${other.pid} ${startOf(other.pid)}\n`)
+
+    expect(holderOf(take(path, 'perf:measure'))).toContain(`pid ${other.pid} (sleep)`)
+
+    writeFileSync(path, `${ended}group ${other.pid} 1\n`)
 
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
