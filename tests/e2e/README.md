@@ -405,10 +405,11 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   kernel reports no process left in the group. The lock is a flock lock (util-linux's `flock`) on
   `e2e-stand.lock` in the checkout's own git directory, which the kernel drops when its holder
   ends; the file keeps the run's group, recorded right after its command starts, so when the
-  holder itself is killed outright (`kill -9`, which it cannot pass on) its run goes on and the
-  next run is refused, naming the group and its processes, until the group is empty, or until its
-  number belongs to another process. `ps -o pid,args -g <group>` shows them before
-  `kill -- -<group>` ends them.
+  holder itself is killed outright (`kill -9`, which it cannot pass on) once it has recorded it,
+  its run goes on and the next run is refused, naming the group and its processes, until the
+  group is empty, or until its number belongs to another process. Check with
+  `ps -o pid,args -g <group>` that they are that run's before `kill -- -<group>` asks them to
+  stop (`kill -KILL -- -<group>` for any that stay).
 - The browser's own network (`scripts/isolated-network.ts`): Chromium on Linux aborts every
   request in flight (`net::ERR_NETWORK_CHANGED`) when a network interface it can see comes, goes
   or changes its address, and every container started or stopped on the host adds or removes one,

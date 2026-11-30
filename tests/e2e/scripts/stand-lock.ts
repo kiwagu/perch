@@ -120,9 +120,11 @@ export function takeStandLock(path: string, name: string): StandLock {
 
   const [, id = '', first = ''] = /^group (\d+) (\d+)$/.exec(groupLine) ?? []
   const earlier = Number(id)
-  // While a process with the group's number runs with another start, the number was taken anew:
-  // Linux gives no process the number of a group that still has a process.
-  const reused = startOf(earlier) !== undefined && startOf(earlier) !== Number(first)
+  // One look at the process with the group's number: running with another start, it took the
+  // number anew (Linux gives no process the number of a group that still has a process); gone or
+  // the same, the group is the run's, and the kernel says whether it still has a process.
+  const now = id === '' ? undefined : startOf(earlier)
+  const reused = now !== undefined && now !== Number(first)
 
   if (id !== '' && !reused && groupRuns(earlier)) {
     closeSync(file)
