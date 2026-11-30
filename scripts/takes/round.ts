@@ -6,7 +6,7 @@
 
 import { git } from '../staged-commit.ts'
 
-import { COLON_TRAILERS, SQUASHED } from './form.ts'
+import { COLON_TRAILERS, gitTrimmed, SQUASHED } from './form.ts'
 
 /** What a landing's trailer names: the branch it squashed, the branch's tip, and its cards. */
 export interface Landed {
@@ -24,11 +24,12 @@ export interface Round {
   readonly missing: readonly string[]
 }
 
-const LANDED = /^(\S+) \(([0-9a-f]{7,40})\)((?: [A-Z][A-Z0-9]*-[1-9][0-9]*)*)$/
+/** A landing's trailer: the branch up to the first space (a branch's name holds none), its tip, its cards. */
+const LANDED = /^([^ \t]+) \(([0-9a-f]{7,40})\)((?: [A-Z][A-Z0-9]*-[1-9][0-9]*)*)$/
 
 /** What the `Squashed-from` trailer's `value` names, or undefined when it is not in its form. */
 export function parseSquashed(value: string): Landed | undefined {
-  const [, branch, tip, cards] = LANDED.exec(value.trim()) ?? []
+  const [, branch, tip, cards] = LANDED.exec(gitTrimmed(value)) ?? []
 
   if (branch === undefined || tip === undefined) {
     return undefined

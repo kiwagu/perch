@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { git } from '../staged-commit.ts'
 
 import type { Cleanup } from './command.ts'
-import { COLON_TRAILERS } from './form.ts'
+import { COLON_TRAILERS, gitTrimmed } from './form.ts'
 
 export interface Trailer {
   readonly key: string
@@ -39,7 +39,7 @@ function scissors(comment: string): RegExp {
 /**
  * The subject and trailers of `text` as git reads them: the subject its first line that is not
  * blank, the trailers what `git interpret-trailers --parse` lists, each split at its first colon,
- * the value trimmed; comment lines start with `comment` where one is given, else with what the
+ * the value trimmed of the blanks git trims; comment lines start with `comment` where one is given, else with what the
  * repository's own setting says. A trailer is read with its colon, whatever `trailer.separators`
  * is set to. Undefined when git cannot read them.
  */
@@ -57,7 +57,7 @@ export function readingOf(text: string, comment?: string): Reading | undefined {
     .map((line) => {
       const colon = line.indexOf(':')
 
-      return { key: line.slice(0, colon), value: line.slice(colon + 1).trim() }
+      return { key: line.slice(0, colon), value: gitTrimmed(line.slice(colon + 1)) }
     })
   const subject = text.split('\n').find((line) => line.trim() !== '') ?? ''
 

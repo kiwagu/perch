@@ -975,6 +975,55 @@ describe('contract-take on main', () => {
     )
   })
 
+  it('judges the branch its trailer names as written, a character a trim would take included', () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const padded = '\u00a0feat/me'
+
+    take(fixture)
+    code(root, 'shown')
+    git(root, 'branch', padded, 'feat/me')
+
+    const tip = squash(root)
+
+    refuses(
+      landing(root, squashedFrom(tip, padded)),
+      `contract take: ${padded} is not an area branch's name: `,
+    )
+    passes(landing(root, squashedFrom(tip)))
+  })
+
+  it('prints a rename the shell runs on the name git has', () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const odd = 'feat/old$area'
+
+    git(root, 'branch', '-q', '-m', 'feat/me', odd)
+    take(fixture)
+    code(root, 'shown')
+
+    const result = landing(root, squashedFrom(squash(root, odd), odd))
+
+    refuses(result, "Rename the branch: git branch -m 'feat/old$area' <kind>/<area>, then")
+
+    const rename = /Rename the branch: (git branch -m .+? <kind>\/<area>), then/.exec(
+      result.stderr,
+    )?.[1]
+    const renamed = spawnSync(
+      'sh',
+      ['-c', (rename ?? 'false').replace('<kind>/<area>', 'feat/old-area')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: ENV,
+      },
+    )
+
+    expect(renamed.status, renamed.stderr).toBe(0)
+    expect(git(root, 'branch', '--list', 'feat/old*')).toBe('feat/old-area')
+  })
+
   it("refuses a landing message git's cleanup reads two ways", () => {
     const fixture = trunk()
     const tip = staged(fixture)

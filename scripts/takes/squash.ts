@@ -28,16 +28,22 @@ interface Binding {
   readonly parent: string
 }
 
+/** `name` as one word of a shell: as it is when no shell reads a character of it, else single-quoted. */
+function shellWord(name: string): string {
+  return /^[A-Za-z0-9._/-]+$/.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`
+}
+
 /**
  * Why `branch` cannot land under its name, with the rename that lets it, run from `main`, cut
- * from the old name's upstream; undefined when its name is an area branch's or it is no area's.
+ * from the old name's upstream, the old name quoted for the shell it is pasted into; undefined
+ * when its name is an area branch's or it is no area's.
  */
 export function nameAtLanding(branch: string): string | undefined {
   const refusal = nameRefusal(branch)
 
   return refusal === undefined
     ? undefined
-    : `${refusal} Rename the branch: git branch -m ${branch} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`
+    : `${refusal} Rename the branch: git branch -m ${shellWord(branch)} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`
 }
 
 /** The full id of the commit `rev` names, or undefined when git knows none. */
