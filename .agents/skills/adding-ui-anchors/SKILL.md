@@ -266,11 +266,12 @@ knowing it.
 7. **A flag held both ways meets an area branch that still writes its old form.** A merge of
    `main` into an area branch runs the same checks as a commit there, the sources check in ahead
    mode, and that mode still refuses what the incoming engine refuses "in ahead mode too" (a
-   written `holdsInput`, `marksState` or `required` among them), while the new form fails until
-   the trunk declares it. For an old form the incoming engine refuses in ahead mode, in order:
-   undo it in one commit, merge `main`, take the trunk commit (ahead mode lets the code lag what
-   the trunk declares), then write the new form test-first; the squash collapses the undo. An
-   old form that ahead mode still lets by needs no undo: merge `main`, take, then change it.
+   written `holdsInput`, `marksState` or `required` among them), while a new form the engine
+   holds to the contract may fail until the trunk declares it. For an old form the incoming
+   engine refuses in ahead mode, in order: undo it in one commit, merge `main`, take the trunk
+   commit (ahead mode lets the code lag what the trunk declares), then write the new form
+   test-first; the squash collapses the undo. An old form that ahead mode still lets by needs no
+   undo: merge `main`, take, then change it.
 8. **Show what the round derives with a script, not `contract:diff`.** Both sides of the diff
    against `main` load with the branch's engine, so a mark the round newly derives on `main`'s
    unchanged screens shows as no change. List the derived marks for the hand-over with
