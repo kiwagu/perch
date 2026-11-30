@@ -9,34 +9,42 @@ const RETURN_WINDOW_MS = 120_000
 export interface GatewayCycle<G> {
   /** Resolves once the old gateway has exited, which frees its port. */
   readonly stop: () => Promise<void>
-  /** Starts the new gateway and resolves once it answers. */
-  readonly start: () => Promise<G>
+  /**
+   * Starts the new gateway and resolves once it answers; `heldUntil` is the instant (of the
+   * outage's clock) the down time ended, from which the step's deadline is counted.
+   */
+  readonly start: (heldUntil: number) => Promise<G>
 }
 
 /**
- * Stops the old gateway and keeps the port free for `downMs` counted from the stop, as a deploy
- * or a failover would, then starts the new one: once the down time is over and the old gateway
- * has exited, whichever comes later. With no down time it starts as soon as the old one has
- * exited. Resolves with what `start` resolved with.
+ * Stops the old gateway and, once it has exited, keeps the port free for `downMs`, as a deploy
+ * or a failover would, then starts the new one; with no down time it starts as soon as the old
+ * one has exited. Resolves with what `start` resolved with.
  */
-export async function outage<G>({ stop, start }: GatewayCycle<G>, downMs: number): Promise<G> {
-  // The down time runs beside the old gateway's exit, so the outage the devices see is the
-  // down time whenever the exit takes less, and the deadline counted from the stop holds.
-  const down = downMs > 0 ? sleep(downMs) : undefined
-
+export async function outage<G>(
+  { stop, start }: GatewayCycle<G>,
+  downMs: number,
+  now: () => number = () => performance.now(),
+): Promise<G> {
   await stop()
 
-  if (down) await down
+  if (downMs > 0) await sleep(downMs)
 
-  return start()
+  return start(now())
+}
+
+/** The instants of a restart, of one clock: the stop, and the end of the down time. */
+export interface RestartTimes {
+  readonly stoppedAt: number
+  readonly heldUntil: number
+  readonly downMs: number
 }
 
 /**
- * The step's deadline, counted from the stop: the down time, then 120 s for the devices to come
- * back, so a long down time never cuts their time to return. An old gateway that takes longer
- * than the down time to exit (5 s at most) shortens that window by the difference, as it does
- * with no down time.
+ * The step's deadline: 120 s for the devices to come back from the end of the down time, so it
+ * never cuts their time to return; with no down time, 120 s from the stop, as without the
+ * option.
  */
-export function restartDeadlineMs(downMs: number): number {
-  return downMs + RETURN_WINDOW_MS
+export function restartDeadline({ stoppedAt, heldUntil, downMs }: RestartTimes): number {
+  return (downMs > 0 ? heldUntil : stoppedAt) + RETURN_WINDOW_MS
 }

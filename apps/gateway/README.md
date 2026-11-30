@@ -229,11 +229,10 @@ Columns:
 After the last step's row, with every device still connected, the run restarts its gateway and
 measures how the devices come back (`--no-restart` leaves it out, and it does not run when a
 step failed or no device is live). No one writes meanwhile. `t0` is the moment the run stops the
-child gateway with SIGTERM, which closes every socket. The run keeps the port free for
-`--restart-down` seconds from `t0` (none by default), and once that time is over and the old
-process has exited, whichever comes later, it starts a new gateway on the same port and notes when
-its `/health` first answers 200 (polled every 50 ms). The new gateway is the one the teardown and
-the signal handlers stop from then on, and one
+child gateway with SIGTERM, which closes every socket. Once that process has exited the run keeps
+the port free for `--restart-down` seconds (none by default), then starts a new gateway on the
+same port and notes when its `/health` first answers 200 (polled every 50 ms). The new gateway is
+the one the teardown and the signal handlers stop from then on, and one
 that does not start fails the run. A device whose socket closes is neither retired nor counted
 in `closes`: it reconnects as the client's `WebSocketTransport` does, with the delays drawn as the
 transport draws them (the replica's own `reconnectDelay` over `Math.random`, not a copy of its
@@ -244,11 +243,10 @@ close that `endingOf` maps to an ending (a revoked or signed-out device, for one
 device's loop for good and counts the device as `ended`. On its welcome a device subscribes its
 region again with its copy's version, as the engine's first subscription of a connection does,
 and what it receives from then on does not feed the latency figures. The step ends when every
-device live at `t0` is back or ended, or 120 s after the down time (after `t0` when there is none;
-an old process that takes longer than the down time to exit, 5 s at most, shortens those 120 s by
-the difference), by a timer: a welcome after the deadline does not count, an open still waiting for
-its welcome is cancelled with its socket closed, and the devices still trying then count as not
-back. Meanwhile a sampler reads CPU time
+device live at `t0` is back or ended, or 120 s after the down time ends (after `t0` when there is
+none), by a timer: a welcome after the deadline does not count, an open still waiting for its
+welcome is cancelled with its socket closed, and the devices still trying then count as not back.
+Meanwhile a sampler reads CPU time
 every 250 ms, of the new gateway from its spawn and of the stand container from `t0` (the
 `usage_usec` of its cgroup v2 `cpu.stat`, found by the id `docker inspect` gives), and a peak is
 the largest CPU-seconds delta over wall-seconds delta between two consecutive samples, in
