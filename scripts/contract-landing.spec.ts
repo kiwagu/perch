@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { NAME_FORM } from './branch-name/index.ts'
 import {
   author,
   commit,
@@ -909,6 +910,43 @@ describe('contract-take on main', () => {
     const tried = squash(root, 'experiment/x')
 
     refuses(landing(root, squashedFrom(tried, 'experiment/x')), 'experiment/x never lands on main')
+  })
+
+  it("refuses a landing of a branch whose name is no area branch's, and passes it renamed", () => {
+    const fixture = trunk()
+    const { root } = fixture
+
+    git(root, 'branch', '-q', '-m', 'feat/me', 'feat/slice-1-user-module')
+    take(fixture)
+    code(root, 'shown')
+
+    const tip = squash(root, 'feat/slice-1-user-module')
+
+    refuses(
+      commitThroughHook(
+        root,
+        '-m',
+        'feat(web): show the page',
+        '-m',
+        squashedFrom(tip, 'feat/slice-1-user-module'),
+      ),
+      "contract take: feat/slice-1-user-module is not an area branch's name: `1` reads as a slice or sequence label, a card number or a date.",
+      `An area branch is ${NAME_FORM}.`,
+      'Rename the branch (git branch -m feat/slice-1-user-module <kind>/<area>) and land it under its new name.',
+      SQUASH_FORM,
+    )
+
+    git(root, 'branch', '-q', '-m', 'feat/slice-1-user-module', 'feat/user-module')
+
+    passes(
+      commitThroughHook(
+        root,
+        '-m',
+        'feat(web): show the page',
+        '-m',
+        squashedFrom(tip, 'feat/user-module'),
+      ),
+    )
   })
 
   it("refuses a landing message git's cleanup reads two ways", () => {

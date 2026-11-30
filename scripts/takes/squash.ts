@@ -1,10 +1,12 @@
 /**
  * What the take check says of a commit on `main`, judged as a landing: nothing when it is the
- * squash of the tip its `Squashed-from` trailer names, on top of `main`, and every commit of that
- * tip's round is in a take's form; otherwise one line saying what `main` takes, ending with the
- * form of a landing, or the round's refusal (`landing.ts`).
+ * squash of the tip its `Squashed-from` trailer names, on top of `main`, from a branch whose name
+ * is an area branch's (`scripts/branch-name`), and every commit of that tip's round is in a take's
+ * form; otherwise one line saying what `main` takes, ending with the form of a landing, or the
+ * round's refusal (`landing.ts`).
  */
 
+import { nameRefusal } from '../branch-name/index.ts'
 import { indexTreeId } from '../gates/tree.ts'
 import { git, merging } from '../staged-commit.ts'
 
@@ -139,6 +141,12 @@ function bindingOf({ branch, tip }: Landed, amend: boolean): Binding | string {
 
   if (NEVER_LANDS(branch)) {
     return `${branch} never lands on main: ${branch === TRUNK ? 'an area branch takes the business layer from the trunk' : 'an experiment is split into area branches first'}, and a landing squashes an area branch.`
+  }
+
+  const misnamed = nameRefusal(branch)
+
+  if (misnamed !== undefined) {
+    return `${misnamed} Rename the branch (git branch -m ${branch} <kind>/<area>) and land it under its new name.`
   }
 
   const line = lookedUp(tip)
