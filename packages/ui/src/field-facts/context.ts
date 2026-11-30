@@ -17,7 +17,7 @@ export interface FieldFacts {
   readonly marksState?: boolean | undefined
   /** Whether the field keeps what is typed until an action takes it; false for a choice that applies at once. */
   readonly holdsInput?: boolean | undefined
-  /** The native `required` an `Input` or a `Textarea` takes when its own prop leaves it unset. */
+  /** The native `required` an `Input` or a `Textarea` takes, over its own prop: the field's mark wins. */
   readonly required?: boolean | undefined
 }
 

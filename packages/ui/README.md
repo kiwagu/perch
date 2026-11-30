@@ -65,9 +65,12 @@ than its portal or overlay. A control that is not a test target carries a
   entry (none without a provider, an anchor or an entry; an inner provider replaces an outer
   one). The kit imports no contract data: the app passes the map in. `Input` takes `maxLength`,
   `type` and `required`, `Textarea` `maxLength` and `required`, and each of `Input`, `Textarea`,
-  `Select` and `OptionSelect` takes `marksState` and `holdsInput`, always after the element's own
-  prop: own prop, then the field's facts, then (for `marksState`) its form's say, then the kit's
-  default (colours on, input held, not required). Without a provider nothing changes.
+  `Select` and `OptionSelect` takes `marksState` and `holdsInput`, after the element's own prop:
+  own prop, then the field's facts, then (for `marksState`) its form's say, then the kit's default
+  (colours on, input held). `required` goes the other way: the contract's mark wins, so a field
+  whose facts say `required` must be filled whatever `required` its element or a wrapper passes;
+  the element's own counts only where the facts say nothing, and the default is not required.
+  Without a provider nothing changes.
   `PasswordInput` keeps its own `type`.
 - `./unsaved-input`: whether the fields of a page hold input the user typed and no action
   took yet. `UnsavedInputScope` collects what the fields inside report, `useUnsavedInput()`

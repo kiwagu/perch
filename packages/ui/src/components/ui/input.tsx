@@ -23,7 +23,11 @@ export interface InputProps extends React.ComponentProps<'input'> {
 const text = (value: React.ComponentProps<'input'>['value']): string | undefined =>
   value === undefined ? undefined : Array.isArray(value) ? value.join(',') : String(value)
 
-/** An input: what its element does not say, its facts (by its anchor) give: `type`, `maxLength` and `required`. */
+/**
+ * An input: what its element does not say, its facts (by its anchor) give: `type` and `maxLength`.
+ * A `required` its facts give wins over its own, so a field they mark must be filled whatever its
+ * element or a wrapper passes; its own counts where they say nothing.
+ */
 function Input({
   className,
   type,
@@ -50,7 +54,7 @@ function Input({
     <InputPrimitive
       type={type ?? facts?.type}
       maxLength={maxLength ?? facts?.maxLength}
-      required={required ?? facts?.required}
+      required={facts?.required ?? required}
       data-slot="input"
       data-state={state}
       className={cn(
