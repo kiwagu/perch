@@ -27,6 +27,18 @@ describe('the rule of a field that must be filled', () => {
     expect(text).toContain('A field without the mark may be pressed empty')
     expect(text).not.toContain('not said to be optional')
   })
+  it("says the contract's mark wins over a required the element or a wrapper passes", () => {
+    expect(textOf('required-field')).toContain(
+      "whatever `required` the element or a wrapper passes: the contract's mark wins",
+    )
+  })
+  it("names the kit's order as the kit has it, the field's facts before its own prop", () => {
+    const text = textOf('check-sources')
+
+    expect(text).toContain("as the kit's own `facts?.required ?? required` is")
+    expect(text).not.toContain('required ?? facts?.required')
+    expect(text).not.toContain("a wrapper's inner field overriding the fact")
+  })
   it('names no other rule, as the manifest carries only the rules it names itself', () => {
     expect(textOf('required-field')).not.toContain('see the rule')
   })

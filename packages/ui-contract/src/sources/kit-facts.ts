@@ -1,14 +1,15 @@
 /**
  * What the kit takes from the contract's field facts, which the sources leave to it: the words every
  * such refusal ends with, and a `required` a wrapper fixes on the field it passes an anchor to. The
- * kit lets a `required` written on its field win over the fact, so on an element that may pass on an
- * anchor the check cannot read (an anchor attribute, written or a followed spread's, or a spread the
- * file cannot follow), a `required` that may fix the value is refused: a boolean literal (bare,
+ * kit lets the fact win over a `required` written on its field, but where the contract leaves a field
+ * unmarked a fixed `true` would make it required, and a view writes none: so on an element that may
+ * pass on an anchor the check cannot read (an anchor attribute, written or a followed spread's, or a
+ * spread the file cannot follow), a `required` that may fix the value is refused: a boolean literal (bare,
  * `{true}`, `{false}`, behind a type assertion, or one a spread supplies), a name a `const` or its
  * own default gives one, a member of an object the file states that may be one, or a `??`, `||`,
  * `&&` or conditional that can return one (`({ required = false }) => <Input required={required}
  * … />`, `required={props.required ?? false}`, `required={props.required ?? defaults.required}`).
- * A value that can be none of these is let by, as the kit's own `required ?? facts?.required` is,
+ * A value that can be none of these is let by, as the kit's own `facts?.required ?? required` is,
  * and an element that passes on no anchor at all is no wrapper's field.
  */
 

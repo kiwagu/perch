@@ -80,7 +80,9 @@ its environment, with the mailboxes the suites, the smoke, the load test and the
 links from: `MAILBOX_URL`, the e2e stand's MailDev REST API, and `MAILBOX_DEV_URL`, the dev
 stand's (`exec.env`): `bun run test:db`, `bun run test:e2e`, `bun run seed` and `bun run
 seed:sweep` go through it, the e2e run under a 4G lease of its own; `bun run perf:measure`
-runs in the `e2e` group (`--exclusive e2e`): one measurement at a time on the host. The
+runs in the `e2e` group (`--exclusive e2e`): one measurement at a time on the host. Both e2e
+commands take their checkout's stand lock before `mcproc exec` (`tests/e2e/scripts/stand-lock.ts`),
+so a second one in the same checkout is refused instead of reloading the stand under the first. The
 `worktree` section names what a new worktree copies from the main checkout (the certificates,
 the local hook file, the screenshot baselines) and how it installs.
 
