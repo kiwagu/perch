@@ -396,14 +396,17 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   Within one checkout a run and `perf:measure` share its stand, and the later one's `--reload`
   would empty it under the earlier one, so one at a time there: each first takes the checkout's
   stand lock (`scripts/stand-lock.ts`, before `mcproc exec` and its lease) and holds it until its
-  whole run has ended, every process below its command in its session (`scripts/run-processes.ts`;
-  pm2's daemon and Playwright's browsers run in sessions of their own), and a second one in the
-  same checkout is refused at once (exit 75), naming the command and the pid of the run that holds
-  it. A signal to that pid (`kill <pid>`, Ctrl-C) goes to every process of its run, so it stops
-  the whole run. The lock is a flock lock (util-linux's `flock`) on `e2e-stand.lock` in the
+  whole run has ended, and a second one in the same checkout is refused at once (exit 75), naming
+  the command and the pid of the run that holds it. The run is a process group of its own
+  (`scripts/process-group.ts`), which every process its command starts stays in, whoever its
+  parent is by then; pm2's daemon and Playwright's browsers leave it, the browsers ending with
+  their driver. A signal to the holder's pid (`kill <pid>`, Ctrl-C) goes to the whole group, and to
+  each process that joins it afterwards, so it stops the whole run, and the lock is held until the
+  group is empty. The lock is a flock lock (util-linux's `flock`) on `e2e-stand.lock` in the
   checkout's own git directory, which the kernel drops when its holder ends; the file keeps the
-  run's pids, so a holder killed outright (`kill -9`) leaves the next run refused, naming them,
-  until they have ended too.
+  run's group, so when the holder itself is killed outright (`kill -9`, which it cannot pass on)
+  its run goes on and the next run is refused, naming the group, until the group is empty
+  (`kill -- -<group>` ends it).
 - The browser's own network (`scripts/isolated-network.ts`): Chromium on Linux aborts every
   request in flight (`net::ERR_NETWORK_CHANGED`) when a network interface it can see comes, goes
   or changes its address, and every container started or stopped on the host adds or removes one,

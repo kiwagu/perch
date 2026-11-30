@@ -17,15 +17,15 @@
  * close-on-exec, so nothing the command starts holds it.
  *
  * A run outlives its command when a process in between ends first: the gate recorder dies at a
- * SIGTERM while the launcher and Playwright below it go on. So this script follows the run, every
- * process below the command that stays in this script's session, read from /proc twice a second
- * (`run-processes.ts`: a daemon a run may start, such as pm2's, leaves the session and is not
- * followed, nor are Playwright's browsers, which end with their driver). A signal that stops a
- * run (SIGINT, SIGTERM, SIGHUP) goes to every process of it, so `kill <pid>` of the holder a
- * refusal names stops the whole run, and the lock is held until the last of them has ended. The
- * lock file holds the holder's line and the run's processes: a refusal quotes the line, and when
- * a holder is killed outright (SIGKILL) while its run goes on, the next run is refused until
- * those processes have ended. A run that ends cleanly empties it.
+ * SIGTERM while the launcher and Playwright below it go on. So the command runs as a process
+ * group of its own (`process-group.ts`), which every process it starts stays in, whoever its
+ * parent is by then, unless it leaves on purpose as a daemon does. A signal that stops a run
+ * (SIGINT, SIGTERM, SIGHUP) goes to the whole group, and again to each process that joins the
+ * group afterwards, so `kill <pid>` of the holder a refusal names stops the whole run; the lock is
+ * held until the group has no process left. The lock file holds the holder's line and the run's
+ * group: a refusal quotes the line, and when a holder is killed outright (SIGKILL) while its run
+ * goes on, the next run is refused until that group is empty (`kill -- -<group>` ends it). A run
+ * that ends cleanly empties the file.
  *
  *   bun tests/e2e/scripts/stand-lock.ts <name> -- <command> [args...]
  *
@@ -45,7 +45,7 @@ import {
 import { constants } from 'node:os'
 import { join } from 'node:path'
 
-import { followRun, processTable, type Run, stillRunning } from './run-processes'
+import { groupMembers, startOf } from './process-group'
 import { root } from './stand'
 
 /** The exit code of a run refused because another run of the checkout holds its stand. */
@@ -55,15 +55,15 @@ const USAGE = 'Usage: bun tests/e2e/scripts/stand-lock.ts <name> -- <command> [a
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 
-/** How often the run's processes are read again, in milliseconds. */
-const FOLLOW_EVERY = 500
+/** How often a stopping run's group is read for processes that joined it, in milliseconds. */
+const STOPPING_EVERY = 100
 
 /** How long the run may outlive its command before this script says what it waits for. */
 const QUIET_FOR = 2000
 
-/** The lock held, with the run it covers kept in its file, or the line of the run that holds it. */
+/** The lock held, with its run's group kept in its file, or the line of the run that holds it. */
 export type StandLock =
-  | { readonly record: (run: Run) => void; readonly release: () => void }
+  | { readonly group: (id: number) => void; readonly release: () => void }
   | { readonly holder: string }
 
 /** Where the stand lock of the checkout at `checkout` lives: in that checkout's own git directory. */
@@ -97,43 +97,40 @@ export function takeStandLock(path: string, name: string): StandLock {
     )
   }
 
-  const [line = '', self = '', ...runLines] = readFileSync(path, 'utf8').split('\n')
-  const table = processTable()
+  // The holder's line, its own `<pid> <start>`, and `group <id>` once its command runs.
+  const [line = '', self = '', groupLine = ''] = readFileSync(path, 'utf8').split('\n')
 
   if (locked.status === REFUSED) {
     closeSync(file)
 
-    // Between its flock and its first line a new holder still shows the last one's line.
-    return { holder: stillRunning([self], table).length > 0 ? line : 'a run that is just starting' }
+    const [pid, start] = self.split(' ').map(Number)
+    const named = pid !== undefined && start !== undefined && startOf(pid) === start
+
+    // Until the holder writes its line, the file shows an ended run's, or none.
+    return { holder: named ? line : 'another run, which has not named itself yet' }
   }
 
-  const left = stillRunning(runLines, table)
+  const earlier = /^group (\d+)$/.exec(groupLine)
+  const left = earlier === null ? [] : groupMembers(Number(earlier[1]))
 
   if (left.length > 0) {
     closeSync(file)
 
     return {
-      holder: `${line}, whose run goes on without it: ${left.map((found) => `pid ${found.pid} (${found.name})`).join(', ')}`,
+      holder: `${line}, whose run goes on without it in process group ${earlier?.[1]}: ${left.map((found) => `pid ${found.pid} (${found.name})`).join(', ')}`,
     }
   }
 
-  const holder = `${name} (pid ${process.pid}, since ${new Date().toISOString()})`
-  const own = `${process.pid} ${table.get(process.pid)?.start ?? 0}`
-  let written = ''
-  const record = (run: Run) => {
-    const text = `${[holder, own, ...[...run].map(([pid, start]) => `${pid} ${start}`)].join('\n')}\n`
-
-    if (text !== written) {
-      writeSync(file, text, 0)
-      ftruncateSync(file, Buffer.byteLength(text))
-      written = text
-    }
+  const holder = `${name} (pid ${process.pid}, since ${new Date().toISOString()})\n${process.pid} ${startOf(process.pid)}\n`
+  const write = (text: string) => {
+    writeSync(file, text, 0)
+    ftruncateSync(file, Buffer.byteLength(text))
   }
 
-  record(new Map())
+  write(holder)
 
   return {
-    record,
+    group: (id) => write(`${holder}group ${id}\n`),
     release: () => {
       ftruncateSync(file, 0)
       closeSync(file)
@@ -158,35 +155,60 @@ export async function runLocked(
     return REFUSED
   }
 
-  const session = processTable().get(process.pid)?.session ?? 0
-  const [program = '', ...args] = command
-  const child = spawn(program, args, { stdio: 'inherit' })
-  let run: Run = new Map()
-  const look = () => {
-    run = followRun(run, child.pid, processTable(), session)
-    lock.record(run)
-  }
-  const pass = (signal: NodeJS.Signals) => {
-    look()
+  let group: number | undefined
+  let stopping: NodeJS.Signals | undefined
+  let watching: ReturnType<typeof setInterval> | undefined
+  // The processes of the group a stop signal has reached, as `<pid> <start>`.
+  const reached = new Set<string>()
+  const reachLate = () => {
+    for (const late of group === undefined ? [] : groupMembers(group)) {
+      const key = `${late.pid} ${late.start}`
 
-    for (const pid of run.keys()) {
-      try {
-        process.kill(pid, signal)
-      } catch {
-        // it ended meanwhile
+      if (stopping !== undefined && !reached.has(key) && startOf(late.pid) === late.start) {
+        reached.add(key)
+
+        try {
+          process.kill(late.pid, stopping)
+        } catch {
+          // it ended meanwhile
+        }
       }
     }
   }
+  const pass = (signal: NodeJS.Signals) => {
+    stopping = signal
 
-  look()
+    if (group !== undefined) {
+      // Read before the signal: a process that joins in between gets the group's signal too.
+      for (const member of groupMembers(group)) {
+        reached.add(`${member.pid} ${member.start}`)
+      }
 
-  const following = setInterval(look, FOLLOW_EVERY)
+      try {
+        process.kill(-group, signal)
+      } catch {
+        // the group has ended
+      }
 
+      watching ??= setInterval(reachLate, STOPPING_EVERY)
+    }
+  }
+
+  // Before the command starts, so no signal finds the script without them.
   for (const signal of SIGNALS) {
     process.on(signal, pass)
   }
 
   try {
+    const [program = '', ...args] = command
+    const child = spawn(program, args, { stdio: 'inherit', detached: true })
+
+    group = child.pid
+
+    if (group !== undefined) {
+      lock.group(group)
+    }
+
     const code = await new Promise<number>((resolve) => {
       child.once('error', (error) => {
         console.error(`stand-lock: ${program} could not start: ${error.message}`)
@@ -199,20 +221,24 @@ export async function runLocked(
     const ended = Date.now()
     let told = false
 
-    for (look(); run.size > 0; look()) {
+    for (
+      let left = group === undefined ? [] : groupMembers(group);
+      left.length > 0;
+      left = group === undefined ? [] : groupMembers(group)
+    ) {
       if (!told && Date.now() - ended > QUIET_FOR) {
         console.error(
-          `stand-lock: ${name}'s command has ended; the stand stays locked until the rest of its run has: pid ${[...run.keys()].join(', ')}`,
+          `stand-lock: ${name}'s command has ended; the stand stays locked until the rest of its run (process group ${group}) has: ${left.map((found) => `pid ${found.pid} (${found.name})`).join(', ')}`,
         )
         told = true
       }
 
-      await Bun.sleep(100)
+      await Bun.sleep(STOPPING_EVERY)
     }
 
     return code
   } finally {
-    clearInterval(following)
+    clearInterval(watching)
 
     for (const signal of SIGNALS) {
       process.off(signal, pass)

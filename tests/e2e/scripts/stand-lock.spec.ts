@@ -22,9 +22,19 @@ beforeAll(() => {
   }
 })
 
-const children: ChildProcess[] = []
-const pids: number[] = []
 const locks: StandLock[] = []
+const holders: ChildProcess[] = []
+const groups: number[] = []
+const pids: number[] = []
+
+/** Sends `signal` to `pid`, or to the group `-pid`, when it still runs. */
+function signal(pid: number, name: NodeJS.Signals): void {
+  try {
+    process.kill(pid, name)
+  } catch {
+    // already ended
+  }
+}
 
 afterEach(() => {
   for (const lock of locks.splice(0)) {
@@ -33,17 +43,17 @@ afterEach(() => {
     }
   }
 
-  // A holder passes SIGTERM on to its run, so neither outlives the test.
-  for (const child of children.splice(0)) {
+  // A holder passes SIGTERM on to its run; the runs' own groups go too, whatever a test left.
+  for (const child of holders.splice(0)) {
     child.kill('SIGTERM')
   }
 
+  for (const group of groups.splice(0)) {
+    signal(-group, 'SIGKILL')
+  }
+
   for (const pid of pids.splice(0)) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // already ended
-    }
+    signal(pid, 'SIGKILL')
   }
 })
 
@@ -96,9 +106,22 @@ function holder(path: string, name: string, command: readonly string[]): ChildPr
 process.exit(await runLocked(${JSON.stringify(path)}, ${JSON.stringify(name)}, ${JSON.stringify(command)}))`
   const child = spawn('bun', ['-e', source], { stdio: ['ignore', 'ignore', 'pipe'] })
 
-  children.push(child)
+  holders.push(child)
 
   return child
+}
+
+/** The process group the lock file at `path` records for its run, once it does. */
+async function groupIn(path: string): Promise<number> {
+  const recorded = () => /^group (\d+)$/m.exec(readFileSync(path, 'utf8'))?.[1]
+
+  await until(() => existsSync(path) && recorded() !== undefined)
+
+  const group = Number(recorded())
+
+  groups.push(group)
+
+  return group
 }
 
 /** The pid a test's command wrote into `file`, to be killed after the test. */
@@ -112,12 +135,14 @@ async function pidIn(file: string): Promise<number> {
   return pid
 }
 
-/** Whether the lock file at `path` lists `pid` among its run's processes. */
-function lists(path: string, pid: number): boolean {
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .slice(2)
-    .some((line) => line.startsWith(`${pid} `))
+function runs(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+
+    return true
+  } catch {
+    return false
+  }
 }
 
 function exited(child: ChildProcess): Promise<number | null> {
@@ -126,6 +151,15 @@ function exited(child: ChildProcess): Promise<number | null> {
 
 /** A shell loop that waits for `file` to appear. */
 const waitFor = (file: string) => `until [ -e ${file} ]; do sleep 0.05; done`
+
+/** A shell script in a file of its own, for the commands that quote too deep to inline. */
+function shellScript(text: string): string {
+  const file = fresh('script')
+
+  writeFileSync(file, text)
+
+  return file
+}
 
 function git(cwd: string, ...args: string[]): void {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' })
@@ -154,7 +188,7 @@ describe("the e2e stand's lock of a checkout", () => {
     const path = fresh('lock')
     const first = holder(path, 'test:e2e', ['sleep', '30'])
 
-    await until(() => existsSync(path) && readFileSync(path, 'utf8').includes('test:e2e'))
+    await groupIn(path)
 
     const second = take(path, 'perf:measure')
 
@@ -163,7 +197,7 @@ describe("the e2e stand's lock of a checkout", () => {
     )
   })
 
-  it('names no ended holder while a new one is still starting', async () => {
+  it('names no ended holder while a new one has not named itself yet', async () => {
     const path = fresh('lock')
 
     // The last holder's line, left by a run killed outright: its pid now runs another process.
@@ -175,10 +209,10 @@ describe("the e2e stand's lock of a checkout", () => {
     // A new holder that has taken the lock and not yet written its own line.
     const starting = spawn('flock', [path, 'sleep', '30'])
 
-    children.push(starting)
+    holders.push(starting)
     await until(() => spawnSync('flock', ['--nonblock', path, 'true']).status !== 0)
 
-    expect(holderOf(take(path, 'perf:measure'))).toBe('a run that is just starting')
+    expect(holderOf(take(path, 'perf:measure'))).toBe('another run, which has not named itself yet')
   })
 
   it("gives its command's exit code, or 128 and the signal's number, and is free and empty after", async () => {
@@ -230,16 +264,59 @@ describe("the e2e stand's lock of a checkout", () => {
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
 
+  it('stops a process its run starts while stopping, as a launcher starting its next command does', async () => {
+    const path = fresh('lock')
+    const [ready, late] = [fresh('ready'), fresh('late')]
+    // At the signal the command starts one more process and ends at once.
+    const command = shellScript(
+      `trap 'sleep 30 & echo $! > ${late}; exit 143' TERM\ntouch ${ready}\nwhile :; do sleep 0.05; done\n`,
+    )
+    const first = holder(path, 'test:e2e', ['sh', command])
+    const ended = exited(first)
+
+    await groupIn(path)
+    await until(() => existsSync(ready))
+    first.kill('SIGTERM')
+
+    const started = await pidIn(late)
+
+    expect(await ended).toBe(143)
+    await until(() => !runs(started))
+    expect('release' in take(path, 'perf:measure')).toBe(true)
+  })
+
+  it('holds the stand while a process its run started while stopping goes on, and lets it go once that has ended', async () => {
+    const path = fresh('lock')
+    const [ready, late, go] = [fresh('ready'), fresh('late'), fresh('go')]
+    // At the signal the command starts one more process, which does not stop at a SIGTERM.
+    const command = shellScript(
+      `trap 'trap "" TERM; sh -c "${waitFor(go)}" & echo $! > ${late}; exit 143' TERM\ntouch ${ready}\nwhile :; do sleep 0.05; done\n`,
+    )
+    const first = holder(path, 'test:e2e', ['sh', command])
+    const ended = exited(first)
+
+    await groupIn(path)
+    await until(() => existsSync(ready))
+    first.kill('SIGTERM')
+    await pidIn(late)
+    await Bun.sleep(300)
+
+    expect(holderOf(take(path, 'perf:measure'))).toContain('test:e2e')
+
+    writeFileSync(go, '')
+
+    expect(await ended).toBe(143)
+    expect('release' in take(path, 'perf:measure')).toBe(true)
+  })
+
   it('holds the stand after its command has ended until the processes the command left have ended too', async () => {
     const path = fresh('lock')
     const [pidFile, go] = [fresh('pid'), fresh('go')]
-    // The command leaves a process behind, once the lock file lists it as part of the run.
-    const command = `(${waitFor(go)}) & echo $! > ${pidFile}; until grep -q "^$! " ${path}; do sleep 0.05; done`
-    const first = holder(path, 'test:e2e', ['sh', '-c', command])
+    const first = holder(path, 'test:e2e', ['sh', '-c', `(${waitFor(go)}) & echo $! > ${pidFile}`])
     const ended = exited(first)
-    const left = await pidIn(pidFile)
 
-    await until(() => lists(path, left))
+    await groupIn(path)
+    await pidIn(pidFile)
     await Bun.sleep(300)
 
     expect(holderOf(take(path, 'perf:measure'))).toContain('test:e2e')
@@ -250,7 +327,7 @@ describe("the e2e stand's lock of a checkout", () => {
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
 
-  it('does not wait for a process that leaves its session, as a daemon does', async () => {
+  it('does not wait for a process that leaves its run, as a daemon does', async () => {
     const path = fresh('lock')
     const pidFile = fresh('pid')
     const first = holder(path, 'test:e2e', [
@@ -261,36 +338,39 @@ describe("the e2e stand's lock of a checkout", () => {
     const daemon = await pidIn(pidFile)
 
     expect(await exited(first)).toBe(0)
-    expect(() => process.kill(daemon, 0)).not.toThrow()
+    expect(runs(daemon)).toBe(true)
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
 
-  it('refuses the next run while the run of a holder killed outright goes on, naming its processes, and lets it in once they end', async () => {
+  it('refuses the next run while the run of a holder killed outright goes on, naming its processes, and lets it in once they all end', async () => {
     const path = fresh('lock')
-    const pidFile = fresh('pid')
-    const first = holder(path, 'test:e2e', ['sh', '-c', `echo $$ > ${pidFile}; exec sleep 30`])
-    const command = await pidIn(pidFile)
+    const [leafFile, middleFile] = [fresh('leaf'), fresh('middle')]
+    const first = holder(path, 'test:e2e', [
+      'sh',
+      '-c',
+      `sleep 30 & echo $! > ${leafFile}; echo $$ > ${middleFile}; wait`,
+    ])
+    const group = await groupIn(path)
+    const leaf = await pidIn(leafFile)
+    const middle = await pidIn(middleFile)
 
-    await until(() => lists(path, command))
     first.kill('SIGKILL')
     await exited(first)
 
     expect(holderOf(take(path, 'perf:measure'))).toMatch(
       new RegExp(
-        `^test:e2e \\(pid ${first.pid}, .*\\), whose run goes on without it: pid ${command} \\(sleep\\)$`,
+        `^test:e2e \\(pid ${first.pid}, .*\\), whose run goes on without it in process group ${group}: .*pid ${leaf} \\(sleep\\)`,
       ),
     )
 
-    process.kill(command, 'SIGKILL')
-    await until(() => {
-      try {
-        process.kill(command, 0)
+    // The process the holder started ends; one it started in turn, never recorded, goes on.
+    signal(middle, 'SIGKILL')
+    await until(() => !runs(middle))
 
-        return false
-      } catch {
-        return true
-      }
-    })
+    expect(holderOf(take(path, 'perf:measure'))).toContain(`pid ${leaf} (sleep)`)
+
+    signal(leaf, 'SIGKILL')
+    await until(() => !runs(leaf))
 
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
