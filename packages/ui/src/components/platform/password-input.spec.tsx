@@ -1,9 +1,12 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { PasswordInput } from '@workspace/ui/components/platform/password-input'
+import { Form } from '@workspace/ui/components/ui/form'
 import { FieldFactsProvider } from '@workspace/ui/field-facts'
+import { UnsavedInputScope } from '@workspace/ui/unsaved-input'
 
 // Without vitest globals, Testing Library cannot register its own cleanup.
 afterEach(() => cleanup())
@@ -131,6 +134,63 @@ describe('a PasswordInput its flow empties', () => {
       expect(input().type).toBe('text')
     },
   )
+})
+
+/**
+ * A password the page holds in a form whose save waits for `onSubmit`, which the page's flow
+ * empties: each clear sets the value back to empty and is counted, in one render.
+ */
+function SavedPassword(props: {
+  readonly clears: number
+  readonly onSubmit: () => Promise<boolean>
+}) {
+  const [value, setValue] = useState('')
+  const [clearedAt, setClearedAt] = useState(props.clears)
+
+  if (props.clears !== clearedAt) {
+    setClearedAt(props.clears)
+    setValue('')
+  }
+
+  return (
+    <UnsavedInputScope>
+      <Form onSubmit={props.onSubmit}>
+        <PasswordInput
+          testId="x.y.password-input"
+          showLabel="Show"
+          hideLabel="Hide"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          clears={props.clears}
+        />
+        <button type="submit">save</button>
+      </Form>
+    </UnsavedInputScope>
+  )
+}
+
+describe('a PasswordInput its flow empties after a save', () => {
+  it('holds no unsaved input once the flow empties it and the save lands, erased while it ran', async () => {
+    const user = userEvent.setup()
+    let land: (saved: boolean) => void = () => expect.unreachable('nothing was submitted')
+    const onSubmit = () =>
+      new Promise<boolean>((settle) => {
+        land = settle
+      })
+    const { rerender } = render(<SavedPassword clears={0} onSubmit={onSubmit} />)
+
+    await user.type(input(), 'Secret-ann1')
+    await user.click(screen.getByText('save'))
+    await user.clear(input())
+
+    rerender(<SavedPassword clears={1} onSubmit={onSubmit} />)
+    await act(async () => land(true))
+
+    expect(input().getAttribute('data-state')).toBeNull()
+
+    await user.type(input(), 'x')
+    expect(input().getAttribute('data-state')).toBe('unsaved')
+  })
 })
 
 describe('a PasswordInput inside a provider of facts', () => {

@@ -1,7 +1,8 @@
 /**
  * The form a field belongs to. When a submit starts, the form captures what each of its fields
  * holds; when that submit saved, each captured field takes the value it held then as the last
- * value the app gave it. What was typed during the save, and a field added since, stay unsaved.
+ * value the app gave it, except a field its flow emptied (`clears`) during the save, which keeps
+ * the emptied value. What was typed during the save, and a field added since, stay unsaved.
  * The form also says whether its fields mark their state; a field's own say wins, then its facts'.
  */
 
