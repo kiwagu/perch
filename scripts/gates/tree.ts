@@ -34,7 +34,9 @@ export function topLevel(): string {
 /**
  * The full ref of the branch HEAD is on (`refs/heads/main`), `''` on a detached HEAD, which
  * `symbolic-ref` answers with status 1, or undefined when git cannot tell. Never the short name:
- * beside a tag of the same name, `symbolic-ref --short` prints `heads/<branch>`.
+ * beside a tag of the same name, `symbolic-ref --short` prints `heads/<branch>`. Only the newline
+ * git ends its answer with is cut: a branch's name may end in a character a trim would take
+ * (a no-break space), and the checks read the name git has.
  */
 export function headRef(): string | undefined {
   const run = spawnSync('git', ['symbolic-ref', '--quiet', 'HEAD'], {
@@ -43,7 +45,7 @@ export function headRef(): string | undefined {
   })
 
   if (run.status === 0) {
-    return run.stdout.trim()
+    return run.stdout.replace(/\n$/, '')
   }
 
   return run.status === 1 ? '' : undefined

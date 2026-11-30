@@ -28,6 +28,18 @@ interface Binding {
   readonly parent: string
 }
 
+/**
+ * Why `branch` cannot land under its name, with the rename that lets it, run from `main`, cut
+ * from the old name's upstream; undefined when its name is an area branch's or it is no area's.
+ */
+export function nameAtLanding(branch: string): string | undefined {
+  const refusal = nameRefusal(branch)
+
+  return refusal === undefined
+    ? undefined
+    : `${refusal} Rename the branch: git branch -m ${branch} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`
+}
+
 /** The full id of the commit `rev` names, or undefined when git knows none. */
 function commitOf(rev: string): string | undefined {
   const { status, out } = git(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`])
@@ -143,10 +155,10 @@ function bindingOf({ branch, tip }: Landed, amend: boolean): Binding | string {
     return `${branch} never lands on main: ${branch === TRUNK ? 'an area branch takes the business layer from the trunk' : 'an experiment is split into area branches first'}, and a landing squashes an area branch.`
   }
 
-  const misnamed = nameRefusal(branch)
+  const misnamed = nameAtLanding(branch)
 
   if (misnamed !== undefined) {
-    return `${misnamed} Rename the branch (git branch -m ${branch} <kind>/<area>) and land it under its new name.`
+    return misnamed
   }
 
   const line = lookedUp(tip)

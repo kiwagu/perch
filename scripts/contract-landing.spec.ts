@@ -243,6 +243,29 @@ describe('contract-take --round', () => {
     )
   })
 
+  it("refuses a branch whose name is no area branch's, as its landing does", () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const old = 'feat/slice-1-user-module'
+
+    git(root, 'branch', '-q', '-m', 'feat/me', old)
+    take(fixture)
+    code(root, 'shown')
+
+    const round = runRound(root)
+
+    refuses(
+      round,
+      `contract take: ${old} is not an area branch's name: \`1\` is a bare number`,
+      `git branch -m ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area>`,
+    )
+
+    const landed = landing(root, squashedFrom(squash(root, old), old))
+
+    refuses(landed)
+    expect(landed.stderr.split('\n')[0]).toBe(round.stderr.split('\n')[0])
+  })
+
   it("names each commit of the round that is not in a take's form, and no other", () => {
     const fixture = trunk()
     const { root } = fixture
@@ -912,32 +935,35 @@ describe('contract-take on main', () => {
     refuses(landing(root, squashedFrom(tried, 'experiment/x')), 'experiment/x never lands on main')
   })
 
-  it("refuses a landing of a branch whose name is no area branch's, and passes it renamed", () => {
+  it("refuses a landing of a branch whose name is no area branch's, and lands it renamed as told", () => {
     const fixture = trunk()
     const { root } = fixture
+    const old = 'feat/slice-1-user-module'
 
-    git(root, 'branch', '-q', '-m', 'feat/me', 'feat/slice-1-user-module')
+    git(root, 'branch', '-q', '-m', 'feat/me', old)
+    git(root, 'config', `branch.${old}.remote`, 'origin')
+    git(root, 'config', `branch.${old}.merge`, `refs/heads/${old}`)
+    git(root, 'config', 'branch.main.remote', 'origin')
+    git(root, 'config', 'branch.main.merge', 'refs/heads/main')
     take(fixture)
     code(root, 'shown')
 
-    const tip = squash(root, 'feat/slice-1-user-module')
+    const tip = squash(root, old)
 
     refuses(
-      commitThroughHook(
-        root,
-        '-m',
-        'feat(web): show the page',
-        '-m',
-        squashedFrom(tip, 'feat/slice-1-user-module'),
-      ),
-      "contract take: feat/slice-1-user-module is not an area branch's name: `1` is a bare number: a number is a word only with its unit after it (30-days).",
+      commitThroughHook(root, '-m', 'feat(web): show the page', '-m', squashedFrom(tip, old)),
+      `contract take: ${old} is not an area branch's name: \`1\` is a bare number: a number is a word only with its unit after it (30-days).`,
       `An area branch is ${NAME_FORM}.`,
-      'Rename the branch (git branch -m feat/slice-1-user-module <kind>/<area>) and land it under its new name.',
+      `Rename the branch: git branch -m ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`,
       SQUASH_FORM,
     )
 
-    git(root, 'branch', '-q', '-m', 'feat/slice-1-user-module', 'feat/user-module')
+    git(root, 'branch', '-q', '-m', old, 'feat/user-module')
+    git(root, 'branch', '-q', '--unset-upstream', 'feat/user-module')
 
+    expect(git(root, 'config', '--get-regexp', '^branch[.]')).toBe(
+      'branch.main.remote origin\nbranch.main.merge refs/heads/main',
+    )
     passes(
       commitThroughHook(
         root,

@@ -86,8 +86,20 @@ describe('branch-name', () => {
       expect(result.stderr).toStartWith(`branch name: ${branch} is not an area branch's name: `)
       expect(result.stderr).toContain(`An area branch is ${NAME_FORM}.\n`)
       expect(result.stderr).toContain('git branch -m <kind>/<area>')
-      expect(result.stderr).toContain('git branch --unset-upstream')
+      expect(result.stderr).toContain(
+        'git branch -m <kind>/<area>, then git branch --unset-upstream <kind>/<area>',
+      )
     }
+  })
+
+  it('reads the name whole, a trailing character git allows in it included', () => {
+    const branch = 'feat/load-test\u00a0'
+    const result = run(checkout(branch))
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toStartWith(
+      `branch name: ${branch} is not an area branch's name: its area, \`load-test\u00a0\`, is not lower-case words`,
+    )
   })
 
   it('lets a commit through on an area branch whose name is in form', () => {

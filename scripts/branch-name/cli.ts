@@ -18,7 +18,7 @@ const HEADS = 'refs/heads/'
 
 /** How a branch is put right: renamed before it takes a commit, cut from the old name's upstream. */
 const RENAME =
-  'Rename it before it takes a commit, a merge of main included: git branch -m <kind>/<area>, then git branch --unset-upstream where it tracks a remote branch, so that no push goes to the old name. Its copy on the remote under the old name stays, for the developer to delete.'
+  'Rename it before it takes a commit, a merge of main included: git branch -m <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name. Its copy on the remote under the old name stays, for the developer to delete.'
 
 function main(): number {
   const head = headRef()
