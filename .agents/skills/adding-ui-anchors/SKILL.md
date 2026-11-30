@@ -219,27 +219,32 @@ knowing it.
 1. **Trace a new derivation through every reader.** Before the round lands, list every place
    that reads the derived kind (the checks, the scenario and consumer resolvers, the sources
    check, the manifest, the coverage, `contract:diff`, the e2e harness) and make each take the
-   derived value: the contract's codes are `codesOf(vocabulary, screens)`
+   derived value: the set of the contract's codes is `codesOf(vocabulary, screens)`
    (`packages/ui-contract/src/check/contract.ts`), never the vocabulary's rows, which only the
-   checks of authored rows read. Then dry-run, on the engine branch, the first business change
-   that will use it, with a use of the new value in a view and in a test wherever the
-   derivation reaches them: apply it, run the three checks of step 8 (`bun run contract:check`
-   checks the contract alone; the sources and the e2e tests are read only by
-   `contract:check:sources` and `contract:check:consumers`), discard it. Why: a derivation
-   taught to the vocabulary check and the manifest alone was still refused or hidden by the
-   other readers, which surfaced only at the business commit that first used it and cost one
-   more engine round.
+   checks of authored rows judge; a reader that also shows what a code means (the manifest)
+   takes an authored code's meaning from its row and a derived code's from what derives it. Then
+   dry-run, on the engine branch, the first business change that will use it, with a use of the
+   new value in a view and in a test wherever the derivation reaches them: apply it, run the
+   three checks of step 8 (`bun run contract:check` checks the contract alone; the sources and
+   the e2e tests are read only by `contract:check:sources` and `contract:check:consumers`),
+   discard it. Why: a derivation taught to the vocabulary check and the manifest alone was still
+   refused or hidden by the other readers, which surfaced only at the business commit that first
+   used it and cost one more engine round.
 2. **Refuse every authored value of a derived property.** Each place a value of it could be
    written (a screen key, a vocabulary row, a scenario bracket, a JSX prop) refuses one, with a
    negative spec for each, and every reader takes only the derived value. Why: a written value
    otherwise bypasses the derivation's eligibility; a written field state passed the vocabulary
    check on a field that could never carry it.
-3. **A new mirrored flag joins the shared machinery.** A JSX prop the sources check holds to the
-   contract goes into the collector's one reader (`flag()` in
-   `packages/ui-contract/src/sources/collect.ts`) and the shared comparisons of
-   `packages/ui-contract/src/sources/opt-outs.ts`, plus its own rule in the screens check, never
-   into a second comparison pipeline. Why: a pipeline copied for one flag had to be extracted
-   again by the very next round.
+3. **A new mirrored flag joins the shared machinery.** A boolean flag the sources check holds to
+   the contract in both directions, written as a literal or passed on as a name or a member (as
+   `holdsInput` and `marksState` are), goes into the collector's one reader of such flags
+   (`flag()` in `packages/ui-contract/src/sources/collect.ts`) and the shared comparisons of
+   `packages/ui-contract/src/sources/opt-outs.ts`, plus its own rule in the screens check;
+   `flag()` refuses any other expression. A prop the contract calls for in an idiom of its own,
+   an expression such as `disabled={!props.can(<its event>)}` or `aria-invalid`, is a rule of
+   the facet table in `packages/ui-contract/src/sources/facets.ts`. Neither gets a second
+   comparison pipeline. Why: a pipeline copied for one flag had to be extracted again by the
+   very next round.
 4. **A new vocabulary section is optional for older contracts.** Add it to `LATER_SECTIONS`
    (`packages/ui-contract/src/files/vocabulary.ts`), so a contract without it reads it as an
    empty table, and before committing a change to a loader run the app's machine spec in ahead
