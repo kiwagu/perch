@@ -340,16 +340,59 @@ describe.each([
     expect(element.validity.valueMissing).toBe(true)
   })
 
-  it('keeps what its own props say, whatever the facts say', () => {
-    inFacts(
-      field({ 'data-testid': 'x.name-input', maxLength: 3, marksState: true, required: false }),
-    )
+  it('keeps its own maxLength and state colours, whatever the facts say', () => {
+    inFacts(field({ 'data-testid': 'x.name-input', maxLength: 3, marksState: true }))
 
-    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
+    const element = screen.getByLabelText('f')
 
     expect(element.getAttribute('maxlength')).toBe('3')
     expect(element.className).toContain('border-warning')
-    expect(element.required).toBe(false)
+  })
+
+  it('must be filled when its facts say so, whatever required its own prop says', () => {
+    inFacts(field({ 'data-testid': 'x.name-input', required: false }))
+
+    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
+
+    expect(element.required).toBe(true)
+    expect(element.validity.valueMissing).toBe(true)
+  })
+
+  it('must be filled when its facts say so, whatever required a wrapper computes for it', () => {
+    const DEFAULTS = { required: false }
+
+    /** A wrapper that fixes its field's `required` by a default of its own. */
+    function Wrapper(props: { readonly 'data-testid': string; readonly required?: boolean }) {
+      const { required: fallback } = DEFAULTS
+
+      return field({ ...props, required: props.required ?? fallback })
+    }
+
+    inFacts(<Wrapper data-testid="x.name-input" />)
+
+    const element = screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement
+
+    expect(element.required).toBe(true)
+    expect(element.validity.valueMissing).toBe(true)
+  })
+
+  it('takes its own required where its facts say nothing of it', () => {
+    inFacts(field({ 'data-testid': 'x.silent-input', required: true }))
+    expect((screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement).required).toBe(
+      true,
+    )
+
+    cleanup()
+    inFacts(field({ 'data-testid': 'x.marked-input', required: false }))
+    expect((screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement).required).toBe(
+      false,
+    )
+
+    cleanup()
+    render(field({ 'data-testid': 'x.name-input', required: true }))
+    expect((screen.getByLabelText('f') as HTMLInputElement | HTMLTextAreaElement).required).toBe(
+      true,
+    )
   })
 
   it('takes a prop it was given undefined from the facts', () => {
