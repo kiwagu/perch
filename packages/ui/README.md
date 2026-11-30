@@ -58,7 +58,8 @@ than its portal or overlay. A control that is not a test target carries a
     many times the screen's flow has emptied the input, hides it on its own: each new count hides
     it again, the same input and eye keeping their focus.
   - `navItemVariants`: the classes of a navigation item, active or not.
-- `./field-facts`: what the kit's fields take from the app when their element says nothing.
+- `./field-facts`: what the kit's fields take from the app: what their element says nothing of,
+  and a `required` that wins over the element's own.
   `FieldFactsProvider` takes a map of `FieldFacts` (`maxLength`, `type`, `marksState`,
   `holdsInput`, `required`, each optional) by anchor, the `data-testid` a field renders
   (`Select` and `OptionSelect`: their `anchor` and `testId`); `useFieldFacts(anchor)` reads one
@@ -108,9 +109,10 @@ than its portal or overlay. A control that is not a test target carries a
 - `./styles/global.css`: Tailwind, the theme tokens (shadcn's, plus the tones `success`,
   `warning` and `info` beside its `destructive`) and the base layer; import it once in the app.
   It points Tailwind at the kit's folders that hold class strings (one `@source` line each,
-  `../components` and `../unsaved-input`), so their classes are generated in apps: a new folder
-  with class strings needs its own `@source` line in the same change, or its classes are
-  silently never generated, which only a real browser shows. The base
+  `../components` and `../unsaved-input`, each with its subfolders), so their classes are
+  generated in apps: a new kit folder with class strings outside those two needs its own
+  `@source` line in the same change, or its classes are silently never generated, which the
+  unit tests do not show (the generated CSS or a real browser does). The base
   layer also hides the native scrollbar of a Base UI list (`.base-ui-disable-scrollbar`): the
   kit's components render no inline `<style>`, which a strict style policy refuses (`Select`
   keeps its popup under Base UI's `CSPProvider` with `disableStyleElements`). A text in a tone

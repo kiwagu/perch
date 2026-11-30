@@ -1,8 +1,8 @@
 /**
- * What a field takes from a provider when its element says nothing itself: facts about the field,
- * keyed by its anchor, the `data-testid` its element renders. The kit knows no contract and no
- * app: whoever mounts the provider passes the map in, and without a provider a field takes
- * nothing.
+ * What a field takes from a provider: facts about the field, keyed by its anchor, the `data-testid`
+ * its element renders, which give what its element says nothing of, and a `required` that wins over
+ * the element's own. The kit knows no contract and no app: whoever mounts the provider passes the
+ * map in, and without a provider a field takes nothing.
  */
 
 import { createContext, type HTMLInputTypeAttribute, useContext } from 'react'
