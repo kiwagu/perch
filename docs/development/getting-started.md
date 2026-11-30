@@ -16,8 +16,8 @@
 - `bunx playwright install` for the browsers the e2e specs run in, and pasta (package `passt`,
   `sudo apt install passt` on Debian or Ubuntu), the rootless network namespace the e2e launcher
   runs the browser in, so the host's containers coming and going cannot abort its requests.
-  `bun run test:e2e` and `bun run perf:measure` also take their checkout's stand lock through
-  `flock`, which util-linux brings to every Linux.
+- `flock` from util-linux (`sudo apt install util-linux` where it is missing), through which
+  `bun run test:e2e` and `bun run perf:measure` take their checkout's stand lock.
 - The SurrealDB CLI (`surreal`) for the git hooks that validate staged `.surql` files.
 - Screenshot baselines of the e2e specs are git-ignored and rebuilt per machine: the first run
   writes them. A machine that kept baselines from an older layout rebuilds them with
