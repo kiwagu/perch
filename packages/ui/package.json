@@ -12,6 +12,14 @@
       "types": "./src/lib/*.ts",
       "import": "./src/lib/*.ts"
     },
+    "./field-facts": {
+      "types": "./src/field-facts/index.ts",
+      "import": "./src/field-facts/index.ts"
+    },
+    "./unsaved-input": {
+      "types": "./src/unsaved-input/index.ts",
+      "import": "./src/unsaved-input/index.ts"
+    },
     "./styles/global.css": "./src/styles/global.css"
   },
   "scripts": {
@@ -26,6 +34,7 @@
   "dependencies": {
     "@base-ui/react": "catalog:",
     "@fontsource-variable/inter": "catalog:",
+    "@workspace/ui-contract": "workspace:*",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",
     "lucide-react": "catalog:",

@@ -2,9 +2,13 @@ import { resetValidationMode, setValidationMode } from 'entity-id'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+  type AccountId,
+  accountIdFactory,
   type IdentityId,
+  type InvitationId,
   identityIdFactory,
   idSchemas,
+  invitationIdFactory,
   type MembershipId,
   membershipIdFactory,
   type NoteId,
@@ -14,6 +18,8 @@ import {
   registry,
   type TenantId,
   tenantIdFactory,
+  type VerificationId,
+  verificationIdFactory,
 } from './index'
 
 afterEach(() => resetValidationMode())
@@ -35,6 +41,26 @@ describe('the entity id registry', () => {
     expect(membership.startsWith('mbr_')).toBe(true)
     expect(note.startsWith('nte_')).toBe(true)
     expect(registry.kindOf(note)).toBe('note')
+  })
+
+  it('mints the ids of the accounts and verifications of the sign-in library', () => {
+    const account: AccountId = accountIdFactory.create()
+    const verification: VerificationId = verificationIdFactory.create()
+
+    expect(registry.prefixes.account).toBe('acc')
+    expect(registry.prefixes.verification).toBe('vrf')
+    expect(account).toMatch(/^acc_[0-9a-z]{16}\.[0-9a-z]{10}$/)
+    expect(verification).toMatch(/^vrf_[0-9a-z]{16}\.[0-9a-z]{10}$/)
+    expect(registry.kindOf(account)).toBe('account')
+  })
+
+  it('mints the ids of the invitations to an organisation', () => {
+    const invitation: InvitationId = invitationIdFactory.create()
+
+    expect(registry.prefixes.invitation).toBe('inv')
+    expect(invitation).toMatch(/^inv_[0-9a-z]{16}\.[0-9a-z]{10}$/)
+    expect(registry.kindOf(invitation)).toBe('invitation')
+    expect(identityIdFactory.is(invitation)).toBe(false)
   })
 
   it('tells kinds apart', () => {

@@ -8,13 +8,19 @@ export {
   writeLockName,
 } from './leader'
 export { createOutboxDrain, type DrainTarget, type OutboxDrainPort } from './outbox-drain'
+export { invert } from './region-rollback'
 export { RegionSync, type RegionSyncOptions } from './region-sync'
 export { createSyncEngine, type SyncEngine, type SyncEngineOptions } from './sync-engine'
 export {
   type ChannelState,
   type DeviceCredentials,
+  type DeviceNetwork,
   type EndReason,
-  RECONNECT_DELAYS_MS,
+  endingOf,
+  NETWORK_BACK_DELAY_MS,
+  networkBackDelay,
+  RECONNECT_STEPS_MS,
+  reconnectDelay,
   type SocketLike,
   type SyncTransport,
   WELCOME_TIMEOUT_MS,

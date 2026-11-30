@@ -5,8 +5,17 @@
  *   - hexagonal layer boundaries (eslint-plugin-boundaries),
  *   - type-aware promise rules and the must-use-Result rule (typescript-eslint),
  *   - immutability and no-throw discipline in domain and application code
- *     (eslint-plugin-functional).
- * No rule here may format tokens.
+ *     (eslint-plugin-functional),
+ *   - one class per file everywhere, and one exported function or class per file in
+ *     domain and application code (core max-classes-per-file, workspace/one-unit-per-file),
+ *   - a folder with an index.ts, or a module, entered only through its index
+ *     (workspace/import-through-index),
+ *   - raw fields out of views, so every field tracks unsaved input (react/forbid-elements),
+ *   - the UI contract's roles, routes and invariants' numbers named through its emitted
+ *     constants, never written by hand (workspace/contract-terms, by `contractTerms`, which reads
+ *     fixtures too).
+ * No rule here may format tokens. A fixture (`__fixtures__/`) is test data, which no rule of the
+ * base reads.
  */
 
 import stylistic from '@stylistic/eslint-plugin'
@@ -15,9 +24,22 @@ import functional from 'eslint-plugin-functional'
 import react from 'eslint-plugin-react'
 import tseslint from 'typescript-eslint'
 
+import { contractTerms as contractTermsRule } from './rules/contract-terms.js'
+import { importThroughIndex } from './rules/import-through-index.js'
 import { mustUseResult } from './rules/must-use-result.js'
+import { oneUnitPerFile } from './rules/one-unit-per-file.js'
 
-const workspace = { rules: { 'must-use-result': mustUseResult } }
+/** The raw fields a view renders through the kit's component instead. */
+const KIT_FIELDS = { input: 'Input', textarea: 'Textarea', select: 'Select' }
+
+const workspace = {
+  rules: {
+    'contract-terms': contractTermsRule,
+    'import-through-index': importThroughIndex,
+    'must-use-result': mustUseResult,
+    'one-unit-per-file': oneUnitPerFile,
+  },
+}
 
 const paddingRules = [
   'error',
@@ -49,6 +71,8 @@ const UI_MODULES = [
   '@workspace/ui/*',
 ]
 const TESTS = '**/*.spec.{ts,tsx}'
+const FIXTURES = '**/__fixtures__/**'
+const TYPED = { files: ['**/*.{ts,tsx}'], ignores: ['**/*.config.ts'] }
 
 const RAW_DRIVERS = ['surrealdb', '@surrealdb/*', 'loro-crdt']
 const DATA_PACKAGES = [
@@ -103,18 +127,17 @@ const literalTranslationKeys = {
 export const ignores = {
   ignores: [
     '**/dist/**',
+    '**/dist-dev/**',
     '**/node_modules/**',
     '**/coverage/**',
     '**/playwright-report/**',
     '**/test-results/**',
-    '**/__fixtures__/**',
     '**/*.gen.ts',
     '**/*.surql.d.ts',
   ],
 }
 
-export const base = [
-  ignores,
+const BLOCKS = [
   {
     files: ['**/*.{js,mjs,cjs,ts,tsx}'],
     languageOptions: {
@@ -128,8 +151,7 @@ export const base = [
     },
   },
   {
-    files: ['**/*.{ts,tsx}'],
-    ignores: ['**/*.config.ts'],
+    ...TYPED,
     languageOptions: {
       parserOptions: { projectService: true },
     },
@@ -152,6 +174,7 @@ export const base = [
       '@typescript-eslint/no-unsafe-member-access': 'error',
       '@typescript-eslint/no-unsafe-return': 'error',
       'workspace/must-use-result': 'error',
+      'workspace/import-through-index': 'error',
     },
   },
   {
@@ -220,6 +243,15 @@ export const base = [
     rules: {
       'react/jsx-no-literals': 'error',
       'no-restricted-syntax': ['error', literalTranslationKeys],
+      'react/forbid-elements': [
+        'error',
+        {
+          forbid: Object.entries(KIT_FIELDS).map(([element, component]) => ({
+            element,
+            message: `Use the kit's ${component} from @workspace/ui: it tracks unsaved input.`,
+          })),
+        },
+      ],
     },
   },
   {
@@ -233,6 +265,68 @@ export const base = [
       'no-restricted-syntax': ['error', throwOnlyExceptions],
     },
   },
+  {
+    files: ['**/*.{js,mjs,cjs,ts,tsx}'],
+    ignores: [TESTS],
+    rules: {
+      // A file is named after the one class it holds; class expressions count too.
+      'max-classes-per-file': ['error', { max: 1 }],
+    },
+  },
+  {
+    files: ['**/domain/**/*.{ts,tsx}', '**/application/**/*.{ts,tsx}'],
+    ignores: [TESTS],
+    plugins: { workspace },
+    rules: {
+      // A business function or a class per file; small related helpers stay private to it.
+      'workspace/one-unit-per-file': 'error',
+    },
+  },
 ]
+
+/** A block of the base, with the fixtures left out of the files it reads. */
+const skippingFixtures = (block) => ({ ...block, ignores: [...(block.ignores ?? []), FIXTURES] })
+
+export const base = [ignores, ...BLOCKS.map(skippingFixtures)]
+
+/**
+ * The import-through-index rule with the repository's own layout, by absolute paths:
+ * `modules` lists folders of modules (`{ root, flat, outside }`: the modules that predate the
+ * rule and the folders that are not modules), `reachIn` the folders or files that may still
+ * import inside another folder (`{ folder, from }`). See the rule for the details.
+ */
+export function importBoundaries({ modules = [], reachIn = [] }) {
+  return {
+    ...skippingFixtures(TYPED),
+    plugins: { workspace },
+    rules: { 'workspace/import-through-index': ['error', { modules, reachIn }] },
+  }
+}
+
+/**
+ * The contract-terms rule over `files` (globs from the repository root), fixtures included: test
+ * data names roles and routes too. `module` is the absolute path of the module
+ * `ui-contract emit terms` writes. `routeValues` names, by `files` and `ignores`, where a string that
+ * names a route by its value is refused too: where no other kind of path is written (the e2e tests,
+ * whose `goto` takes any string; the web app's screens, but its adapters to the gateway, whose API
+ * paths can be the same strings). See the rule.
+ */
+export function contractTerms({ module, files, routeValues = { files: [] } }) {
+  const block = (globs, ignored, options) => ({
+    files: globs,
+    // A config file is in no TypeScript project, so it has no types to read.
+    ignores: [...TYPED.ignores, ...ignored],
+    languageOptions: { parser: tseslint.parser, parserOptions: { projectService: true } },
+    plugins: { workspace },
+    rules: { 'workspace/contract-terms': ['error', options] },
+  })
+
+  return [
+    block(files, [], { module }),
+    ...(routeValues.files.length > 0
+      ? [block(routeValues.files, routeValues.ignores ?? [], { module, routeValues: true })]
+      : []),
+  ]
+}
 
 export default base

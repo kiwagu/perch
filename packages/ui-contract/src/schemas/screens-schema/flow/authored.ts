@@ -1,0 +1,160 @@
+/**
+ * The flow as a screen file may author it: the canonical flow (`canonical.ts`), plus three
+ * shorter forms the loader expands into it, so that what the developer reads is the
+ * decisions and the machine stays one to one with XState.
+ *
+ * - A transition may be its target alone, as XState itself allows: `onDone: idle`.
+ * - An effect may be written by its name: `show: <anchor>` (the anchor shows one of the codes
+ *   it declares), `show: { <anchor>: [codes] }` (one of these), `clear: <anchor>`,
+ *   `read: <anchor>`, `navigate: <path>` or `navigate: { to, search }`.
+ * - A region may be a pattern, a shape two regions or more of the screens share, named by
+ *   what it does: `draft`. A region that fits no pattern is written in full.
+ * - The region of a button bound to one action is derived from its binding: a flow that
+ *   handles the button nowhere gets it, and `by: <button>` writes it with the outcomes the
+ *   screen decides.
+ * - In the `onError` of an invoke, `show: <anchor>` shows one of the codes the failure of its
+ *   action shows: on a branch a guard by failure code guards, one of that guard's codes; on a
+ *   later branch, one of those the code-guarded branches before it leave.
+ * - An invoke, or a region written `by` its button, may say `toast: false`: the success of its
+ *   action shows no derived toast; or `read: false`: the action changes nothing a list of the
+ *   screen shows, so nothing reads after it. One branch of an invoke's `onDone` or `onError`
+ *   may say `read: false` instead: nothing reads after that outcome, where another does.
+ */
+
+import { z } from '@workspace/zod'
+
+import { anchorSchema, codeSchema } from '../../../names.schema'
+import { DESCRIPTION_PURPOSES } from '../../description-purposes'
+import { routePathSchema } from '../binding'
+
+import { flowSchemaOf, readOptOutSchema, toastOptOutSchema } from './build'
+import { effectSchema, navigateParamsSchema } from './effects'
+import { authoredGuardSchema } from './guards'
+import { flowTargetSchema, guardNameSchema, modelEventNameSchema } from './names'
+import { transitionSchemaOf, transitionsSchemaOf } from './transitions'
+
+export const showAllSchema = z
+  .strictObject({
+    show: anchorSchema.describe(
+      'The anchor that shows a code: one of the codes the anchor declares, in its order.',
+    ),
+  })
+  .describe('`show: <anchor>`: the anchor shows one of the codes it declares.')
+
+export const showSomeSchema = z
+  .strictObject({
+    show: z
+      .record(anchorSchema, z.array(codeSchema).min(1))
+      .refine((one) => Object.keys(one).length === 1, {
+        message: 'names one anchor with its codes',
+      })
+      .meta({ minProperties: 1, maxProperties: 1 })
+      .describe('The anchor, with the codes it may show here.'),
+  })
+  .describe('`show: { <anchor>: [codes] }`: the anchor shows one of these codes.')
+
+export const clearShortSchema = z
+  .strictObject({
+    clear: anchorSchema.describe(
+      'The field to empty, or the anchor that carries codes and shows none any more.',
+    ),
+  })
+  .describe('`clear: <anchor>`: a field is emptied, or the anchor stops showing its code.')
+
+export const readShortSchema = z
+  .strictObject({
+    read: anchorSchema.describe(
+      "The list, section or table of the flow's own screen whose source is a platform action: it reads that action again.",
+    ),
+  })
+  .describe('`read: <anchor>`: the list reads its source again.')
+
+export const navigateShortSchema = z
+  .strictObject({
+    navigate: z
+      .union([routePathSchema.describe('The path of the binding.'), navigateParamsSchema])
+      .describe('The binding the app moves to: its path, or `{ to, search }`.'),
+  })
+  .describe('`navigate: <path>`: the app moves to that binding.')
+
+export const authoredEffectSchema = z
+  .union([
+    effectSchema,
+    showAllSchema,
+    showSomeSchema,
+    clearShortSchema,
+    readShortSchema,
+    navigateShortSchema,
+  ])
+  .describe('An effect, in full (`{ type, params }`) or by its name (`show: <anchor>`).')
+  .meta({ id: 'authoredEffect' })
+
+export const authoredTransitionSchema = z
+  .union([
+    flowTargetSchema.describe('The target alone: `idle` is `{ target: idle }`.'),
+    transitionSchemaOf(authoredEffectSchema),
+  ])
+  .describe('One transition, in full or as its target alone.')
+  .meta({ id: 'authoredTransition' })
+
+const authoredTransitionsSchema = transitionsSchemaOf(authoredTransitionSchema)
+
+export const controlRegionSchema = z
+  .strictObject({
+    by: anchorSchema.describe(
+      "The screen's own button bound to one action, whose region this is: the loader writes `idle` and `running`; its `description`, `onDone` and `onError` go here. See the rule `button-region`.",
+    ),
+    description: z.string().exactOptional().describe(DESCRIPTION_PURPOSES.region),
+    onDone: authoredTransitionsSchema
+      .exactOptional()
+      .describe(
+        'What follows success; absent or untargeted, `idle`. From version 5 the loader first clears a declared `<part>.error` unless the branch shows it; never write that clear. See the rule `area-request`.',
+      ),
+    onError: authoredTransitionsSchema
+      .exactOptional()
+      .describe(
+        'What follows when the action fails; absent, back to `idle` with the error of the part (`<part>.error`) showing the codes of the failure; a transition without a target goes back to `idle` too.',
+      ),
+    toast: toastOptOutSchema.exactOptional(),
+    read: readOptOutSchema.exactOptional(),
+  })
+  .describe(
+    'The region of a button bound to one action, with the outcomes the screen decides: the rest comes from its binding.',
+  )
+
+export const draftPatternSchema = z
+  .strictObject({
+    pattern: z
+      .literal('draft')
+      .describe(
+        'A control that follows a stored value or holds what was typed, when two regions or more share it. Its states, `following` and `edited`, list no `meta.renders`. See the rule `flow-shorter-forms`.',
+      ),
+    description: z.string().exactOptional().describe(DESCRIPTION_PURPOSES.region),
+    input: anchorSchema.describe('The control typed into.'),
+    stored: modelEventNameSchema.describe('The data event of the stored value it follows.'),
+    guard: guardNameSchema.describe(
+      'The guard that holds when what was typed is the stored value, a guard of `meta.guards`.',
+    ),
+  })
+  .describe('The region pattern `draft`: a control that follows a stored value or holds a draft.')
+
+export const authoredFlowSchema = flowSchemaOf({
+  transition: authoredTransitionSchema,
+  effect: authoredEffectSchema,
+  guard: authoredGuardSchema,
+  toastOptOut: true,
+  renderSets: true,
+  region: (parts) =>
+    z
+      .union([draftPatternSchema, controlRegionSchema, parts.region])
+      .describe(
+        'A region written in full, by its pattern (`draft`), or as the region of a button (`by`).',
+      ),
+  regions: {
+    min: 0,
+    description:
+      'The regions written, by name: two or more once the loader adds the region of each button bound to one action that the flow handles nowhere.',
+  },
+  description:
+    'The flow of the screen: an XState v5 machine config in a shorter form (targets, named effects, regions by pattern or button) that the loader expands. See the rule `flow-shorter-forms`.',
+})

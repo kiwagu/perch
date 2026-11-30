@@ -5,13 +5,14 @@
   "type": "module",
   "exports": {
     "./seeding": {
-      "types": "./src/composition/seeding.ts",
-      "import": "./src/composition/seeding.ts"
+      "types": "./src/composition/seeding/index.ts",
+      "import": "./src/composition/seeding/index.ts"
     }
   },
   "scripts": {
-    "dev": "vite build --watch --mode development",
-    "build": "vite build",
+    "dev": "vite build --watch --mode development --outDir dist-dev",
+    "build": "vite build && ui-contract manifest --out dist/ui-manifest",
+    "emit": "ui-contract emit fields --out src/platform/field-facts.gen.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
@@ -20,6 +21,7 @@
     "i18n:check": "i18n-check --root src"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@workspace/cqrs": "workspace:*",
     "@workspace/data": "workspace:*",
@@ -31,13 +33,18 @@
     "@workspace/logger": "workspace:*",
     "@workspace/replica": "workspace:*",
     "@workspace/ui": "workspace:*",
+    "@workspace/ui-contract": "workspace:*",
     "@workspace/zod": "workspace:*",
     "@xstate/react": "catalog:",
+    "better-auth": "catalog:",
     "entity-id": "catalog:",
+    "lucide-react": "catalog:",
     "neverthrow": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "ts-pattern": "catalog:",
+    "uqr": "catalog:",
+    "workbox-window": "catalog:",
     "xstate": "catalog:"
   },
   "devDependencies": {
@@ -53,6 +60,7 @@
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
+    "vite-plugin-pwa": "catalog:",
     "vite-plugin-wasm": "catalog:",
     "vitest": "catalog:"
   }

@@ -1,15 +1,27 @@
 /**
- * The gateway's HTTP and WebSocket server: health, sign-up, sign-in and the organisation routes
- * over HTTP, and the sync connection of each device over a WebSocket at `/sync`.
+ * The gateway's HTTP and WebSocket server: health; over HTTP, the device routes, the routes of the
+ * signed-in account's second factor and passkeys, the organisation routes, the invitation routes,
+ * the console's routes for operators under `/console` and the auth mount under `/auth` (Better
+ * Auth's sign-up, sign-in, verification and resend, and the gateway's own code step of a sign-in,
+ * sign-in by passkey, recovery and changes of a password and an email and deletion of an account),
+ * the device routes in front so the two sign-outs under `/auth` are the gateway's own; and the
+ * sync connection of each device over a WebSocket at `/sync`.
  */
 
+import type { DataError } from '@workspace/data'
 import { ExceptionBase } from '@workspace/kernel'
 import { createLogger } from '@workspace/logger'
 
-import { authRoutes } from './auth/auth.routes'
+import { authHandler } from './auth/auth-handler'
+import { deviceRoutes } from './auth/device.routes'
+import { passkeyRoutes } from './auth/passkey.routes'
+import { twoFactorRoutes } from './auth/two-factor.routes'
 import type { GatewayRoot } from './composition/root'
+import { consoleRoutes } from './console'
+import { clientAddress } from './limits/client-address'
 import { SyncConnection } from './sync/sync-connection'
-import { organisationRoutes } from './tenants/organisation.routes'
+import { invitationRoutes } from './tenants/invitation-routes'
+import { organisationRoutes } from './tenants/organisation-routes'
 
 export interface ServerOptions {
   /** The port to listen on; 0 lets the system choose a free one. */
@@ -30,24 +42,31 @@ interface SocketData {
 }
 
 /**
- * The largest request body the server reads: a body is an email and a password, an
- * organisation's key and name, or an email.
+ * The largest request body the server reads: a body is a sign-up's name, email and password, a
+ * sign-in's email and password, a link's token, an email to send a link to again, a password with
+ * a new password or a new email, a second factor's code with its enrolment, an authenticator's
+ * answer to a passkey ceremony with its challenge, an organisation's key and name, an email to
+ * invite with its role, an invitation's token or id, or a member's new role.
  */
 const MAX_REQUEST_BODY = 16 * 1024
 
 /** The largest WebSocket message: a push of the most updates a push may carry, of ordinary size. */
 const MAX_MESSAGE = 4 * 1024 * 1024
 
-/** An HTTP route: its answer to a request, or `undefined` for a path that is not its own. */
-type Route = (request: Request) => Promise<Response | undefined>
+/**
+ * An HTTP route: its answer to a request from the client address `from`, or `undefined` for a
+ * path that is not its own.
+ */
+type Route = (request: Request, from: string) => Promise<Response | undefined>
 
-/** The answer of the first route that answers the request. */
+/** The answer of the first route that answers the request, the routes asked in their order. */
 async function firstAnswer(
   routes: readonly Route[],
   request: Request,
+  from: string,
 ): Promise<Response | undefined> {
   for (const route of routes) {
-    const response = await route(request)
+    const response = await route(request, from)
 
     if (response) {
       return response
@@ -65,11 +84,77 @@ class ServerPortException extends ExceptionBase {
 export function startServer(root: GatewayRoot, options: ServerOptions): RunningServer {
   const httpLog = createLogger('http')
   const syncLog = createLogger('sync')
-  const routes = [
-    authRoutes(root.sessions, root.organisations),
+  // The code and the gateway's own message, never the cause: a database's text may hold anything.
+  const onFailure = (error: DataError) => httpLog.error({ code: error.code }, error.message)
+  // The device routes come first: `POST /auth/sign-out` and `POST /auth/sign-out-everywhere` are
+  // theirs; the auth mount answers every other path under `/auth/`, handing Better Auth only its
+  // sign-up, sign-in, verification and resend, and answering the recovery and the changes of a
+  // password and an email and the deletion of an account itself.
+  const routes: readonly Route[] = [
+    deviceRoutes(root.sessions, root.deviceSessions, root.connections, {
+      onFailure,
+      clock: root.clock,
+    }),
+    twoFactorRoutes({
+      auth: root.auth,
+      sessions: root.sessions,
+      passwords: root.passwords,
+      limits: root.limits,
+      accounts: root.accountTurns,
+      rows: root.twoFactorRows,
+      policy: root.secondFactorPolicy,
+    }),
+    passkeyRoutes({
+      auth: root.auth,
+      sessions: root.sessions,
+      accounts: root.accountTurns,
+      rows: root.passkeyRows,
+      challenges: root.passkeyChallenges,
+      publicUrl: root.publicUrl,
+    }),
     organisationRoutes(root.sessions, root.organisations, {
-      // The code and the gateway's own message, never the cause: a database's text may hold anything.
-      onFailure: (error) => httpLog.error({ code: error.code }, error.message),
+      onFailure,
+      limits: root.limits,
+      clock: root.clock,
+    }),
+    invitationRoutes(root.sessions, root.organisations, { onFailure, limits: root.limits }),
+    consoleRoutes({
+      sessions: root.sessions,
+      accounts: root.accountDirectory,
+      bans: root.accountBans,
+      names: root.profileNames,
+      emailChanges: root.emailChanges,
+      passwords: root.passwords,
+      auth: root.auth,
+      mails: root.mails,
+      limits: root.limits,
+      departure: root.departure,
+      teardown: root.teardown,
+      connections: root.connections,
+      turns: root.accountTurns,
+      onFailure,
+    }),
+    authHandler({
+      auth: root.auth,
+      sessions: root.sessions,
+      passwords: root.passwords,
+      challenges: root.challenges,
+      twoFactor: root.twoFactorRows,
+      passkeys: root.passkeyRows,
+      passkeyChallenges: root.passkeyChallenges,
+      publicUrl: root.publicUrl,
+      resets: root.resets,
+      emailChanges: root.emailChanges,
+      deletions: root.deletions,
+      departure: root.departure,
+      teardown: root.teardown,
+      mails: root.mails,
+      profiles: root.profiles,
+      limits: root.limits,
+      connections: root.connections,
+      clock: root.clock,
+      accounts: root.accountTurns,
+      startingLanguage: root.startingLanguage,
     }),
   ]
   const server = Bun.serve<SocketData, never>({
@@ -89,13 +174,15 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
           : new Response('upgrade required', { status: 426 })
       }
 
-      const response = await firstAnswer(routes, request)
+      // The front's X-Forwarded-For names the client; a request without one comes from its peer.
+      const from = clientAddress(request, bun.requestIP(request)?.address)
+      const response = await firstAnswer(routes, request, from)
 
       if (!response) {
         return new Response('not found', { status: 404 })
       }
 
-      // The routes answer a failure without its cause, which may name a key.
+      // The routes answer a failure without its cause, which may name a token.
       if (response.status >= 500) {
         httpLog.error({ status: response.status, path: pathname }, 'a request failed')
       }
@@ -110,9 +197,11 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
       open(socket) {
         socket.data.connection = new SyncConnection(socket, {
           sessions: root.sessions,
+          devices: root.deviceSessions,
           hub: root.hub,
           schema: root.schema,
           organisations: root.organisations,
+          profiles: root.profiles,
           connections: root.connections,
           clock: root.clock,
           log: syncLog,

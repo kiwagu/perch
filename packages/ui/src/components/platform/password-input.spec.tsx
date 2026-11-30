@@ -1,0 +1,161 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { PasswordInput } from '@workspace/ui/components/platform/password-input'
+import { FieldFactsProvider } from '@workspace/ui/field-facts'
+
+// Without vitest globals, Testing Library cannot register its own cleanup.
+afterEach(() => cleanup())
+
+const input = () => screen.getByTestId('x.y.password-input') as HTMLInputElement
+const eye = () => screen.getByTestId('x.y.password-input.visibility-button')
+
+describe('PasswordInput', () => {
+  it('hides what it holds at first, its eye offering to show it', () => {
+    render(<PasswordInput testId="x.y.password-input" showLabel="Show" hideLabel="Hide" value="" />)
+
+    expect(input().type).toBe('password')
+    expect(eye().getAttribute('data-value')).toBe('show')
+    expect(eye().getAttribute('aria-label')).toBe('Show')
+    expect(eye().getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('shows what it holds as typed on a click of the eye, and hides it again on the next', async () => {
+    render(
+      <PasswordInput
+        testId="x.y.password-input"
+        showLabel="Show"
+        hideLabel="Hide"
+        defaultValue=""
+      />,
+    )
+
+    await userEvent.type(input(), 'Secret-ann1')
+    await userEvent.click(eye())
+
+    expect(input().type).toBe('text')
+    expect(input().value).toBe('Secret-ann1')
+    expect(eye().getAttribute('data-value')).toBe('hide')
+    expect(eye().getAttribute('aria-label')).toBe('Hide')
+
+    await userEvent.click(eye())
+
+    expect(input().type).toBe('password')
+    expect(eye().getAttribute('data-value')).toBe('show')
+  })
+
+  it('keeps the eye enabled while the input is disabled, and outside the form it sits in', () => {
+    render(
+      <form onSubmit={() => expect.unreachable('the eye submits nothing')}>
+        <PasswordInput
+          testId="x.y.password-input"
+          showLabel="Show"
+          hideLabel="Hide"
+          value=""
+          disabled
+        />
+      </form>,
+    )
+
+    expect(input().disabled).toBe(true)
+    expect((eye() as HTMLButtonElement).disabled).toBe(false)
+    expect((eye() as HTMLButtonElement).type).toBe('button')
+  })
+})
+
+describe('a PasswordInput its flow empties', () => {
+  const field = (clears: number, value: string) => (
+    <PasswordInput
+      testId="x.y.password-input"
+      showLabel="Show"
+      hideLabel="Hide"
+      value={value}
+      onChange={() => {}}
+      clears={clears}
+    />
+  )
+
+  it('hides what it holds again at each new count of clears, the same input keeping the focus', async () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+    const shown = input()
+
+    await userEvent.click(eye())
+    shown.focus()
+
+    // A new value that is not the flow's clear keeps it shown, even once erased.
+    rerender(field(0, ''))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['text', 'hide'])
+
+    // The flow empties it: hidden again, the same input, still focused.
+    rerender(field(1, ''))
+    expect(input()).toBe(shown)
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+    expect(document.activeElement).toBe(shown)
+  })
+
+  it('keeps the focus on its eye when the flow empties it while the eye has it', async () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    await userEvent.click(eye())
+    const pressed = eye()
+
+    expect(document.activeElement).toBe(pressed)
+
+    rerender(field(1, ''))
+    expect(eye()).toBe(pressed)
+    expect(pressed.getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(pressed)
+  })
+
+  it.each([
+    ['a pointer', (button: HTMLElement) => fireEvent.pointerDown(button)],
+    ['a key', (button: HTMLElement) => fireEvent.keyDown(button, { key: ' ' })],
+  ])(
+    'stays hidden when the flow empties it during a press of the eye by %s that began on hide',
+    async (_, begin) => {
+      const { rerender } = render(field(0, 'Secret-ann1'))
+
+      await userEvent.click(eye())
+      expect(eye().getAttribute('data-value')).toBe('hide')
+
+      // The press begins on hide, the flow empties the field, then the press ends.
+      begin(eye())
+      rerender(field(1, ''))
+      fireEvent.click(eye())
+
+      expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+
+      // The next press, begun after the clear, works as ever.
+      await userEvent.click(eye())
+      expect(input().type).toBe('text')
+    },
+  )
+})
+
+describe('a PasswordInput inside a provider of facts', () => {
+  it('takes the limit and the need to be filled of its anchor and keeps its own type, shown or hidden', async () => {
+    render(
+      <FieldFactsProvider
+        facts={{
+          'x.y.password-input': { maxLength: 35, type: 'email', marksState: false, required: true },
+        }}
+      >
+        <PasswordInput
+          testId="x.y.password-input"
+          showLabel="Show"
+          hideLabel="Hide"
+          defaultValue=""
+        />
+      </FieldFactsProvider>,
+    )
+
+    expect(input().maxLength).toBe(35)
+    expect(input().required).toBe(true)
+    expect(input().type).toBe('password')
+    expect(input().className).not.toContain('border-warning')
+
+    await userEvent.click(eye())
+    expect(input().type).toBe('text')
+  })
+})

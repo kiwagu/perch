@@ -3,9 +3,10 @@
  *
  * Validates every `.surql` file, reads the schema into a model, cross-checks the
  * entity id registry, collects the shapes and commands under the root, and writes
- * the generated files (removing stale ones). With --check it writes nothing and
- * fails when any generated file is missing, different or stale, so a hook that
- * forgot to regenerate cannot pass silently. Exit code 1 on any problem.
+ * the generated files (removing stale ones), among them the schema's own file of the
+ * contract's length limits. With --check it writes nothing and fails when any generated
+ * file is missing, different or stale, so a hook that forgot to regenerate cannot pass
+ * silently. Exit code 1 on any problem.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -13,12 +14,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join, relative, resolve } from 'node:path'
 
 import { registry } from '@workspace/ids'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 
 import { type CommandFile, collect, type ShapeFile } from './collect'
 import { emitModel, emitReplicaSchema, type GeneratedFile } from './emit-model'
 import { emitPagesModel, emitSurrealkitSuites } from './emit-reports'
+import { emitValueParams } from './emit-value-params'
 import { checkIdRegistry } from './id-registry'
 import { loadSchemaModel } from './schema-structure'
+import { tableDatabases } from './table-databases'
 
 export interface ModelOptions {
   readonly root: string
@@ -34,6 +38,13 @@ export interface ModelResult {
 
 /** The table of the record access whose users the generated suites sign in as. */
 const ACCESS_TABLE = 'identity'
+
+/**
+ * The contract's length limits as database parameters, in the folder every database applies first
+ * (`common/`). The kernel's generated values are the source, so the database takes a limit from
+ * the same module as the gateway and the web.
+ */
+const VALUE_PARAMS_PATH = 'common/contract-values.gen.surql'
 
 /**
  * The replica schema is read by every runtime that replicates, not by one app, so it
@@ -120,7 +131,11 @@ export async function runModel(options: ModelOptions): Promise<ModelResult> {
     return { problems: syntax, written: [] }
   }
 
-  const schemaText = schemaFiles.map((file) => readFileSync(file, 'utf8')).join('\n')
+  const schema = schemaFiles.map((file) => ({
+    path: relative(options.schemaDir, file).split('\\').join('/'),
+    text: readFileSync(file, 'utf8'),
+  }))
+  const schemaText = schema.map(({ text }) => text).join('\n')
   const loaded = await loadSchemaModel(schemaText)
 
   if (loaded.isErr()) {
@@ -133,15 +148,37 @@ export async function runModel(options: ModelOptions): Promise<ModelResult> {
   }
 
   const { model, problems: schemaProblems } = loaded.value
-  const registryProblems = checkIdRegistry(model, registry.prefixes)
-  const collected = await collect(options.root, model)
-  const problems = [...schemaProblems, ...registryProblems, ...collected.problems]
+  const located = await tableDatabases(schema)
 
-  if (problems.length > 0) {
-    return { problems, written: [] }
+  if (located.isErr()) {
+    return {
+      problems: [
+        `a database's schema could not be applied: ${String(located.error.cause ?? located.error.message)}`,
+      ],
+      written: [],
+    }
+  }
+
+  const registryProblems = checkIdRegistry(model, registry.prefixes)
+  const collected = await collect(options.root, model, located.value.databases)
+  const problems = [
+    ...schemaProblems,
+    ...located.value.problems,
+    ...registryProblems,
+    ...collected.problems,
+  ]
+
+  const valueParams = emitValueParams(CONTRACT_VALUES)
+
+  if (problems.length > 0 || valueParams.isErr()) {
+    return {
+      problems: [...problems, ...(valueParams.isErr() ? valueParams.error : [])],
+      written: [],
+    }
   }
 
   const expected: Array<GeneratedFile & { readonly base: string }> = [
+    { path: VALUE_PARAMS_PATH, text: valueParams.value, base: options.schemaDir },
     ...bundles(collected.shapes, collected.commands).flatMap((bundle) =>
       emitModel(bundle, model).map((file) => ({ ...file, base: options.root })),
     ),

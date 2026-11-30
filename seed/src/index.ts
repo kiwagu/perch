@@ -12,7 +12,9 @@ export {
   validateCatalog,
 } from './catalog'
 export {
+  type CommandRunner,
   openStand,
+  openStandTenant,
   runSeed,
   type SeededEntry,
   type SeededOrganisation,
@@ -22,5 +24,6 @@ export {
   type StandTarget,
   type SweepOptions,
   type Swept,
+  spawnCommand,
   sweep,
 } from './seed'

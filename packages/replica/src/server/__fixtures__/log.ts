@@ -4,13 +4,33 @@ import type { LocalDb } from '@workspace/data'
 
 import { profileSchema } from '../../__fixtures__/profile'
 import { toColumns } from '../../projection-values'
+import type { BatchWriter } from '../batch-writer'
 import type { AcceptPlan, RegionLog } from '../region-log'
 
+import boundIdentityStatement from './bound-identity.surql'
 import countRowsStatement from './count-rows.surql'
+import storedEmailStatement from './stored-email.surql'
 import storedProfileStatement from './stored-profile.surql'
 import storedSnapshotStatement from './stored-snapshot.surql'
 
 export const region = 'identity:idn_a'
+
+/** The writer of the batches these tests accept: the owner, with peers these tests do not follow. */
+export const ownerWriter: BatchWriter = { identity: 'idn_a', peers: [] }
+
+/** The identity peer `peer` of `inRegion` writes as; undefined while the peer is free. */
+export async function boundIdentity(
+  local: LocalDb,
+  inRegion: string,
+  peer: string,
+): Promise<string | undefined> {
+  const [identity] = await local.db.query<[string | null | undefined]>(boundIdentityStatement, {
+    region: inRegion,
+    peer,
+  })
+
+  return identity ?? undefined
+}
 
 /** The frontiers of a document right after each of its accepted edits, by the edit's seq. */
 const acceptedAt = new WeakMap<LoroDoc, Map<number, Frontiers>>()
@@ -70,7 +90,12 @@ export async function acceptEdits(
   acceptedAt.set(doc, frontiers)
 
   for (const name of names) {
-    const seq = (await log.accept(commitName(doc, name, 'prf_1', region)))._unsafeUnwrap()
+    const seq = (
+      await log.accept(commitName(doc, name, 'prf_1', region), {
+        identity: 'idn_a',
+        peers: [doc.peerIdStr],
+      })
+    )._unsafeUnwrap()
 
     frontiers.set(seq, doc.frontiers())
   }
@@ -149,6 +174,13 @@ export async function storedProfile(
   return rows[0]
 }
 
+/** The email of profile `key` as its table holds it; undefined when it is gone. */
+export async function storedEmail(local: LocalDb, key: string): Promise<string | undefined> {
+  const [emails] = await local.db.query<[string[]]>(storedEmailStatement, { key })
+
+  return emails[0]
+}
+
 export async function countRows(local: LocalDb, table: string): Promise<number> {
   const [counts] = await local.db.query<[number[]]>(countRowsStatement, { table })
 
@@ -160,4 +192,11 @@ export function nameIn(doc: LoroDoc): unknown {
   const records = doc.getMap('records').toJSON() as Record<string, Record<string, unknown>>
 
   return records['profile/prf_1']?.['name']
+}
+
+/** The profile the fixtures edit, as the document holds it; undefined when it holds none. */
+export function profileIn(doc: LoroDoc): Readonly<Record<string, unknown>> | undefined {
+  const records = doc.getMap('records').toJSON() as Record<string, Record<string, unknown>>
+
+  return records['profile/prf_1']
 }

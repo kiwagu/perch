@@ -17,6 +17,7 @@ import {
 import type { Shape } from '@workspace/data'
 import type { Container, Token } from '@workspace/di'
 import type { Catalog } from '@workspace/i18n'
+import type { z } from '@workspace/zod'
 
 import { useServices } from './services'
 
@@ -25,19 +26,43 @@ export interface ProviderDef<T> {
   readonly useFactory: (container: Container) => T
 }
 
+/**
+ * A page whose code loads when its route first opens for a device the route admits, after its
+ * guard and roles, rather than with the start: `load` gives its component. While it loads, the
+ * frame stays and the page's place is empty; a device the route refuses never loads it.
+ */
+export interface LazyPage {
+  readonly load: () => Promise<FunctionComponent>
+}
+
+/** A page of a module: its component, or a page whose code loads on demand. */
+export type PageDef = FunctionComponent | LazyPage
+
 export interface RouteDef {
   readonly path: string
-  /** The key of the page component in `declarations`. */
+  /** The key of the page in `declarations`. */
   readonly page: string
   /** Pages behind `authenticated` redirect to sign-in when nobody is signed in. */
   readonly guard?: 'authenticated' | 'guest'
+  /**
+   * The roles the page serves, its binding's in the contract: it opens for a device that holds
+   * one of them (`admits`), after its guard and before its search is read; any other device gets
+   * the not-found page at the same address.
+   */
+  readonly roles: readonly string[]
+  /** The search parameters the page reads; one equal to its default leaves the URL. */
+  readonly search?: z.ZodObject<z.ZodRawShape>
+  /** The search parameters carried across navigations. */
+  readonly retain?: readonly string[]
+  /** Whether opening the page adds a history entry or replaces the current one. */
+  readonly history?: 'push' | 'replace'
 }
 
 export interface ModuleDef {
   readonly id: string
   readonly imports: readonly ModuleDef[]
   readonly providers: readonly ProviderDef<unknown>[]
-  readonly declarations: Readonly<Record<string, FunctionComponent>>
+  readonly declarations: Readonly<Record<string, PageDef>>
   readonly routes: readonly RouteDef[]
   readonly i18n?: { readonly en: () => Promise<Catalog>; readonly es: () => Promise<Catalog> }
 }
@@ -83,30 +108,35 @@ export interface ShapeState<T> {
   readonly status: 'idle' | 'loading' | 'ready'
 }
 
-/** Keeps a component on the current tree of a shape; null parameters mean nothing to read yet. */
+/**
+ * Keeps a component on the current tree of a shape; null parameters mean nothing to read yet. A
+ * tree is the one of the parameters it was read for: from the render the parameters change in, the
+ * previous ones' tree (another account's settings, say) is no longer given out.
+ */
 export function useShape<Params, Result>(
   shape: Shape<Params, Result>,
   params: Params | null,
 ): ShapeState<Result> {
   const { runner } = useServices()
-  const [state, setState] = useState<ShapeState<Result>>({
-    tree: undefined,
-    status: params === null ? 'idle' : 'loading',
-  })
+  const [read, setRead] = useState<{ readonly key: string; readonly tree: Result } | undefined>()
   const key = JSON.stringify(params)
 
   useEffect(() => {
     if (params === null) {
-      setState({ tree: undefined, status: 'idle' })
+      setRead(undefined)
 
       return undefined
     }
 
-    setState((current) => ({ tree: current.tree, status: 'loading' }))
-
-    return runner.watch(shape, params, (tree) => setState({ tree, status: 'ready' }))
+    return runner.watch(shape, params, (tree) => setRead({ key, tree }))
     // `key` stands for `params`: callers pass a fresh object on every render.
   }, [runner, shape, key])
 
-  return state
+  if (params === null) {
+    return { tree: undefined, status: 'idle' }
+  }
+
+  return read?.key === key
+    ? { tree: read.tree, status: 'ready' }
+    : { tree: undefined, status: 'loading' }
 }
