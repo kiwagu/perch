@@ -8,6 +8,8 @@
  * already online restart too (a run never meets a stale stand either: the database and the
  * mailbox start empty, the gateway and the front load the current code and configuration), each
  * waited for in that order. The stand stays up after the run (`mcproc stop e2e` stops it).
+ * A second run in the same checkout would empty the stand under the first: the root scripts
+ * run both commands under the checkout's stand lock (`stand-lock.ts`), one at a time.
  */
 
 import { spawnSync } from 'node:child_process'
