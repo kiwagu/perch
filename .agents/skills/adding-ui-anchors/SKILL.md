@@ -230,11 +230,13 @@ knowing it.
    discard it. Why: a derivation taught to the vocabulary check and the manifest alone was still
    refused or hidden by the other readers, which surfaced only at the business commit that first
    used it and cost one more engine round.
-2. **Refuse every authored value of a derived property.** Each place a value of it could be
-   written (a screen key, a vocabulary row, a scenario bracket, a JSX prop) refuses one, with a
-   negative spec for each, and every reader takes only the derived value. Why: a written value
-   otherwise bypasses the derivation's eligibility; a written field state passed the vocabulary
-   check on a field that could never carry it.
+2. **Refuse every authored value of a derived property.** Each place that could define or
+   override a value of it (a screen key, a vocabulary row, a JSX prop) refuses one, with a
+   negative spec for each, and every reader takes only the derived value; a place that only
+   refers to a value (a scenario bracket, a literal in an e2e test) is held to the derived
+   values, taken where the derivation gives that value and refused where it does not. Why: a
+   written value otherwise bypasses the derivation's eligibility; a written field state passed
+   the vocabulary check on a field that could never carry it.
 3. **A new mirrored flag joins the shared machinery.** A boolean flag the sources check holds to
    the contract in both directions, written as a literal or passed on as a name or a member (as
    `holdsInput` and `marksState` are), goes into the collector's one reader of such flags
