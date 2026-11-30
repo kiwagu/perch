@@ -15,6 +15,8 @@ export interface LoadArgs {
   stopOnDegrade: boolean
   /** Whether the run ends with the restart of its gateway; `--no-restart` leaves it out. */
   restart: boolean
+  /** Seconds the restart keeps the gateway down before it starts the new one; 0 starts it at once. */
+  restartDown: number
 }
 
 function numberFlag(flag: string, value: string | undefined): number {
@@ -61,6 +63,7 @@ function checkDomains(args: LoadArgs): void {
   checked('--writers', args.writers >= 0 && args.writers <= 1, 'between 0 and 1')
   checked('--rate', args.rate > 0, 'above 0')
   checked('--hold', args.hold > 0, 'above 0')
+  checked('--restart-down', args.restartDown >= 0, '0 or above')
   checked(
     '--gateway-port',
     Number.isInteger(args.gatewayPort) && args.gatewayPort >= 1 && args.gatewayPort <= 65535,
@@ -90,6 +93,7 @@ export function parseArgs(
     gatewayPass: env['GATEWAY_SURREAL_PASS'] ?? 'gateway-stand-password',
     stopOnDegrade: false,
     restart: true,
+    restartDown: 0,
   }
 
   for (let i = 0; i < argv.length; i++) {
@@ -125,6 +129,9 @@ export function parseArgs(
         break
       case '--gateway-port':
         args.gatewayPort = numberFlag(flag, value)
+        break
+      case '--restart-down':
+        args.restartDown = numberFlag(flag, value)
         break
       case '--surreal-container':
         if (value === undefined) throw new Error('--surreal-container needs a name')

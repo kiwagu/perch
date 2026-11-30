@@ -18,7 +18,14 @@ describe('parseArgs', () => {
       gatewayUser: 'gateway',
       stopOnDegrade: false,
       restart: true,
+      restartDown: 0,
     })
+  })
+
+  it('reads the seconds the restart keeps the gateway down', () => {
+    expect(parseArgs(['--restart-down', '10'], env).restartDown).toBe(10)
+    expect(parseArgs(['--restart-down', '0.5'], env).restartDown).toBe(0.5)
+    expect(parseArgs(['--restart-down', '0'], env).restartDown).toBe(0)
   })
 
   it('refuses a missing stand address', () => {
@@ -45,6 +52,9 @@ describe('parseArgs', () => {
     [['--devices', '100,50'], '--devices'],
     [['--devices', '0,10'], '--devices'],
     [['--devices', '10,10.5'], '--devices'],
+    [['--restart-down', '-1'], '--restart-down must be'],
+    [['--restart-down', 'soon'], '--restart-down needs a number'],
+    [['--restart-down'], '--restart-down needs a number'],
   ])('refuses %j, naming %s', (argv, flag) => {
     expect(() => parseArgs(argv, env)).toThrow(flag)
   })
