@@ -3,7 +3,7 @@
   "organisation.unavailable": "Your organisation's data could not be opened on this device.",
   "organisation.create.title": "Create an organisation",
   "organisation.create.key": "Key",
-  "organisation.create.key-hint": "Lowercase letters, digits and underscores, 2 to 32 characters.",
+  "organisation.create.key-hint": "Lowercase letters, digits and underscores, 2 to {maxLength} characters.",
   "organisation.create.name": "Name",
   "organisation.create.submit": "Create",
   "organisation.create.toggle": "New organisation",
@@ -46,9 +46,9 @@
   "organisation.default-language.label": "Language",
   "organisation.default-language.none": "No default language",
   "organisation.default-language.clear": "Remove the default",
-  "organisation.error.key-invalid": "Use 2 to 32 lowercase letters, digits and underscores, starting with a letter.",
+  "organisation.error.key-invalid": "Use 2 to {maxLength} lowercase letters, digits and underscores, starting with a letter.",
   "organisation.error.name-required": "Enter a name.",
-  "organisation.error.name-too-long": "Use at most 80 characters for the name.",
+  "organisation.error.name-too-long": "Use at most {maxLength} characters for the name.",
   "organisation.error.key-taken": "This key is taken.",
   "organisation.error.already-member": "This account is already a member.",
   "organisation.error.email-invalid": "Enter a valid email.",
@@ -60,6 +60,6 @@
   "organisation.error.forbidden": "Only the author or an administrator can change this note.",
   "organisation.error.settings-forbidden": "Only an administrator can change the default language.",
   "organisation.error.text-required": "Write the note first.",
-  "organisation.error.text-too-long": "Use at most 500 characters.",
+  "organisation.error.text-too-long": "Use at most {maxLength} characters.",
   "organisation.error.failed": "Something went wrong. Try again."
 }

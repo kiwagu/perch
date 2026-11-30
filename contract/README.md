@@ -693,9 +693,14 @@ e2e tree beside its test (`tests/e2e/scenarios/<entity>/<layer>/[<area>/]<slug>.
 `tests/e2e/scenarios/` without `.md`, never written inside the file
 ([the files](REFERENCE.md#rule-scenario-files)). The file is a front matter and fixed
 sections ([the format](REFERENCE.md#rule-scenario-format)), and its brackets reference the
-contract, each one resolved by the check: a place by its screen's id, `[screen:<screen>]`, whose
-path stays written once, in the screen's binding, and a code, a state or a value to the anchor
-the text names last before it ([the brackets](REFERENCE.md#rule-scenario-brackets)).
+contract, each one resolved by the check: a place by its screen's id, `[screen:<screen>]`, never
+by its path, which stays written once, in the screen's binding (only a screen's further binding,
+which no id names, is written `[/path]`), and a code, a state or a value to the anchor
+the text names last before it ([the brackets](REFERENCE.md#rule-scenario-brackets)). A number
+an invariant declares is named by its count, `[invariant:<name>.<value>]`, never written again,
+and a cast that fills such a limit ends in a group, `D+`: that device and the ones after it,
+as many as the one step naming them together (`On devices <X> onward ..., until ...`) needs to
+reach the count, none of them ever named alone ([the format](REFERENCE.md#rule-scenario-format)).
 
 The test pairs with the scenario by its path and names it on its first line,
 `// scenario: <id>`, with one `test.step` per step; `bun run e2e:scaffold <id>` writes a

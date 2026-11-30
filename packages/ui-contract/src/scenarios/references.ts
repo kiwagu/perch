@@ -1,7 +1,8 @@
 /**
  * The bracket references of a scenario's text: `[<anchor>]`, `[screen:<screen>]` (a place, by the
  * id of the screen whose binding opens it), `[/path]`, `[code:<code>]`,
- * `[state:<state>]`, `[value:<value>]`, `[mail:<action>]` and `[notice:<action>.<name>]`.
+ * `[state:<state>]`, `[value:<value>]`, `[mail:<action>]`, `[notice:<action>.<name>]` and
+ * `[invariant:<name>.<value>]` (a count an invariant of the platform declares).
  * Anything else in brackets is a problem; whether a reference names something the contract
  * declares is the contract check's business.
  */
@@ -9,13 +10,13 @@
 import { isAnchor } from '../anchors'
 
 export type Reference = {
-  kind: 'anchor' | 'screen' | 'route' | 'code' | 'state' | 'value' | 'mail' | 'notice'
+  kind: 'anchor' | 'screen' | 'route' | 'code' | 'state' | 'value' | 'mail' | 'notice' | 'invariant'
   value: string
   raw: string
 }
 
 const GROUP = /\[([^\]]*)\]/g
-const PREFIXED = /^(screen|code|state|value|mail|notice):(.+)$/
+const PREFIXED = /^(screen|code|state|value|mail|notice|invariant):(.+)$/
 
 function referenceOf(inner: string, raw: string): Reference | undefined {
   if (inner.startsWith('/')) {
@@ -30,7 +31,8 @@ function referenceOf(inner: string, raw: string): Reference | undefined {
     prefixed?.[1] === 'state' ||
     prefixed?.[1] === 'value' ||
     prefixed?.[1] === 'mail' ||
-    prefixed?.[1] === 'notice'
+    prefixed?.[1] === 'notice' ||
+    prefixed?.[1] === 'invariant'
   ) {
     return { kind: prefixed[1], value: prefixed[2] ?? '', raw }
   }
@@ -49,7 +51,7 @@ export function referencesIn(text: string): { references: Reference[]; problems:
       references.push(reference)
     } else {
       problems.push(
-        `not an anchor, a screen, a route, a code, a state, a value, a mail or a notice: "${inner}"`,
+        `not an anchor, a screen, a route, a code, a state, a value, a mail, a notice or an invariant's count: "${inner}"`,
       )
     }
   }

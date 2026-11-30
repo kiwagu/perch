@@ -1,7 +1,7 @@
 import { CircleCheckIcon, CircleIcon } from 'lucide-react'
 
 import { useT } from '@workspace/i18n'
-import { checkPasswordRules, type PasswordRule } from '@workspace/kernel'
+import { CONTRACT_VALUES, checkPasswordRules, type PasswordRule } from '@workspace/kernel'
 
 /** One rule of the list, with the anchor its screen gives its item. */
 export interface PasswordRuleItem {
@@ -22,7 +22,11 @@ export interface PasswordRuleListProps {
 
 /** The words of each rule, by its literal key. */
 const TEXTS: Readonly<Record<PasswordRule, (t: ReturnType<typeof useT>) => string>> = {
-  length: (t) => t('user.password-rule.length'),
+  length: (t) =>
+    t('user.password-rule.length', {
+      minLength: CONTRACT_VALUES['new-password'].minLength,
+      maxLength: CONTRACT_VALUES['new-password'].maxLength,
+    }),
   characters: (t) => t('user.password-rule.characters'),
   digit: (t) => t('user.password-rule.digit'),
   uppercase: (t) => t('user.password-rule.uppercase'),

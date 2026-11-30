@@ -42,7 +42,7 @@
   "console.account.verification.resend": "Reenviar la verificación",
   "console.account.removal.remove": "Eliminar la cuenta",
   "console.account.action-error.name-required": "Escribe un nombre.",
-  "console.account.action-error.name-too-long": "El nombre puede tener como máximo 80 caracteres.",
+  "console.account.action-error.name-too-long": "El nombre puede tener como máximo {maxLength} caracteres.",
   "console.account.action-error.email-invalid": "Escribe un email válido.",
   "console.account.action-error.email-taken": "Ya hay una cuenta con ese email.",
   "console.account.action-error.rate-limited": "Demasiados correos por ahora. Inténtalo más tarde.",

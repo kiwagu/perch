@@ -3,8 +3,11 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { Locale } from '@workspace/i18n'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 import { UnsavedInputScope } from '@workspace/ui/unsaved-input'
 
+import { textWithValues } from '../../../../../contract-text.test-support'
 import { expectEachCodeMarksItsField } from '../../../../../error-fields.test-support'
 import { expectFieldFacts, renderWithFacts } from '../../../../../field-facts.test-support'
 import { expectNoStateColour } from '../../../../../field-state-colour.test-support'
@@ -565,12 +568,24 @@ describe('SignInView', () => {
     expect(tonesOf(SYMBOL)).toEqual(['text-muted-foreground', 'text-success'])
   })
 
+  /** The length rule's text with the new password's bounds the contract states. */
+  const lengthRule = (locale: Locale): string =>
+    textWithValues(
+      { en, es },
+      'user.password-rule.length',
+      {
+        minLength: CONTRACT_VALUES['new-password'].minLength,
+        maxLength: CONTRACT_VALUES['new-password'].maxLength,
+      },
+      locale,
+    )
+
   it('reads each rule with whether it is met, the icons left out', () => {
     renderView({ mode: 'sign-up' })
     type('user.sign-in.password-input', 'abcdefghij')
 
     expect(screen.getByTestId(LENGTH).textContent).toBe(
-      `${en['user.password-rule.length']}${en['user.password-rule.met']}`,
+      `${lengthRule('en')}${en['user.password-rule.met']}`,
     )
     expect(screen.getByTestId(SYMBOL).textContent).toBe(
       `${en['user.password-rule.symbol']}${en['user.password-rule.not-met']}`,
@@ -587,7 +602,7 @@ describe('SignInView', () => {
 
     expect(RULE_ITEMS.map((testId) => screen.getByTestId(testId).textContent)).toEqual(
       [
-        es['user.password-rule.length'],
+        lengthRule('es'),
         es['user.password-rule.characters'],
         es['user.password-rule.digit'],
         es['user.password-rule.uppercase'],
@@ -641,9 +656,16 @@ describe('SignInView', () => {
   })
 
   it.each([
-    ['profile:NAME_REQUIRED', 'name-required', en['user.sign-in.error.name-required']],
-    ['profile:NAME_TOO_LONG', 'name-too-long', en['user.sign-in.error.name-too-long']],
-  ])('says %s under the name, describing it', (failure, code, text) => {
+    ['profile:NAME_REQUIRED', 'name-required', 'user.sign-in.error.name-required', {}],
+    [
+      'profile:NAME_TOO_LONG',
+      'name-too-long',
+      'user.sign-in.error.name-too-long',
+      { maxLength: CONTRACT_VALUES['profile.name'].maxLength },
+    ],
+  ] as const)('says %s under the name, describing it', (failure, code, key, values) => {
+    const text = textWithValues({ en, es }, key, values)
+
     renderView({ mode: 'sign-up', error: failure })
 
     const error = screen.getByTestId('user.sign-in.error')
