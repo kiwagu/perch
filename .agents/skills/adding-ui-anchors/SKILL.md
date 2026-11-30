@@ -1,6 +1,6 @@
 ---
 name: adding-ui-anchors
-description: "Change what the web app shows or does contract first: the model in contract/domain/model.schema.json, the screen in contract/domain/screens/<pathname>.yaml, the scenario in tests/e2e/scenarios/, then the anchors (data-testid) in the code and the literals in the e2e tests, held together by the three contract checks. Use when a view gains, renames or loses a control, list, dialog, message or screen that a test or an agent must find, when a scenario is written, when a component is rewritten, or when a test or an agent cannot find an element."
+description: "Change what the web app shows or does contract first: the model in contract/domain/model.schema.json, the screen in contract/domain/screens/<pathname>.yaml, the scenario in tests/e2e/scenarios/, then the anchors (data-testid) in the code and the literals in the e2e tests, held together by the three contract checks. Use when a view gains, renames or loses a control, list, dialog, message or screen that a test or an agent must find, when a scenario is written, when a component is rewritten, or when a test or an agent cannot find an element. Also when the contract engine itself changes (a derivation, a mirrored flag, a vocabulary section)."
 ---
 
 # Adding UI anchors
@@ -222,7 +222,10 @@ knowing it.
    derived value: the contract's codes are `codesOf(vocabulary, screens)`
    (`packages/ui-contract/src/check/contract.ts`), never the vocabulary's rows, which only the
    checks of authored rows read. Then dry-run, on the engine branch, the first business change
-   that will use it: apply it, run `bun run contract:check`, discard it. Why: a derivation
+   that will use it, with a use of the new value in a view and in a test wherever the
+   derivation reaches them: apply it, run the three checks of step 8 (`bun run contract:check`
+   checks the contract alone; the sources and the e2e tests are read only by
+   `contract:check:sources` and `contract:check:consumers`), discard it. Why: a derivation
    taught to the vocabulary check and the manifest alone was still refused or hidden by the
    other readers, which surfaced only at the business commit that first used it and cost one
    more engine round.
@@ -260,11 +263,14 @@ knowing it.
    round carries the derivation and the problems the app already satisfies. Why: the hook on
    `main` runs the full sources check (the ahead mode is for branches) and every landing must be
    green alone, so a check landed early fails every landing in between, the kit's included.
-7. **A flag held both ways meets an area branch that still writes its old form.** Such a branch
-   cannot just merge `main`: the merge's hook runs the full checks and refuses the old form, and
-   the new form fails until the trunk declares it. In order: undo the old form in one commit,
-   merge `main`, take the trunk commit (the hook runs ahead, so a missing prop is allowed), then
-   write the new form test-first; the squash collapses the undo.
+7. **A flag held both ways meets an area branch that still writes its old form.** A merge of
+   `main` into an area branch runs the same checks as a commit there, the sources check in ahead
+   mode, and that mode still refuses what the incoming engine refuses "in ahead mode too" (a
+   written `holdsInput`, `marksState` or `required` among them), while the new form fails until
+   the trunk declares it. For an old form the incoming engine refuses in ahead mode, in order:
+   undo it in one commit, merge `main`, take the trunk commit (ahead mode lets the code lag what
+   the trunk declares), then write the new form test-first; the squash collapses the undo. An
+   old form that ahead mode still lets by needs no undo: merge `main`, take, then change it.
 8. **Show what the round derives with a script, not `contract:diff`.** Both sides of the diff
    against `main` load with the branch's engine, so a mark the round newly derives on `main`'s
    unchanged screens shows as no change. List the derived marks for the hand-over with
