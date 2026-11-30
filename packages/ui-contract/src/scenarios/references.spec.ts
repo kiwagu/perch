@@ -28,10 +28,28 @@ describe('referencesIn', () => {
       problems: [],
     })
   })
+  it("reads an invariant's count", () => {
+    expect(referencesIn('until it is signed in on [invariant:device-limit.limit] devices')).toEqual(
+      {
+        references: [
+          { kind: 'invariant', value: 'device-limit.limit', raw: '[invariant:device-limit.limit]' },
+        ],
+        problems: [],
+      },
+    )
+  })
+  it('reads a place named by its screen', () => {
+    expect(referencesIn('Open [screen:user.settings] and wait')).toEqual({
+      references: [{ kind: 'screen', value: 'user.settings', raw: '[screen:user.settings]' }],
+      problems: [],
+    })
+  })
   it('reports a bracket group that is none of them', () => {
     expect(referencesIn('Click [Create]')).toEqual({
       references: [],
-      problems: ['not an anchor, a route, a code, a state, a value, a mail or a notice: "Create"'],
+      problems: [
+        'not an anchor, a screen, a route, a code, a state, a value, a mail, a notice or an invariant\'s count: "Create"',
+      ],
     })
   })
   it('finds nothing in text without brackets', () => {

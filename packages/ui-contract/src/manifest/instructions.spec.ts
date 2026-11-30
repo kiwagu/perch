@@ -90,6 +90,20 @@ describe('instructionsOf', () => {
       "`fields` (an error's codes, each with the field it concerns, which the error shows under and marks invalid; every other code shows beside the controls of its part, rule `error-placement`)",
     )
   })
+  it('says a blocked press of a field that must be filled shows no new code', () => {
+    expect(instructions.screenMap).toContain(
+      'nothing is sent and the flow shows no new code, whatever its transitions on that press say',
+    )
+  })
+  it('says a field takes typing in every state that renders it, a request running included', () => {
+    expect(instructions.screenMap).toContain('a text field that is not read-only takes typing')
+    expect(instructions.screenMap).toContain(
+      'a state that does not handle its typing does not judge it, and does not disable it',
+    )
+    expect(instructions.screenMap).toContain(
+      'A text field and a link are never disabled by state: typing goes on while a request runs.',
+    )
+  })
   it("says a password input's visibility-button is presentation only, held by the input itself", () => {
     expect(instructions.screenMap).toContain('`<input>.visibility-button`')
     expect(instructions.screenMap).toContain('never an event of a flow and always enabled')
@@ -115,7 +129,7 @@ describe('instructionsOf', () => {
       '`roles` (the roles it serves: the router serves it only to an account that holds one, after its `guard` and before it reads the search, and opens the screen of the binding at `/$`, the not-found screen, at the same address for any other)',
     )
     expect(instructions.screenMap).toContain(
-      "`roles` (who sees it, among the roles its screen's bindings serve; absent: every role of the screen)",
+      "`roles` (who sees it, among the roles its screen's bindings serve; hidden wherever the roles the device holds now do not admit it, in every state of the flow, a final one included; absent: every role of the screen)",
     )
   })
   it('says a navigate may carry into a search what a field of the screen holds', () => {

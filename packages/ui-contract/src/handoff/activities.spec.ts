@@ -29,6 +29,17 @@ function walking(where: string, steps: string[]): Contract {
 const walkedIn = (contract: Contract): number[] =>
   activityCoverage(contract).map(({ walked }) => walked)
 
+/** The step that sizes a group `D+` of the first scenario, after its own steps, and its count. */
+const SIZING = 'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are'
+
+/** Gives the sample a count and its first scenario the one step that sizes its group. */
+function sized(contract: Contract): void {
+  contract.screens.platform.invariants = {
+    'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
+  }
+  scenarioIn(contract).steps.push(SIZING)
+}
+
 describe('activityCoverage', () => {
   it('counts per activity the scenarios that name it and its transitions, none walked outside a step', () => {
     expect(activityCoverage(sampleContract())).toEqual([
@@ -66,6 +77,14 @@ describe('activityCoverage', () => {
     ).toEqual([1])
     expect(
       walkedIn(walking('[/sample/$key]', ['Open [/other] and click [sample.save-button]'])),
+    ).toEqual([0])
+  })
+  it('moves a device to the path of the binding of a place named by its screen', () => {
+    expect(
+      walkedIn(walking('[/other]', ['Open [screen:sample] and click [sample.save-button]'])),
+    ).toEqual([1])
+    expect(
+      walkedIn(walking('[screen:sample]', ['Open [/other] and click [sample.save-button]'])),
     ).toEqual([0])
   })
   it('walks the where, the steps and the expected results in the order of the file', () => {
@@ -109,6 +128,49 @@ describe('activityCoverage', () => {
     scenario.steps.push('On device B, follow [sample.home-link]')
 
     expect(walkedIn(contract)).toEqual([1])
+  })
+  it('walks a group by its letter, and gives devices named together the place they move to', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On device A, open [/sample/$key]',
+      'On devices C onward in turn, open [/other]',
+      'On devices D onward, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+
+    scenario.steps = [
+      'On devices C onward in turn, open [/other]',
+      'On device A, click [sample.save-button]',
+      SIZING,
+    ]
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
+  it('walks a text for devices named together from the place each of them is at', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On device C, open [/other]',
+      'On devices C onward in turn, click [sample.save-button]',
+      'On devices D onward, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+
+    scenario.steps = [
+      'On device C, open [/other]',
+      'On devices C onward in turn, follow [sample.home-link]',
+      'On devices D onward, click [sample.save-button]',
+      SIZING,
+    ]
+
+    expect(walkedIn(contract)).toEqual([2])
   })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(
