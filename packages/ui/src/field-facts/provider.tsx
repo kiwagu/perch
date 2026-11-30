@@ -10,7 +10,8 @@ export interface FieldFactsProviderProps {
 
 /**
  * Gives the fields inside it their facts: an `Input`, a `Textarea`, a `Select` and an
- * `OptionSelect` look theirs up by the anchor they render, and an element's own prop wins over them.
+ * `OptionSelect` look theirs up by the anchor they render. An element's own prop wins over them,
+ * except `required`: a field they mark must be filled whatever its element or a wrapper passes.
  */
 export function FieldFactsProvider({ facts, children }: FieldFactsProviderProps) {
   return <FieldFactsContext.Provider value={facts}>{children}</FieldFactsContext.Provider>
