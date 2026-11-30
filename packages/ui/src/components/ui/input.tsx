@@ -17,6 +17,12 @@ export interface InputProps extends React.ComponentProps<'input'> {
   readonly 'data-testid'?: string | undefined
   /** Whether the field colors its border by its state (its facts' say, else its form's, else true); `data-state` stays either way. */
   readonly marksState?: boolean | undefined
+  /**
+   * How many times the screen's flow has emptied the field: at each new count the value it is
+   * given holds no unsaved input, even when the person had erased it already, and a submit that
+   * began before it marks nothing.
+   */
+  readonly clears?: number | undefined
 }
 
 /** A value as the input shows it. */
@@ -35,6 +41,7 @@ function Input({
   required,
   holdsInput,
   marksState,
+  clears,
   onChange,
   ...props
 }: InputProps) {
@@ -46,6 +53,7 @@ function Input({
     anchor,
     value: text(props.value),
     defaultValue: text(props.defaultValue) ?? '',
+    clears,
   })
 
   const marks = useMarksState(marksState, anchor)

@@ -10,6 +10,10 @@
  * shows a stored value; none otherwise. The saved value lives in this instance alone: a remount
  * starts with none, and the app giving another value clears it.
  *
+ * A screen's flow that empties the field counts it in `clears`: at each new count the value the
+ * field is given is the app's, even when it equals the field's own last change, the saved value
+ * goes, and a submit that began before it marks nothing, since the flow's emptying came after it.
+ *
  * A render only reads: what the field was given and what it showed are written once React
  * commits, so a render React abandons (a transition that never commits) leaves no trace.
  */
@@ -32,6 +36,8 @@ export interface TrackedInput<Value> {
   readonly defaultValue: Value
   /** Whether two values are the same; `Object.is` when left out. */
   readonly same?: ((a: Value, b: Value) => boolean) | undefined
+  /** How many times the screen's flow has emptied the field; none for a field it never empties. */
+  readonly clears?: number | undefined
 }
 
 const bump = (count: number): number => count + 1
@@ -56,9 +62,14 @@ export function useTracksInput<Value>(input: TrackedInput<Value>): {
   const typedLast = useRef<{ readonly value: Value } | undefined>(undefined)
   // The value the last saved submit took, while the app has given no other since.
   const saved = useRef<{ readonly value: Value } | undefined>(undefined)
+  // How many times the flow had emptied the field as of the last commit.
+  const clearedAt = useRef(input.clears)
 
   const current = input.value === undefined ? uncontrolled : input.value
+  // The flow empties the field in this render: what it is given is the app's, whatever was typed.
+  const cleared = input.clears !== clearedAt.current
   const echoed =
+    !cleared &&
     input.value !== undefined &&
     typedLast.current !== undefined &&
     same(input.value, typedLast.current.value)
@@ -66,6 +77,7 @@ export function useTracksInput<Value>(input: TrackedInput<Value>): {
   const unsaved = input.holdsInput && !same(current, givenNow)
   const { anchor } = input
   const isSaved =
+    !cleared &&
     input.holdsInput &&
     saved.current !== undefined &&
     anchor !== undefined &&
@@ -75,6 +87,12 @@ export function useTracksInput<Value>(input: TrackedInput<Value>): {
   const state: FieldState | undefined = unsaved ? 'unsaved' : isSaved ? 'saved' : undefined
 
   useLayoutEffect(() => {
+    if (cleared) {
+      clearedAt.current = input.clears
+      typedLast.current = undefined
+      saved.current = undefined
+    }
+
     given.current = givenNow
     shown.current = current
     unsavedShown.current = unsaved
@@ -92,8 +110,14 @@ export function useTracksInput<Value>(input: TrackedInput<Value>): {
   const capture = useCallback(() => {
     const submitted = shown.current
     const wasUnsaved = unsavedShown.current
+    const clearsThen = clearedAt.current
 
     return () => {
+      // The flow emptied the field after the submit began: what it was given since stands.
+      if (clearedAt.current !== clearsThen) {
+        return
+      }
+
       given.current = submitted
 
       if (wasUnsaved) {
