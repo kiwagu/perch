@@ -18,6 +18,8 @@ description: "Change what the web app shows or does contract first: the model in
 - A scenario is written, or a test or an agent cannot find an element: either it has an
   anchor (step 1 finds it) or the contract lacks one (steps 2 to 9).
 - A component is rewritten and must keep its anchors.
+- The engine itself changes, what `@workspace/ui-contract` checks, loads or derives: the
+  section "Changing the engine" below.
 
 ## Stop Here If
 
@@ -207,6 +209,70 @@ code and the tests follow; the checks hold them to the contract.
 9. **Hand over** the finished change: the output of `bun run contract:diff main` with the
    reason for each rename or removal (`references/templates.md`, "Hand-off"). This is the
    delivery; the review of step 5 came before the code.
+
+## Changing the engine: a derivation, a mirrored flag, a vocabulary section
+
+A change of what `@workspace/ui-contract` checks, loads or derives is a meta round on
+`feat/contract-first-pass` (step 5). Each rule below comes from a round that paid for not
+knowing it.
+
+1. **Trace a new derivation through every reader.** Before the round lands, list every place
+   that reads the derived kind (the checks, the scenario and consumer resolvers, the sources
+   check, the manifest, the coverage, `contract:diff`, the e2e harness) and make each take the
+   derived value: the contract's codes are `codesOf(vocabulary, screens)`
+   (`packages/ui-contract/src/check/contract.ts`), never the vocabulary's rows, which only the
+   checks of authored rows read. Then dry-run, on the engine branch, the first business change
+   that will use it: apply it, run `bun run contract:check`, discard it. Why: a derivation
+   taught to the vocabulary check and the manifest alone was still refused or hidden by the
+   other readers, which surfaced only at the business commit that first used it and cost one
+   more engine round.
+2. **Refuse every authored value of a derived property.** Each place a value of it could be
+   written (a screen key, a vocabulary row, a scenario bracket, a JSX prop) refuses one, with a
+   negative spec for each, and every reader takes only the derived value. Why: a written value
+   otherwise bypasses the derivation's eligibility; a written field state passed the vocabulary
+   check on a field that could never carry it.
+3. **A new mirrored flag joins the shared machinery.** A JSX prop the sources check holds to the
+   contract goes into the collector's one reader (`flag()` in
+   `packages/ui-contract/src/sources/collect.ts`) and the shared comparisons of
+   `packages/ui-contract/src/sources/opt-outs.ts`, plus its own rule in the screens check, never
+   into a second comparison pipeline. Why: a pipeline copied for one flag had to be extracted
+   again by the very next round.
+4. **A new vocabulary section is optional for older contracts.** Add it to `LATER_SECTIONS`
+   (`packages/ui-contract/src/files/vocabulary.ts`), so a contract without it reads it as an
+   empty table, and before committing a change to a loader run the app's machine spec in ahead
+   mode:
+
+   ```sh
+   bun run scripts/contract-ahead.ts bun run --cwd apps/web test src/platform/machines.spec.ts
+   ```
+
+   Why: on a branch the hook loads `main`'s contract at the merge base with the branch's new
+   engine, so a new mandatory section fails every commit there, and `contract:diff` against an
+   older ref fails the same way; an engine round changes nothing for a contract that uses none
+   of its new facets.
+5. **Engine specs assert invariants, never business content.** A spec of the engine may name the
+   frame and the profile, which every contract has, but never lists the screens, scenarios or
+   entities a feature adds: `contract:check` guards those. Why: a spec that listed them failed
+   the hook at the next business commit, and a meta file may not be fixed in a business commit.
+6. **A check the app meets only after another branch lands is a round of its own.** A new
+   problem that the views can clear only after a kit or app change (a prop they must carry, or
+   one they must stop writing) lands as a second small engine round after that change; the first
+   round carries the derivation and the problems the app already satisfies. Why: the hook on
+   `main` runs the full sources check (the ahead mode is for branches) and every landing must be
+   green alone, so a check landed early fails every landing in between, the kit's included.
+7. **A flag held both ways meets an area branch that still writes its old form.** Such a branch
+   cannot just merge `main`: the merge's hook runs the full checks and refuses the old form, and
+   the new form fails until the trunk declares it. In order: undo the old form in one commit,
+   merge `main`, take the trunk commit (the hook runs ahead, so a missing prop is allowed), then
+   write the new form test-first; the squash collapses the undo.
+8. **Show what the round derives with a script, not `contract:diff`.** Both sides of the diff
+   against `main` load with the branch's engine, so a mark the round newly derives on `main`'s
+   unchanged screens shows as no change. List the derived marks for the hand-over with
+   a short script over `loadScreens`.
+9. **A new kit folder with class strings needs its own `@source`.** Tailwind generates classes
+   only from the kit folders `packages/ui/src/styles/global.css` names (with their subfolders),
+   and only the generated CSS or a real browser shows a missing one; the unit tests pass without
+   it (`packages/ui/README.md`).
 
 ## Do not
 
