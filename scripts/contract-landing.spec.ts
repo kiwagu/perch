@@ -257,7 +257,7 @@ describe('contract-take --round', () => {
     refuses(
       round,
       `contract take: ${old} is not an area branch's name: \`1\` is a bare number`,
-      `git branch -m ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area>`,
+      `git branch -m -- ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area>`,
     )
 
     const landed = landing(root, squashedFrom(squash(root, old), old))
@@ -954,7 +954,7 @@ describe('contract-take on main', () => {
       commitThroughHook(root, '-m', 'feat(web): show the page', '-m', squashedFrom(tip, old)),
       `contract take: ${old} is not an area branch's name: \`1\` is a bare number: a number is a word only with its unit after it (30-days).`,
       `An area branch is ${NAME_FORM}.`,
-      `Rename the branch: git branch -m ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`,
+      `Rename the branch: git branch -m -- ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`,
       SQUASH_FORM,
     )
 
@@ -1004,7 +1004,7 @@ describe('contract-take on main', () => {
 
     const result = landing(root, squashedFrom(squash(root, odd), odd))
 
-    refuses(result, "Rename the branch: git branch -m 'feat/old$area' <kind>/<area>, then")
+    refuses(result, "Rename the branch: git branch -m -- 'feat/old$area' <kind>/<area>, then")
 
     const rename = /Rename the branch: (git branch -m .+? <kind>\/<area>), then/.exec(
       result.stderr,
@@ -1022,6 +1022,38 @@ describe('contract-take on main', () => {
 
     expect(renamed.status, renamed.stderr).toBe(0)
     expect(git(root, 'branch', '--list', 'feat/old*')).toBe('feat/old-area')
+  })
+
+  it("prints a rename that ends git's options before the old name", () => {
+    const fixture = trunk()
+    const { root } = fixture
+
+    take(fixture)
+    code(root, 'shown')
+    git(root, 'update-ref', 'refs/heads/-y', 'feat/me')
+
+    const result = landing(root, squashedFrom(squash(root), '-y'))
+
+    refuses(result, 'Rename the branch: git branch -m -- -y <kind>/<area>, then')
+
+    const rename = /Rename the branch: (git branch -m .+? <kind>\/<area>), then/.exec(
+      result.stderr,
+    )?.[1]
+    const renamed = spawnSync(
+      'sh',
+      ['-c', (rename ?? 'false').replace('<kind>/<area>', 'feat/why')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: ENV,
+      },
+    )
+
+    expect(renamed.status, renamed.stderr).toBe(0)
+    expect(
+      git(root, 'for-each-ref', '--format=%(refname)', 'refs/heads/feat/why', 'refs/heads/-y'),
+    ).toBe('refs/heads/feat/why')
   })
 
   it("refuses a landing message git's cleanup reads two ways", () => {
