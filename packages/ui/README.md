@@ -107,7 +107,10 @@ than its portal or overlay. A control that is not a test target carries a
 - `./lib/utils`: `cn` for class names.
 - `./styles/global.css`: Tailwind, the theme tokens (shadcn's, plus the tones `success`,
   `warning` and `info` beside its `destructive`) and the base layer; import it once in the app.
-  It points Tailwind at the kit's components, so their classes are generated in apps. The base
+  It points Tailwind at the kit's folders that hold class strings (one `@source` line each,
+  `../components` and `../unsaved-input`), so their classes are generated in apps: a new folder
+  with class strings needs its own `@source` line in the same change, or its classes are
+  silently never generated, which only a real browser shows. The base
   layer also hides the native scrollbar of a Base UI list (`.base-ui-disable-scrollbar`): the
   kit's components render no inline `<style>`, which a strict style policy refuses (`Select`
   keeps its popup under Base UI's `CSPProvider` with `disableStyleElements`). A text in a tone
