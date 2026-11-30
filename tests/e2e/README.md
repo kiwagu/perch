@@ -397,7 +397,8 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   would empty it under the earlier one, so one at a time there: each first takes the checkout's
   stand lock (`scripts/stand-lock.ts`, before `mcproc exec` and its lease) and holds it until its
   whole run has ended, and a second one in the same checkout is refused at once (exit 75), naming
-  the command and the pid of the run that holds it. The run is a process group of its own
+  the command and the pid of the run that holds it (in the instant before that run has written
+  them, it says only that another run holds it). The run is a process group of its own
   (`scripts/process-group.ts`), which every process its command starts stays in, whoever its
   parent is by then; pm2's daemon and Playwright's browsers leave it, the browsers ending with
   their driver. A signal to the holder's pid (`kill <pid>`, Ctrl-C) goes to the whole group, and to

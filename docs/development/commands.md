@@ -30,7 +30,7 @@
   `mcproc leases` shows the queue. The runs of two checkouts go at the same time, each on its
   own stand; only `perf:measure` runs in mcproc's `e2e` group (`--exclusive e2e`). Within one
   checkout a run and `perf:measure` take its stand lock first: a second one there is refused at
-  once, naming the run that holds it.
+  once, naming the run that holds it once that run has named itself.
   [tests/e2e/README.md](../../tests/e2e/README.md) has the rest.
 
 `bun run test:db` and `CI=1 bun run test:e2e`, run without arguments, record a receipt for the

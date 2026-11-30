@@ -55,12 +55,16 @@ describe('the processes of a process group', () => {
     await until(() => existsSync(file) && readFileSync(file, 'utf8').trim() !== '')
 
     const second = Number(readFileSync(file, 'utf8'))
-
-    expect(
+    const named = () =>
       groupMembers(id)
         .map(({ pid, name }) => `${pid} ${name}`)
-        .sort(),
-    ).toEqual([`${id} sleep`, `${second} sleep`].sort())
+        .sort()
+    const expected = [`${id} sleep`, `${second} sleep`].sort()
+
+    // Each shell turns into its `sleep` a moment after the pid file shows.
+    await until(() => named().join() === expected.join())
+
+    expect(named()).toEqual(expected)
 
     process.kill(id, 'SIGKILL')
     await until(() => groupMembers(id).length === 1)

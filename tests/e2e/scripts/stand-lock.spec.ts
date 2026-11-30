@@ -401,8 +401,9 @@ describe("the e2e stand's lock of a checkout", () => {
 
     expect(holderOf(take(path, 'perf:measure'))).toContain(`pid ${leaf} (sleep)`)
 
+    // The group is empty only once its last process is collected, as the kernel tells.
     signal(leaf, 'SIGKILL')
-    await until(() => !runs(leaf))
+    await until(() => !groupRuns(group))
 
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
