@@ -169,7 +169,31 @@ describe('nameRefusal, the definition', () => {
   })
 
   it('passes a number with its unit after it, and refuses it without', () => {
-    expect(UNITS.filter((unit) => nameRefusal(`fix/keep-3-${unit}`) !== undefined)).toEqual([])
+    const units = [
+      'day',
+      'days',
+      'hour',
+      'hours',
+      'minute',
+      'minutes',
+      'second',
+      'seconds',
+      'week',
+      'weeks',
+      'month',
+      'months',
+      'year',
+      'years',
+      'ms',
+      'kb',
+      'mb',
+      'gb',
+      'px',
+      'percent',
+    ]
+
+    expect(units).toEqual([...UNITS])
+    expect(units.filter((unit) => nameRefusal(`fix/keep-3-${unit}`) !== undefined)).toEqual([])
     expect(nameRefusal('fix/keep-3-items')).toBe(refusal('fix/keep-3-items', bare('3')))
     expect(nameRefusal('fix/keep-days-3')).toBe(refusal('fix/keep-days-3', bare('3')))
   })

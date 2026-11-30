@@ -123,11 +123,22 @@ describe('branch-name', () => {
   })
 
   it('reads the branch by its full ref, whatever a tag of the same name says', () => {
-    const root = checkout('fix/zm16-gateway')
+    const misnamed = checkout('fix/zm16-gateway')
 
-    git(root, 'tag', 'main')
+    git(misnamed, 'tag', 'fix/zm16-gateway')
 
-    expect(run(root).status).toBe(1)
+    const refused = run(misnamed)
+
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toStartWith(
+      "branch name: fix/zm16-gateway is not an area branch's name: ",
+    )
+
+    const named = checkout('chore/load-test')
+
+    git(named, 'tag', 'chore/load-test')
+
+    passes(run(named))
   })
 
   it('refuses a commit when git cannot tell the branch it is on', () => {
