@@ -1,4 +1,5 @@
 import type { useT } from '@workspace/i18n'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 
 import type { SessionNotice } from '../../../../../platform/session.port'
 
@@ -45,7 +46,12 @@ export function errorOf(
     case 'profile:NAME_REQUIRED':
       return { code: 'name-required', text: t('user.sign-in.error.name-required') }
     case 'profile:NAME_TOO_LONG':
-      return { code: 'name-too-long', text: t('user.sign-in.error.name-too-long') }
+      return {
+        code: 'name-too-long',
+        text: t('user.sign-in.error.name-too-long', {
+          maxLength: CONTRACT_VALUES['profile.name'].maxLength,
+        }),
+      }
     case 'sign-in:PASSWORDS_DIFFER':
       return { code: 'passwords-differ', text: t('user.sign-in.error.passwords-differ') }
     default:

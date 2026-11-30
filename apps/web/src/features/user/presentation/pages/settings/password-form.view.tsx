@@ -35,9 +35,17 @@ export interface PasswordFormValues {
   readonly confirmation: string
 }
 
+/** How many times the flow's `clear` has emptied each field of the form. */
+export type PasswordFormClears = Readonly<Record<keyof PasswordFormValues, number>>
+
 export interface PasswordFormViewProps {
   /** The values of the fields, which the page holds: a change empties them. */
   readonly values: PasswordFormValues
+  /**
+   * How many times the flow's `clear` has emptied each field: the field hides what it holds again
+   * at each one, keeping its focus; anything else leaves it shown or hidden as it is.
+   */
+  readonly clears: PasswordFormClears
   /** The code of the last failure, or of the password typed again differing. */
   readonly error?: string | undefined
   /** Whether the flow takes the event now: the button is enabled exactly while it does. */
@@ -105,6 +113,7 @@ export function PasswordFormView(props: PasswordFormViewProps) {
   const concerns = concernsOf(ERROR_FIELDS, error?.code)
   const field = (name: keyof PasswordFormValues) => ({
     id: ids[name],
+    clears: props.clears[name],
     value: props.values[name],
     onChange: (event: { readonly target: { readonly value: string } }) =>
       props.onChange(name, { ...props.values, [name]: event.target.value }),

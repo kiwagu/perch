@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -62,6 +62,75 @@ describe('PasswordInput', () => {
     expect((eye() as HTMLButtonElement).disabled).toBe(false)
     expect((eye() as HTMLButtonElement).type).toBe('button')
   })
+})
+
+describe('a PasswordInput its flow empties', () => {
+  const field = (clears: number, value: string) => (
+    <PasswordInput
+      testId="x.y.password-input"
+      showLabel="Show"
+      hideLabel="Hide"
+      value={value}
+      onChange={() => {}}
+      clears={clears}
+    />
+  )
+
+  it('hides what it holds again at each new count of clears, the same input keeping the focus', async () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+    const shown = input()
+
+    await userEvent.click(eye())
+    shown.focus()
+
+    // A new value that is not the flow's clear keeps it shown, even once erased.
+    rerender(field(0, ''))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['text', 'hide'])
+
+    // The flow empties it: hidden again, the same input, still focused.
+    rerender(field(1, ''))
+    expect(input()).toBe(shown)
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+    expect(document.activeElement).toBe(shown)
+  })
+
+  it('keeps the focus on its eye when the flow empties it while the eye has it', async () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    await userEvent.click(eye())
+    const pressed = eye()
+
+    expect(document.activeElement).toBe(pressed)
+
+    rerender(field(1, ''))
+    expect(eye()).toBe(pressed)
+    expect(pressed.getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(pressed)
+  })
+
+  it.each([
+    ['a pointer', (button: HTMLElement) => fireEvent.pointerDown(button)],
+    ['a key', (button: HTMLElement) => fireEvent.keyDown(button, { key: ' ' })],
+  ])(
+    'stays hidden when the flow empties it during a press of the eye by %s that began on hide',
+    async (_, begin) => {
+      const { rerender } = render(field(0, 'Secret-ann1'))
+
+      await userEvent.click(eye())
+      expect(eye().getAttribute('data-value')).toBe('hide')
+
+      // The press begins on hide, the flow empties the field, then the press ends.
+      begin(eye())
+      rerender(field(1, ''))
+      fireEvent.click(eye())
+
+      expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+
+      // The next press, begun after the clear, works as ever.
+      await userEvent.click(eye())
+      expect(input().type).toBe('text')
+    },
+  )
 })
 
 describe('a PasswordInput inside a provider of facts', () => {

@@ -54,18 +54,24 @@ than its portal or overlay. A control that is not a test target carries a
     accessible name), which shows what the input holds as typed or hides it again; `testId`
     marks the input, and the eye carries the derived `<testId>.visibility-button` with `show`
     or `hide` as its `data-value`, what a click does. Whether the input shows its value is its
-    own, never a flow's: the eye is always enabled, the input disabled or not.
+    own, never a flow's: the eye is always enabled, the input disabled or not. Only `clears`, how
+    many times the screen's flow has emptied the input, hides it on its own: each new count hides
+    it again, the same input and eye keeping their focus.
   - `navItemVariants`: the classes of a navigation item, active or not.
-- `./field-facts`: what the kit's fields take from the app when their element says nothing.
+- `./field-facts`: what the kit's fields take from the app: what their element says nothing of,
+  and a `required` that wins over the element's own.
   `FieldFactsProvider` takes a map of `FieldFacts` (`maxLength`, `type`, `marksState`,
   `holdsInput`, `required`, each optional) by anchor, the `data-testid` a field renders
   (`Select` and `OptionSelect`: their `anchor` and `testId`); `useFieldFacts(anchor)` reads one
   entry (none without a provider, an anchor or an entry; an inner provider replaces an outer
   one). The kit imports no contract data: the app passes the map in. `Input` takes `maxLength`,
   `type` and `required`, `Textarea` `maxLength` and `required`, and each of `Input`, `Textarea`,
-  `Select` and `OptionSelect` takes `marksState` and `holdsInput`, always after the element's own
-  prop: own prop, then the field's facts, then (for `marksState`) its form's say, then the kit's
-  default (colours on, input held, not required). Without a provider nothing changes.
+  `Select` and `OptionSelect` takes `marksState` and `holdsInput`, after the element's own prop:
+  own prop, then the field's facts, then (for `marksState`) its form's say, then the kit's default
+  (colours on, input held). `required` goes the other way: the contract's mark wins, so a field
+  whose facts say `required` must be filled whatever `required` its element or a wrapper passes;
+  the element's own counts only where the facts say nothing, and the default is not required.
+  Without a provider nothing changes.
   `PasswordInput` keeps its own `type`.
 - `./unsaved-input`: whether the fields of a page hold input the user typed and no action
   took yet. `UnsavedInputScope` collects what the fields inside report, `useUnsavedInput()`
@@ -102,7 +108,11 @@ than its portal or overlay. A control that is not a test target carries a
 - `./lib/utils`: `cn` for class names.
 - `./styles/global.css`: Tailwind, the theme tokens (shadcn's, plus the tones `success`,
   `warning` and `info` beside its `destructive`) and the base layer; import it once in the app.
-  It points Tailwind at the kit's components, so their classes are generated in apps. The base
+  It points Tailwind at the kit's folders that hold class strings (one `@source` line each,
+  `../components` and `../unsaved-input`, each with its subfolders), so their classes are
+  generated in apps: a new kit folder with class strings outside those two needs its own
+  `@source` line in the same change, or its classes are silently never generated, which the
+  unit tests do not show (the generated CSS or a real browser does). The base
   layer also hides the native scrollbar of a Base UI list (`.base-ui-disable-scrollbar`): the
   kit's components render no inline `<style>`, which a strict style policy refuses (`Select`
   keeps its popup under Base UI's `CSPProvider` with `disableStyleElements`). A text in a tone

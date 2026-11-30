@@ -1,6 +1,7 @@
 import { match } from 'ts-pattern'
 
 import { useT } from '@workspace/i18n'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 import { Alert, AlertDescription } from '@workspace/ui/components/ui/alert'
 
 import type { AccountErrorCode } from '../../../application/account-machine/machine'
@@ -11,7 +12,11 @@ type Translate = ReturnType<typeof useT>
 export function areaErrorText(t: Translate, code: AccountErrorCode): string {
   return match(code)
     .with('name-required', () => t('console.account.action-error.name-required'))
-    .with('name-too-long', () => t('console.account.action-error.name-too-long'))
+    .with('name-too-long', () =>
+      t('console.account.action-error.name-too-long', {
+        maxLength: CONTRACT_VALUES['profile.name'].maxLength,
+      }),
+    )
     .with('email-invalid', () => t('console.account.action-error.email-invalid'))
     .with('email-taken', () => t('console.account.action-error.email-taken'))
     .with('rate-limited', () => t('console.account.action-error.rate-limited'))
