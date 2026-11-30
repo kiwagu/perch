@@ -78,7 +78,12 @@ export function PasswordInput({
         aria-label={shown ? hideLabel : showLabel}
         aria-pressed={shown}
         onPointerDown={press}
-        onKeyDown={press}
+        // A held key repeats its keydown: the press began at its first one.
+        onKeyDown={(event) => {
+          if (!event.repeat) {
+            press()
+          }
+        }}
         onClick={toggle}
         data-testid={testIdFor(testId, 'visibility-button')}
         data-value={shown ? 'hide' : 'show'}

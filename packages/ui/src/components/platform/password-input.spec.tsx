@@ -134,6 +134,23 @@ describe('a PasswordInput its flow empties', () => {
       expect(input().type).toBe('text')
     },
   )
+
+  it('stays hidden, the next value typed too, when the flow empties it while a key held on the eye repeats', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    fireEvent.click(eye())
+    expect(eye().getAttribute('data-value')).toBe('hide')
+
+    // Space is held on hide: its first keydown, the flow's clear, the key's repeats, its release.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    rerender(field(1, ''))
+    fireEvent.keyDown(eye(), { key: ' ', repeat: true })
+    fireEvent.keyDown(eye(), { key: ' ', repeat: true })
+    fireEvent.click(eye())
+
+    rerender(field(1, 'Secret-ann2'))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+  })
 })
 
 /**
