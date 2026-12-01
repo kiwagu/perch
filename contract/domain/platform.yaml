@@ -919,7 +919,7 @@ actions:
         value: id
         description: "The id of the second factor the card showed when its button was pressed, as accounts.read gave it, kept while the confirmation asks."
     result:
-      - "the second factor is off and every passkey of the account is removed: its key and backup codes stop working, and it signs in with its password alone until it adds them again"
+      - "the second factor is off and every passkey of the account is removed: its key and backup codes stop working, and a sign-in by password asks no code until it turns the factor on again"
       - "every device of the account signs out in the same step, user.sign-in showing signed-out-elsewhere on each, and its sign-ins waiting for a code end, as confirm-sign-in's code-expired says"
       - "the notice below and the sign-out are all that tell the account: its settings show the second factor off and no passkey, as for an account that never had them"
     changes: [ accounts.read ]
