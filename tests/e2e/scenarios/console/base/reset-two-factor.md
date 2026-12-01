@@ -35,7 +35,7 @@ Where: [screen:console.account] on device A, an operator; [screen:user.settings]
 ### Expected result
 - After step 4 [user.settings.passkeys.list] on device C holds two [user.settings.passkeys.passkey-item], one made on each browser
 - After step 5 [console.account.two-factor-badge] shows on device A, and so does [console.account.two-factor.remove-button]
-- After step 6 [app-shell.toast] carries [code:two-factor-removed] on device A, the card stays, and neither [console.account.two-factor-badge] nor [console.account.two-factor.remove-button] shows; within 5 seconds devices B and C are both on [screen:user.sign-in], where [user.sign-in.notice-message] carries [code:signed-out-elsewhere]; [notice:accounts.remove-two-factor.two-factor-removed] reaches the email
+- After step 6 [app-shell.toast] carries [code:two-factor-removed] on device A, the card stays, and neither [console.account.two-factor-badge] nor [console.account.two-factor.remove-button] shows; within 5 seconds devices B and C are both on [screen:user.sign-in], where [user.sign-in.notice-message] carries [code:signed-out-elsewhere]; [notice:accounts.remove-two-factor.two-factor-removed] reaches the email, its link leading to [screen:user.forgot-password]
 - After step 7 the authenticator offers the passkey it still keeps, [user.sign-in.error] carries [code:passkey-unknown] on device B, and the URL is still [screen:user.sign-in]
 - After step 8 the same holds on device C: the reset removed both passkeys
 - After step 9 device B is on [screen:user.profile], [app-shell.notice-message] carries [code:welcome], and [user.sign-in.code.dialog] never showed: the password alone signs the account in
