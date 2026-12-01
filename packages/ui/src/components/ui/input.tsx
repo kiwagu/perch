@@ -17,13 +17,24 @@ export interface InputProps extends React.ComponentProps<'input'> {
   readonly 'data-testid'?: string | undefined
   /** Whether the field colors its border by its state (its facts' say, else its form's, else true); `data-state` stays either way. */
   readonly marksState?: boolean | undefined
+  /**
+   * How many times the screen's flow has emptied the field, which the flow gives with the emptied
+   * `value` (a controlled field; an uncontrolled one keeps its baseline): at each new count that
+   * value holds no unsaved input, even when the person had erased it already, and a submit that
+   * began before it marks nothing in this field.
+   */
+  readonly clears?: number | undefined
 }
 
 /** A value as the input shows it. */
 const text = (value: React.ComponentProps<'input'>['value']): string | undefined =>
   value === undefined ? undefined : Array.isArray(value) ? value.join(',') : String(value)
 
-/** An input: what its element does not say, its facts (by its anchor) give: `type`, `maxLength` and `required`. */
+/**
+ * An input: what its element does not say, its facts (by its anchor) give: `type` and `maxLength`.
+ * A `required` its facts give wins over its own, so a field they mark must be filled whatever its
+ * element or a wrapper passes; its own counts where they say nothing.
+ */
 function Input({
   className,
   type,
@@ -31,6 +42,7 @@ function Input({
   required,
   holdsInput,
   marksState,
+  clears,
   onChange,
   ...props
 }: InputProps) {
@@ -42,6 +54,7 @@ function Input({
     anchor,
     value: text(props.value),
     defaultValue: text(props.defaultValue) ?? '',
+    clears,
   })
 
   const marks = useMarksState(marksState, anchor)
@@ -50,7 +63,7 @@ function Input({
     <InputPrimitive
       type={type ?? facts?.type}
       maxLength={maxLength ?? facts?.maxLength}
-      required={required ?? facts?.required}
+      required={facts?.required ?? required}
       data-slot="input"
       data-state={state}
       className={cn(
