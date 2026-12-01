@@ -909,6 +909,29 @@ actions:
       failed: "anything else fails"
     roles:
       - operator
+  accounts.remove-two-factor:
+    description: Turns an account's second factor off and removes its passkeys, for an owner who lost them, signing its devices out.
+    params:
+      id:
+        value: id
+        description: The id of the account.
+    result:
+      - "the second factor is off and every passkey of the account is removed: its key and backup codes stop working, and it signs in with its password alone until it adds them again"
+      - "every device of the account signs out in the same step, user.sign-in showing signed-out-elsewhere on each; a sign-in waiting for its code answers code-expired"
+      - "the notice below and the sign-out are all that tell the account: its settings show the second factor off and no passkey, as for an account that never had them"
+    changes: [ accounts.read ]
+    codes:
+      two-factor-changed: "the second factor is off already, turned off meanwhile; nothing changes and nothing is sent"
+      not-operator: { invariant: operators-only }
+      account-gone: { invariant: existing-account }
+      failed: "anything else fails"
+    roles:
+      - operator
+    notices:
+      - name: two-factor-removed
+        to: account
+        language: account
+        link: { screen: user.forgot-password }
   accounts.send-reset:
     description: Sends an account the mail whose link sets a new password, as the account could ask for itself.
     params:
@@ -1024,6 +1047,7 @@ toasts:
   accounts.ban: ban-set
   accounts.unban: ban-lifted
   accounts.revoke-sessions: sessions-revoked
+  accounts.remove-two-factor: two-factor-removed
   accounts.send-reset: reset-sent
   accounts.resend-verification: verification-sent
   accounts.remove: account-removed
