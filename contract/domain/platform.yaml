@@ -43,7 +43,7 @@ values:
     type: string
     minLength: 1
     maxLength: 64
-    description: "The id of a platform record: an account, a session, an invitation, a passkey."
+    description: "The id of a platform record: an account, a session, an invitation, a passkey, a second factor."
   invitation-ref:
     type: string
     minLength: 1
@@ -799,7 +799,7 @@ actions:
       - "the account: its id, name (as accounts.list names it), email, whether the email is verified, when it was made"
       - "whether it has a profile: none until it first starts on a device, so its name is the one it signed up with"
       - "when one of its devices was last seen among its sessions still kept (none, never), whether it is an operator, whether it is banned and the reason given"
-      - "whether its second factor is on"
+      - "whether its second factor is on and, while it is, its id; a factor turned off and on anew has another"
       - "its organisations, each with its key, its name and the account's role in it"
     changes: []
     codes:
@@ -915,13 +915,16 @@ actions:
       id:
         value: id
         description: The id of the account.
+      factor:
+        value: id
+        description: The id of the second factor the card read, as accounts.read gave it.
     result:
       - "the second factor is off and every passkey of the account is removed: its key and backup codes stop working, and it signs in with its password alone until it adds them again"
       - "every device of the account signs out in the same step, user.sign-in showing signed-out-elsewhere on each; a sign-in waiting for its code answers code-expired"
       - "the notice below and the sign-out are all that tell the account: its settings show the second factor off and no passkey, as for an account that never had them"
     changes: [ accounts.read ]
     codes:
-      two-factor-changed: "the second factor is off already, turned off meanwhile; nothing changes and nothing is sent"
+      two-factor-changed: "the second factor is off, or is not the one factor names: turned off, or off and on anew, meanwhile; nothing changes and nothing is sent"
       own-account: { invariant: not-own-account }
       not-operator: { invariant: operators-only }
       account-gone: { invariant: existing-account }
