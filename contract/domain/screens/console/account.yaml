@@ -52,6 +52,9 @@ anchors:
   console.account.operator-badge:
     kind: badge
     description: Marks an operator of the platform.
+  console.account.two-factor-badge:
+    kind: badge
+    description: Marks an account whose second factor is on.
   console.account.reason-cell:
     kind: cell
     description: Why the account was banned, as the operator wrote it.
@@ -302,6 +305,7 @@ wireframe: |-
   - heading /.+/ [level=1]
   - text: /.+@.+/
   - text: Verified
+  - text: Second factor
   - text: /Created .+/
   - text: /Last seen .+/
   - list:

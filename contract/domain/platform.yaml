@@ -799,6 +799,7 @@ actions:
       - "the account: its id, name (as accounts.list names it), email, whether the email is verified, when it was made"
       - "whether it has a profile: none until it first starts on a device, so its name is the one it signed up with"
       - "when one of its devices was last seen among its sessions still kept (none, never), whether it is an operator, whether it is banned and the reason given"
+      - "whether its second factor is on"
       - "its organisations, each with its key, its name and the account's role in it"
     changes: []
     codes:
