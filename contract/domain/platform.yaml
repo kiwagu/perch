@@ -90,7 +90,7 @@ invariants:
     rule: "The account an operator acts on exists; an id with no account, one removed meanwhile included, is refused and nothing changes."
     refuses: account-gone
   not-own-account:
-    rule: "The console refuses, before anything changes, to ban, sign out everywhere or remove the operator's own account; its devices page signs it out, its settings delete it."
+    rule: "The console refuses, before anything changes, to ban the operator's own account, sign it out everywhere, remove its second factor or remove it; its own devices page and settings do the last three."
     refuses: own-account
   address-attempts:
     rule: "A network address takes {limit} attempts at each kind of mailed link within {window}, refused or not; the next answers rate-limited."
@@ -922,6 +922,7 @@ actions:
     changes: [ accounts.read ]
     codes:
       two-factor-changed: "the second factor is off already, turned off meanwhile; nothing changes and nothing is sent"
+      own-account: { invariant: not-own-account }
       not-operator: { invariant: operators-only }
       account-gone: { invariant: existing-account }
       failed: "anything else fails"
