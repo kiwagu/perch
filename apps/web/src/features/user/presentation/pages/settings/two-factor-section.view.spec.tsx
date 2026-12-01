@@ -135,7 +135,7 @@ describe('TwoFactorSectionView, as the section reads', () => {
 describe('TwoFactorSectionView, the password shown', () => {
   const EYE = `${PASSWORD}.visibility-button`
 
-  it('stays shown as the section reads again, and starts over hidden each time the flow empties it', () => {
+  it('stays shown as the section reads again, and the same field hides it again each time the flow empties it', () => {
     const view = renderView({ factor: { status: 'loading' }, password: 'Secret-ann1' })
     const field = input(PASSWORD)
 
@@ -148,11 +148,32 @@ describe('TwoFactorSectionView, the password shown', () => {
     expect(input(PASSWORD)).toBe(field)
     expect(field.type).toBe('text')
 
-    // The flow empties it, already empty or not: the field starts over, hidden.
+    // The flow empties it, already empty or not: the same field hides it again.
     view.again({ factor: { status: 'ready', enabled: true }, password: '', passwordClears: 1 })
-    expect(input(PASSWORD).value).toBe('')
-    expect(input(PASSWORD).type).toBe('password')
+    expect(input(PASSWORD)).toBe(field)
+    expect(field.value).toBe('')
+    expect(field.type).toBe('password')
     expect(screen.getByTestId(EYE).getAttribute('data-value')).toBe('show')
+  })
+
+  it('keeps the focus in the password, or on its eye, that the flow empties while the person is there', () => {
+    const view = renderView({ factor: { status: 'ready', enabled: true }, password: 'Secret-ann1' })
+    const eye = screen.getByTestId(EYE)
+
+    fireEvent.click(eye)
+    input(PASSWORD).focus()
+
+    view.again({ password: '', passwordClears: 1 })
+    expect(document.activeElement).toBe(input(PASSWORD))
+    expect(input(PASSWORD).type).toBe('password')
+
+    fireEvent.click(eye)
+    eye.focus()
+
+    view.again({ password: '', passwordClears: 2 })
+    expect(screen.getByTestId(EYE)).toBe(eye)
+    expect(eye.getAttribute('data-value')).toBe('show')
+    expect(document.activeElement).toBe(eye)
   })
 })
 
