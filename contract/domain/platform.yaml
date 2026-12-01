@@ -924,7 +924,7 @@ actions:
       - "the notice below and the sign-out are all that tell the account: its settings show the second factor off and no passkey, as for an account that never had them"
     changes: [ accounts.read ]
     codes:
-      two-factor-changed: "the second factor is off, or is not the one factor names: turned off, or off and on anew, meanwhile; nothing changes and nothing is sent"
+      two-factor-changed: "judged in the same step as the removal and the sign-out: the second factor is off, or is not the one factor names (turned off, or off and on anew, meanwhile); nothing changes and nothing is sent"
       own-account: { invariant: not-own-account }
       not-operator: { invariant: operators-only }
       account-gone: { invariant: existing-account }
