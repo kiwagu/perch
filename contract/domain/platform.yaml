@@ -917,7 +917,7 @@ actions:
         description: The id of the account.
       factor:
         value: id
-        description: The id of the second factor the card read, as accounts.read gave it.
+        description: "The id of the second factor the card showed when its button was pressed, as accounts.read gave it, kept while the confirmation asks."
     result:
       - "the second factor is off and every passkey of the account is removed: its key and backup codes stop working, and it signs in with its password alone until it adds them again"
       - "every device of the account signs out in the same step, user.sign-in showing signed-out-elsewhere on each; a sign-in waiting for its code answers code-expired"
