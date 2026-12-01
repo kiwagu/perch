@@ -214,7 +214,7 @@ actions:
     changes: [ devices.list, accounts.read ]
     codes:
       invalid-code: "the code is wrong; it counts toward the email's failed sign-ins as a wrong password does"
-      code-expired: "five wrong codes were given, about ten minutes passed since the password, or its password, email or second factor changed since; the sign-in starts again from the password"
+      code-expired: "five wrong codes were given, about ten minutes passed since the password, or its password or email changed or its second factor was turned off since; the sign-in starts again from the password"
       account-banned: { invariant: banned-account }
       rate-limited: { invariant: [ credential-checks, failed-sign-ins ] }
       other-account: { invariant: one-account-per-browser }
