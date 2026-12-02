@@ -479,9 +479,8 @@ challenge and the code, a dead challenge included). The challenge's account is r
 row (`challengeOwner`), and the account the email names must be that one (else 401
 `code-expired`: a client that sends another email only spends that email's places). In that
 account's turn (`AuthMountDeps.accounts`, by its identity's key, the turn a change or a reset of
-the password, the confirmation of a new email, a ban, a deletion the second factor's settings and
-an operator's reset of the second factor
-take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
+the password, the confirmation of a new email, a ban, a deletion, the second factor's settings
+and an operator's reset of the second factor take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
 factor (`TwoFactorRows.read`): one that is off, or whose key no code confirmed, ends the challenge
 and answers 401 `code-expired` before either verifier runs, since Better Auth's verifier of
 backup codes takes the codes of an unconfirmed key too. The step is then judged before its code
