@@ -52,6 +52,10 @@ export interface ConsoleMountOptions extends RealMountOptions {
   readonly passwords?: (real: AuthMountDeps['passwords']) => ConsoleRoutesOptions['passwords']
   /** Stands between the console and the resets of second factors, given the real ones. */
   readonly twoFactors?: (real: AccountTwoFactors) => ConsoleRoutesOptions['twoFactors']
+  /** Stands between the console and the sockets' closes, given the mount's own. */
+  readonly connections?: (
+    real: ConsoleRoutesOptions['connections'],
+  ) => ConsoleRoutesOptions['connections']
 }
 
 async function answered(response: Response | undefined): Promise<ConsoleAnswer> {
@@ -82,7 +86,7 @@ export function signedInAs(account: SignedInAccount, email: string, device: stri
  * through `hub`.
  */
 export async function consoleOnMount(options: ConsoleMountOptions = {}) {
-  const { teardown, passwords, twoFactors, ...mountOptions } = options
+  const { teardown, passwords, twoFactors, connections, ...mountOptions } = options
   const mounted = await mountedOnRealAuth(mountOptions)
   const { deps } = mounted
   const consoleFailures: DataError[] = []
@@ -103,12 +107,15 @@ export async function consoleOnMount(options: ConsoleMountOptions = {}) {
     mails: {
       confirmEmail: (identity, email, token) => deps.mails.confirmEmail(identity, email, token),
       accountDeleted: (to) => deps.mails.accountDeleted(to),
-      twoFactorRemoved: (identity) => notices.twoFactorRemoved(identity),
+      twoFactorRemoved: (identity) => {
+        mounted.steps.push('two-factor-removed notice')
+        notices.twoFactorRemoved(identity)
+      },
     },
     limits: deps.limits,
     departure: deps.departure,
     teardown: teardown?.(deps.teardown) ?? deps.teardown,
-    connections: deps.connections,
+    connections: connections?.(deps.connections) ?? deps.connections,
     turns: deps.accounts,
     onFailure: (error) => consoleFailures.push(error),
   })

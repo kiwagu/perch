@@ -23,13 +23,18 @@ import {
   type SignedInAccount,
   signedInOn,
   signInRequest,
+  turnsAsked,
 } from '../../auth/auth-handler/__fixtures__/mount'
 import { TwoFactorRows } from '../../auth/two-factor-rows'
 import { type ConsoleMount, consoleOnMount } from '../__fixtures__/console-mount'
-import twoFactorFlagOnStatement from '../__fixtures__/two-factor-flag-on.surql'
+import sessionUpdateRefuseStatement from '../__fixtures__/session-update-refuse.surql'
+import twoFactorFlagStatement from '../__fixtures__/two-factor-flag.surql'
 
 /** The account whose second factor the operator resets. */
 const BOB = 'bob@example.test'
+
+/** Another account with a second factor of its own. */
+const CAT = 'cat@example.test'
 
 /** The most characters an id has, as the contract says it. */
 const { maxLength: MAX_ID } = CONTRACT_VALUES.id
@@ -251,7 +256,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
 
     desk.set('authorization', `Bearer ${bob.tokens.get('desk') ?? ''}`)
     await mounted.auth.api.enableTwoFactor({ body: { password: PASSWORD }, headers: desk })
-    await mounted.local.db.query(twoFactorFlagOnStatement, { identity: bob.identity })
+    await mounted.local.db.query(twoFactorFlagStatement, { identity: bob.identity, enabled: true })
 
     const { enabled, rows } = await stateOf(mounted, bob.identity)
     const [pending] = rows
@@ -265,16 +270,117 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect((await stateOf(mounted, bob.identity)).rows).toHaveLength(1)
   })
 
+  it('shows no factor and resets none while the flag is off over a confirmed row', async () => {
+    const mounted = await consoleOnMount()
+    const bob = await signedInOn(mounted, BOB, ['desk'])
+
+    await secondFactorOn(mounted.auth, 'desk', bob.tokens.get('desk') ?? '')
+
+    const shown = (await mounted.card(bob.identity))?.twoFactor ?? ''
+
+    expect(shown).not.toBe('')
+
+    await mounted.local.db.query(twoFactorFlagStatement, { identity: bob.identity, enabled: false })
+
+    expect(await mounted.card(bob.identity)).not.toHaveProperty('twoFactor')
+    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toMatchObject({
+      status: 409,
+      body: { code: 'two-factor-changed' },
+    })
+    expect((await stateOf(mounted, bob.identity)).rows).toHaveLength(1)
+  })
+
+  it("answers 409 two-factor-changed to another account's factor, neither account changed", async () => {
+    const mounted = await consoleOnMount()
+    const { bob, shown: bobs } = await bobWithEverything(mounted)
+    const cat = await signedInOn(mounted, CAT, ['tablet'])
+
+    await secondFactorOn(mounted.auth, 'tablet', cat.tokens.get('tablet') ?? '')
+
+    const cats = (await mounted.card(cat.identity))?.twoFactor ?? ''
+
+    expect(cats).not.toBe('')
+    expect(await mounted.act(bob.identity, 'two-factor', { factor: cats })).toMatchObject({
+      status: 409,
+      body: { code: 'two-factor-changed' },
+    })
+    expect((await mounted.card(bob.identity))?.twoFactor).toBe(bobs)
+    expect((await mounted.card(cat.identity))?.twoFactor).toBe(cats)
+    expect((await passkeysOf(mounted, bob.identity)).passkeys).toHaveLength(1)
+  })
+
+  it('undoes the whole reset when its last write fails: everything stays, nothing closes and nothing is sent', async () => {
+    const mounted = await consoleOnMount()
+    const { bob, factor, shown } = await bobWithEverything(mounted)
+    const before = {
+      state: await stateOf(mounted, bob.identity),
+      passkeys: await passkeysOf(mounted, bob.identity),
+      challenges: await challengeRows(mounted),
+    }
+    const mails = mounted.outbox.to(BOB).length
+
+    mounted.closes.splice(0)
+    // The reset's last write, the end of the sessions, is refused, after every other one ran.
+    await mounted.local.db.query(sessionUpdateRefuseStatement)
+
+    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toMatchObject({
+      status: 500,
+      body: { code: 'internal' },
+    })
+    expect(await stateOf(mounted, bob.identity)).toEqual(before.state)
+    expect(await passkeysOf(mounted, bob.identity)).toEqual(before.passkeys)
+    expect(await challengeRows(mounted)).toEqual(before.challenges)
+    expect(
+      (await sessionStates(mounted.local, bob.identity))
+        .filter((row) => [factor.token, bob.tokens.get('phone')].includes(row.token))
+        .map((row) => row.ended_reason),
+    ).toEqual([undefined, undefined])
+    expect(mounted.closes).toEqual([])
+    expect(mounted.outbox.to(BOB)).toHaveLength(mails)
+    expect(mounted.consoleFailures).toHaveLength(1)
+    expect(mounted.consoleFailures[0]?.message).toContain('could not be reset')
+  })
+
+  it('closes the sockets only once the reset committed, and starts the notice after the close', async () => {
+    const atClose: unknown[] = []
+    let readAt: ((identity: string) => Promise<unknown>) | undefined
+    const mounted = await consoleOnMount({
+      connections: (real) => ({
+        close: async (identity, device, code) => {
+          atClose.push(await readAt?.(identity))
+
+          return real.close(identity, device, code)
+        },
+      }),
+    })
+
+    readAt = async (identity) => ({
+      state: await stateOf(mounted, identity),
+      passkeys: (await passkeysOf(mounted, identity)).passkeys,
+    })
+
+    const { bob, shown } = await bobWithEverything(mounted)
+
+    mounted.steps.splice(0)
+    atClose.splice(0)
+
+    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(atClose).toEqual([{ state: { enabled: false, rows: [] }, passkeys: [] }])
+    expect(mounted.steps).toEqual([`sockets closed ${CLOSE.revoked}`, 'two-factor-removed notice'])
+  })
+
   it("answers 409 own-account to the operator's own account before its turn, changing nothing", async () => {
     const mounted = await consoleOnMount()
     const { operator } = mounted
     const factor = await secondFactorOn(mounted.auth, operator.device, operator.token)
     const shown = (await mounted.card(operator.identity))?.twoFactor ?? ''
     const own = { ...operator, token: factor.token }
+    const asked = turnsAsked(mounted.turns)
 
     expect(
       await mounted.act(operator.identity, 'two-factor', { factor: shown }, own),
     ).toMatchObject({ status: 409, body: { code: 'own-account' } })
+    expect(asked(operator.identity)).toBe(0)
     expect((await stateOf(mounted, operator.identity)).enabled).toBe(true)
     expect((await mounted.sessions.read(factor.token)).kind).toBe('session')
   })
