@@ -13,7 +13,8 @@ import type {
 } from '../../../../../platform/accounts.port'
 import { MarkBadge } from '../../components/mark-badge/mark-badge.view'
 
-import { type AccountAreasProps, AccountAreasView, TOUCH_TARGET } from './account-areas.view'
+import { type AccountAreasProps, AccountAreasView } from './account-areas.view'
+import { TOUCH_TARGET } from './touch-target'
 
 /** A link of the card to a route. */
 export interface AccountLinkProps {
@@ -84,6 +85,11 @@ function Details(props: { readonly account: AccountCard }) {
             {t('console.account.operator')}
           </MarkBadge>
         ) : null}
+        {account.twoFactor === undefined ? null : (
+          <MarkBadge testId="console.account.two-factor-badge">
+            {t('console.account.two-factor')}
+          </MarkBadge>
+        )}
       </span>
       {account.banned && account.banReason !== undefined ? (
         <p className="min-w-0 text-sm break-words" data-testid="console.account.reason-cell">

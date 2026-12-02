@@ -28,7 +28,7 @@ marks they share (`components/mark-badge`) and the i18n catalogs.
 - No shapes or commands: the rows come from `GET /console/accounts?q&page&size` (each account's
   identity id, name, email, verified, banned, operator and when it was made, with how many the
   search finds in all), an account from `GET /console/accounts/:id`, and the actions are
-  `POST /console/accounts/:id/{rename,email,ban,unban,sign-out,reset,verification,removal}`.
+  `POST /console/accounts/:id/{rename,email,ban,unban,sign-out,two-factor,reset,verification,removal}`.
 - Providers: `ACCOUNTS_SERVICE`, over the `ACCOUNTS` port.
 - i18n namespace `console.*` (`presentation/i18n/console.en.json`, `console.es.json`).
 - Anchors: screens `console.users` and `console.account` in `contract/domain/screens/console/`.
@@ -53,14 +53,18 @@ marks they share (`components/mark-badge`) and the i18n catalogs.
 - Behaviour of the card: the page runs its screen's flow as its machine
   (`application/account-machine/`, held to the flow by `platform/machines.spec.ts`): `viewing`
   runs the areas in parallel, the name, the email, the ban (ban or unban), the sessions, the
-  reset, the verification and the removal, each running one action at a time, its control
+  second factor, the reset, the verification and the removal, each running one action at a time,
+  its control
   enabled while the flow takes its event. The account is read through `useListed` for the
   account signed in and the `id` of the address, and again each time the flow reads the section
   after an action, done or refused, the card shown as read meanwhile; another id in the address
   starts the card afresh. An address with no id, or with one that is no identity id, names no
   account: the card says `account-gone`, the gateway not asked. Once read, the heading names the
-  account, and the section shows its email, when it was made and last seen, its verified, banned
-  and operator marks, the ban's reason while banned, and its organisations with its role in each;
+  account, and the section shows its email, when it was made and last seen, its verified, banned,
+  operator and second factor marks, the ban's reason while banned, and its organisations with its
+  role in each; the reset of the second factor shows only while the account has one, and its
+  press carries the id of the factor the card shows then, which the flow keeps while the
+  confirmation asks, so a factor turned on anew meanwhile is refused (`two-factor-changed`);
   the name form shows only while the account has a profile, the resend only while its email is
   not verified, the ban form a reason (within the length of the contract's `ban-reason` value)
   and the ban while it is not banned, the lift of the ban while it is. A done action says itself in the frame's toast; the
@@ -68,7 +72,8 @@ marks they share (`components/mark-badge`) and the i18n catalogs.
   a removal moves to the accounts. A refused action shows its code in its area's error: under
   the field it concerns for `name-required`, `name-too-long`, `email-invalid` and `email-taken`,
   above the area's controls for any other; a done action clears its area's error, as its flow
-  says. The ban, the sign-out everywhere and the removal ask the frame's confirmation first
+  says. The ban, the sign-out everywhere, the reset of the second factor and the removal ask the
+  frame's confirmation first
   (`platform/confirmations.ts`). A read that failed shows `console.account.error` in the place of
   the section: `not-operator`, `account-gone` or `failed`. Every link and button of the card is
   a touch target of 44 by 44 CSS px at least.

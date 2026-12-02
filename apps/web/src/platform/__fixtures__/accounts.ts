@@ -15,6 +15,7 @@ import type {
   ListedAccount,
   ReadCode,
   RemoveCode,
+  RemoveTwoFactorCode,
   RenameCode,
   ResendVerificationCode,
   RevokeSessionsCode,
@@ -90,6 +91,8 @@ export interface FakeRow extends ListedAccount {
   readonly hasProfile?: boolean
   readonly lastSeenAt?: Date
   readonly banReason?: string
+  /** Its second factor's id while it is on. */
+  readonly twoFactor?: string
   readonly organisations?: readonly AccountOrganisation[]
 }
 
@@ -100,6 +103,7 @@ interface ActionCodes {
   readonly ban: BanCode
   readonly unban: UnbanCode
   readonly revokeSessions: RevokeSessionsCode
+  readonly removeTwoFactor: RemoveTwoFactorCode
   readonly sendReset: SendResetCode
   readonly resendVerification: ResendVerificationCode
   readonly remove: RemoveCode
@@ -127,6 +131,7 @@ const cardOf = (row: FakeRow): AccountCard => ({
   hasProfile: row.hasProfile ?? true,
   organisations: row.organisations ?? [],
   ...(row.lastSeenAt === undefined ? {} : { lastSeenAt: row.lastSeenAt }),
+  ...(row.twoFactor === undefined ? {} : { twoFactor: row.twoFactor }),
   ...(row.banned && row.banReason !== undefined && row.banReason !== ''
     ? { banReason: row.banReason }
     : {}),
@@ -135,7 +140,8 @@ const cardOf = (row: FakeRow): AccountCard => ({
 /**
  * The gateway's console routes in memory, for an operator: `rows` are the platform's accounts,
  * listed newest first and found by a part of the email or the name in any case, an id that names
- * none answering `account-gone`. A rename, a ban, an unban and a removal change the row as the
+ * none answering `account-gone`. A rename, a ban, an unban, a reset of the second factor and a
+ * removal change the row as the
  * gateway does; the other actions change nothing the card shows. `refusal` makes the next call
  * fail with it, `refuse` the next call of one action with one of its codes; `hold` keeps every
  * answer until `release` lets them go, in order. Each call is recorded in `calls`.
@@ -255,6 +261,10 @@ export class FakeAccounts implements AccountsPort {
 
   revokeSessions(id: IdentityId) {
     return this.#act('revokeSessions', id, [])
+  }
+
+  removeTwoFactor(id: IdentityId, factor: string) {
+    return this.#act('removeTwoFactor', id, [factor], ({ twoFactor: _off, ...row }) => row)
   }
 
   sendReset(id: IdentityId) {
