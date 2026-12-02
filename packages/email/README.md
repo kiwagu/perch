@@ -22,9 +22,10 @@ goes for good with every organisation it is the only member of, that the link wo
 and that nothing is deleted without it), the invitation mail (sent to an invited email that may
 have no account, a link to `organisation.invitation` with its token; it greets no one by name and names no
 inviter, names the organisation and the role, and says the link works once and for seven days and
-that nothing happens without it; its subject names no organisation) and the notice of a changed
-password (a link to `user.forgot-password`, no token, for an owner who did not change it) are each
-one. `NoticeMail` only
+that nothing happens without it; its subject names no organisation), the notice of a changed
+password (a link to `user.forgot-password`, no token, for an owner who did not change it) and the
+notice that an operator turned an account's second factor off and removed its passkeys (the same
+link, for an owner who did not ask for it) are each one. `NoticeMail` only
 tells and carries no link: the notice of a changed email, sent to the old address, and the notice
 of a deleted account, sent to the email it had, are each one. The first is given no new email, so
 it can name no part of it; the second names nothing but the address it goes to, as nothing of the
@@ -51,6 +52,8 @@ link.
   it the account's email.
 - `renderPasswordChangedNotice({ to, name, link, locale })`: the notice of a changed password,
   its link asking for a new one.
+- `renderTwoFactorRemovedNotice({ to, name, link, locale })`: the notice that an operator turned
+  the account's second factor off and removed its passkeys, its link asking for a new password.
 - `renderEmailChangedNotice({ to, name, locale })`: the notice to the old address of a changed
   email, with no link.
 - `renderDeleteAccountMail({ to, name, link, locale })`: the mail to an account's email whose
