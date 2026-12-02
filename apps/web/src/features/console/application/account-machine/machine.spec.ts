@@ -105,6 +105,17 @@ const AREAS: readonly Area[] = [
     },
   },
   {
+    area: 'twoFactor',
+    event: { type: 'console.account.two-factor.remove-button', factor: 'tfa_shown' },
+    call: ['removeTwoFactor', una.id, 'tfa_shown'],
+    toast: 'two-factor-removed',
+    refuse: (accounts) => {
+      accounts.refuse('removeTwoFactor', 'two-factor-changed')
+
+      return 'two-factor-changed'
+    },
+  },
+  {
     area: 'reset',
     event: { type: 'console.account.reset.send-button' },
     call: ['sendReset', una.id],
@@ -138,6 +149,7 @@ describe('the account card as its flow says', () => {
         email: 'idle',
         ban: 'idle',
         sessions: 'idle',
+        'two-factor': 'idle',
         reset: 'idle',
         verification: 'idle',
         removal: 'idle',
@@ -209,6 +221,7 @@ describe('the account card as its flow says', () => {
       ['ban', 'banning'],
       ['ban', 'unbanning'],
       ['sessions', 'running'],
+      ['two-factor', 'running'],
       ['reset', 'running'],
       ['verification', 'running'],
       ['removal', 'running'],

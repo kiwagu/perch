@@ -48,6 +48,11 @@ export interface AccountCard extends ListedAccount {
   readonly lastSeenAt?: Date
   /** Why it was banned, while it is banned and a reason was given. */
   readonly banReason?: string
+  /**
+   * Its second factor while it is on: the id the card names it by, which a factor turned off and
+   * on anew does not share; absent while it is off.
+   */
+  readonly twoFactor?: string
   readonly organisations: readonly AccountOrganisation[]
 }
 
@@ -85,6 +90,13 @@ export const REVOKE_SESSIONS_CODES = [
   'account-gone',
   'failed',
 ] as const
+export const REMOVE_TWO_FACTOR_CODES = [
+  'two-factor-changed',
+  'own-account',
+  'not-operator',
+  'account-gone',
+  'failed',
+] as const
 export const SEND_RESET_CODES = ['rate-limited', 'not-operator', 'account-gone', 'failed'] as const
 export const RESEND_VERIFICATION_CODES = [
   'verified-before',
@@ -106,6 +118,7 @@ export type ChangeEmailCode = (typeof CHANGE_EMAIL_CODES)[number]
 export type BanCode = (typeof BAN_CODES)[number]
 export type UnbanCode = (typeof UNBAN_CODES)[number]
 export type RevokeSessionsCode = (typeof REVOKE_SESSIONS_CODES)[number]
+export type RemoveTwoFactorCode = (typeof REMOVE_TWO_FACTOR_CODES)[number]
 export type SendResetCode = (typeof SEND_RESET_CODES)[number]
 export type ResendVerificationCode = (typeof RESEND_VERIFICATION_CODES)[number]
 export type RemoveCode = (typeof REMOVE_CODES)[number]
@@ -137,6 +150,11 @@ export interface AccountsPort {
   unban(id: IdentityId): Acted<UnbanCode>
   /** Signs every device of the account out. */
   revokeSessions(id: IdentityId): Acted<RevokeSessionsCode>
+  /**
+   * Turns the account's second factor off and removes its passkeys, signing its devices out, while
+   * the factor is still `factor`, the one the card showed.
+   */
+  removeTwoFactor(id: IdentityId, factor: string): Acted<RemoveTwoFactorCode>
   /** Mails the account the link that sets a new password. */
   sendReset(id: IdentityId): Acted<SendResetCode>
   /** Mails the account the link that verifies its email, again. */

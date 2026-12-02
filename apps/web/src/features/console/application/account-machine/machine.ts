@@ -9,10 +9,12 @@ import {
   CHANGE_EMAIL_CODES,
   type ChangeEmailCode,
   REMOVE_CODES,
+  REMOVE_TWO_FACTOR_CODES,
   RENAME_CODES,
   RESEND_VERIFICATION_CODES,
   REVOKE_SESSIONS_CODES,
   type RemoveCode,
+  type RemoveTwoFactorCode,
   type RenameCode,
   type ResendVerificationCode,
   type RevokeSessionsCode,
@@ -34,6 +36,7 @@ import {
   REMOVAL_REGION,
   RESET_REGION,
   SESSIONS_REGION,
+  TWO_FACTOR_REGION,
   VERIFICATION_REGION,
 } from './states'
 
@@ -47,6 +50,7 @@ export type AccountErrorCode =
   | BanCode
   | UnbanCode
   | RevokeSessionsCode
+  | RemoveTwoFactorCode
   | SendResetCode
   | ResendVerificationCode
   | RemoveCode
@@ -57,6 +61,7 @@ const ERROR_CODES: ReadonlySet<string> = new Set<string>([
   ...BAN_CODES,
   ...UNBAN_CODES,
   ...REVOKE_SESSIONS_CODES,
+  ...REMOVE_TWO_FACTOR_CODES,
   ...SEND_RESET_CODES,
   ...RESEND_VERIFICATION_CODES,
   ...REMOVE_CODES,
@@ -87,6 +92,7 @@ export type AccountActions = Pick<
   | 'ban'
   | 'unban'
   | 'revokeSessions'
+  | 'removeTwoFactor'
   | 'sendReset'
   | 'resendVerification'
   | 'remove'
@@ -116,8 +122,9 @@ const shownCode = (event: object, codes: readonly string[]): AccountErrorCode =>
 
 /**
  * The account's card as the screen's flow says (`contract/domain/screens/console/account.yaml`):
- * `viewing` runs its areas in parallel, the name, the email, the ban, the sessions, the reset, the
- * verification and the removal, each running one action on the account at a time; a removal done
+ * `viewing` runs its areas in parallel, the name, the email, the ban, the sessions, the second
+ * factor, the reset, the verification and the removal, each running one action on the account at a
+ * time; a removal done
  * ends the card (`removed`). A control is enabled while a state handles its event
  * (`snapshot.can`). Its `show` keeps the code of an area's error for the view and emits a toast;
  * its `clear` drops the code of an area's error, or is emitted for the host to empty a field; its
@@ -148,6 +155,9 @@ export function createAccountMachine(deps: AccountMachineDeps) {
       ),
       'platform.accounts.unban': acting(() => accounts.unban(id)),
       'platform.accounts.revoke-sessions': acting(() => accounts.revokeSessions(id)),
+      'platform.accounts.remove-two-factor': acting(({ factor }: { readonly factor: string }) =>
+        accounts.removeTwoFactor(id, factor),
+      ),
       'platform.accounts.send-reset': acting(() => accounts.sendReset(id)),
       'platform.accounts.resend-verification': acting(() => accounts.resendVerification(id)),
       'platform.accounts.remove': acting(() => accounts.remove(id)),
@@ -191,6 +201,7 @@ export function createAccountMachine(deps: AccountMachineDeps) {
           email: EMAIL_REGION,
           ban: BAN_REGION,
           sessions: SESSIONS_REGION,
+          'two-factor': TWO_FACTOR_REGION,
           reset: RESET_REGION,
           verification: VERIFICATION_REGION,
           removal: REMOVAL_REGION,

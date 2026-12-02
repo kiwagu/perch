@@ -112,11 +112,19 @@ describe('a PasswordInput its flow empties', () => {
   })
 
   it.each([
-    ['a pointer', (button: HTMLElement) => fireEvent.pointerDown(button)],
-    ['a key', (button: HTMLElement) => fireEvent.keyDown(button, { key: ' ' })],
+    [
+      'a pointer',
+      (button: HTMLElement) => fireEvent.pointerDown(button),
+      (button: HTMLElement) => fireEvent.click(button, { detail: 1 }),
+    ],
+    [
+      'a key',
+      (button: HTMLElement) => fireEvent.keyDown(button, { key: ' ' }),
+      (button: HTMLElement) => fireEvent.click(button),
+    ],
   ])(
     'stays hidden when the flow empties it during a press of the eye by %s that began on hide',
-    async (_, begin) => {
+    async (_, begin, end) => {
       const { rerender } = render(field(0, 'Secret-ann1'))
 
       await userEvent.click(eye())
@@ -125,7 +133,7 @@ describe('a PasswordInput its flow empties', () => {
       // The press begins on hide, the flow empties the field, then the press ends.
       begin(eye())
       rerender(field(1, ''))
-      fireEvent.click(eye())
+      end(eye())
 
       expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
 
@@ -134,6 +142,120 @@ describe('a PasswordInput its flow empties', () => {
       expect(input().type).toBe('text')
     },
   )
+
+  it('stays hidden, the next value typed too, when the flow empties it while a key held on the eye repeats', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    fireEvent.click(eye())
+    expect(eye().getAttribute('data-value')).toBe('hide')
+
+    // Space is held on hide: its first keydown, the flow's clear, the key's repeats, its release.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    rerender(field(1, ''))
+    fireEvent.keyDown(eye(), { key: ' ', repeat: true })
+    fireEvent.keyDown(eye(), { key: ' ', repeat: true })
+    fireEvent.click(eye())
+
+    rerender(field(1, 'Secret-ann2'))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+  })
+
+  // Native activation, which a test does not get: Enter clicks with its keydown, Space with its
+  // release, and a pointer's click counts its presses (`detail` 1), a key's does not (0).
+  const shownByPointer = () => {
+    fireEvent.click(eye(), { detail: 1 })
+    expect(eye().getAttribute('data-value')).toBe('hide')
+  }
+
+  it('acts once on a held Enter, never on its repeats, so a clear during it leaves the field hidden', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    shownByPointer()
+
+    // Enter is held on hide: its keydown hides it, the flow empties it, the key repeats.
+    fireEvent.keyDown(eye(), { key: 'Enter' })
+    fireEvent.click(eye())
+    expect(eye().getAttribute('data-value')).toBe('show')
+    rerender(field(1, ''))
+
+    // A repeat the browser would make a click of is cancelled.
+    expect(fireEvent.keyDown(eye(), { key: 'Enter', repeat: true })).toBe(false)
+    fireEvent.keyUp(eye(), { key: 'Enter' })
+
+    rerender(field(1, 'Secret-ann2'))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+  })
+
+  it('keeps a held Space its own press through another key, so a clear during it leaves the field hidden', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    shownByPointer()
+
+    // Space is held on hide, the flow empties the field, Shift goes down and up, Space is released.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    rerender(field(1, ''))
+    fireEvent.keyDown(eye(), { key: 'Shift' })
+    fireEvent.keyUp(eye(), { key: 'Shift' })
+    fireEvent.click(eye())
+
+    rerender(field(1, 'Secret-ann2'))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+  })
+
+  it("keeps a held Space its own press through Enter's, so a clear during it leaves the field hidden", () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    shownByPointer()
+
+    // Space goes down on hide, Enter hides it with its own press, the flow empties it, Space is released.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    fireEvent.keyDown(eye(), { key: 'Enter' })
+    fireEvent.click(eye())
+    fireEvent.keyUp(eye(), { key: 'Enter' })
+    rerender(field(1, ''))
+    fireEvent.click(eye())
+
+    rerender(field(1, 'Secret-ann2'))
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+  })
+
+  it('acts on a press of Space or Enter begun after the clear', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    rerender(field(1, ''))
+
+    fireEvent.keyDown(eye(), { key: ' ' })
+    fireEvent.keyUp(eye(), { key: ' ' })
+    fireEvent.click(eye())
+    expect(eye().getAttribute('data-value')).toBe('hide')
+
+    fireEvent.keyDown(eye(), { key: 'Enter' })
+    fireEvent.click(eye())
+    fireEvent.keyUp(eye(), { key: 'Enter' })
+    expect(eye().getAttribute('data-value')).toBe('show')
+  })
+
+  it('lets a Space held while focus left the eye and came back press nothing, so a clear leaves the field hidden', () => {
+    const { rerender } = render(field(0, 'Secret-ann1'))
+
+    shownByPointer()
+
+    // Space goes down on hide, focus leaves the eye and comes back with Space still held, the flow
+    // empties the field, and the key repeats: a repeat the browser would arm a click with is cancelled.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    fireEvent.blur(eye())
+    fireEvent.focus(eye())
+    rerender(field(1, ''))
+    expect(fireEvent.keyDown(eye(), { key: ' ', repeat: true })).toBe(false)
+    fireEvent.keyUp(eye(), { key: ' ' })
+    expect([input().type, eye().getAttribute('data-value')]).toEqual(['password', 'show'])
+
+    // A fresh press of Space acts as ever.
+    fireEvent.keyDown(eye(), { key: ' ' })
+    fireEvent.keyUp(eye(), { key: ' ' })
+    fireEvent.click(eye())
+    expect(eye().getAttribute('data-value')).toBe('hide')
+  })
 })
 
 /**

@@ -34,7 +34,13 @@ import { actionsAhead } from './__fixtures__/actions-ahead'
 import { heldContract } from './__fixtures__/held-contract'
 import { census, stale, unnamed } from './__fixtures__/platform-census'
 import { idsOf } from './__fixtures__/platform-ids'
-import { type Param, requestFor, type World, worldFor } from './__fixtures__/platform-requests'
+import {
+  type Param,
+  requestFor,
+  type Wire,
+  type World,
+  worldFor,
+} from './__fixtures__/platform-requests'
 import {
   ACTION_ROUTES,
   CLIENT_ONLY,
@@ -94,6 +100,12 @@ const heldPlatform = held.screens.platform
 const bound = (action: string): string => `platform.${action}`
 
 const routed = (action: string): boolean => Object.hasOwn(ACTION_ROUTES, action)
+
+/** Whether `param` is carried in a segment of `wire`'s path, rather than in its query or body. */
+const inPath = (wire: Wire, param: string): boolean =>
+  [...wire.path.matchAll(/:([a-z]+)/g)].some(
+    ([, segment = '']) => (wire.segments?.[segment] ?? segment) === param,
+  )
 
 let stand: Stand
 
@@ -295,7 +307,8 @@ describe('the bounds of the parameters', () => {
       const wire = ACTION_ROUTES[action] ?? expect.unreachable('a routed action')
       const roles = heldPlatform.actions[action]?.roles
       const ids =
-        idsOf(action) ?? expect.unreachable(`name the ids of ${action} in platform-ids.ts`)
+        idsOf(action, param) ??
+        expect.unreachable(`name the ids of ${action} ${param} in platform-ids.ts`)
       const asking = async (id: (stand: Stand, world: World) => string | Promise<string>) => {
         const world = await worldFor(stand, wire, roles)
 
@@ -309,10 +322,18 @@ describe('the bounds of the parameters', () => {
 
       expect({ status: past.status, code: past.code }).toEqual({ status: 400, code: SHAPE_REFUSAL })
 
-      // No path carries an empty id: nothing answers it.
+      // No path carries an empty id: nothing answers it. A body that carries one does not follow
+      // its schema.
       const empty = await asking(() => shortest?.past ?? expect.unreachable('a shortest id'))
 
-      expect(empty.status).toBe(404)
+      if (inPath(wire, param)) {
+        expect(empty.status).toBe(404)
+      } else {
+        expect({ status: empty.status, code: empty.code }).toEqual({
+          status: 400,
+          code: SHAPE_REFUSAL,
+        })
+      }
 
       const unknown = await asking(() => ids.unknown())
 

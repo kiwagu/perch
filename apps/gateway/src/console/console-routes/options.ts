@@ -12,6 +12,7 @@ import type { RequestLimits } from '../../limits/request-limits'
 import type { ConnectionRegistry } from '../../sync/connections'
 import type { AccountBans } from '../account-bans'
 import type { AccountDirectory } from '../account-directory'
+import type { AccountTwoFactors } from '../account-two-factors'
 import type { ProfileNames } from '../profile-names'
 
 export interface ConsoleRoutesOptions {
@@ -25,6 +26,11 @@ export interface ConsoleRoutesOptions {
   readonly accounts: Pick<AccountDirectory, 'list' | 'read'>
   /** The bans of accounts: set with the end of every session, and lifted. */
   readonly bans: Pick<AccountBans, 'ban' | 'unban'>
+  /**
+   * The resets of accounts' second factors: the factor the card showed turned off, with every
+   * passkey and the end of every session, in one step.
+   */
+  readonly twoFactors: Pick<AccountTwoFactors, 'reset'>
   /** The name of an account's profile, written through its private region. */
   readonly names: Pick<ProfileNames, 'rename'>
   /** The pending change of an account's email: the earlier one ended, a new one kept. */
@@ -33,8 +39,11 @@ export interface ConsoleRoutesOptions {
   readonly passwords: Pick<AccountPasswords, 'requestReset'>
   /** Better Auth, asked to send an account's verification mail again as a visitor asks it. */
   readonly auth: Pick<AuthInstance, 'handler'>
-  /** The confirmation of a new email, and the notice of a removed account. */
-  readonly mails: Pick<AccountMails, 'confirmEmail' | 'accountDeleted'>
+  /**
+   * The confirmation of a new email, the notice of a removed account, and the notice of a reset
+   * second factor.
+   */
+  readonly mails: Pick<AccountMails, 'confirmEmail' | 'accountDeleted' | 'twoFactorRemoved'>
   /**
    * The mails each client address and each account may send: an operator's mails count against
    * its own address, and against the account's allowances as the account's own requests do.
