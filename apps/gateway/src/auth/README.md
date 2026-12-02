@@ -660,7 +660,8 @@ for, and queues the write when they differ (`reconcile`). After a restart every 
 again, so the first one brings the profile in step with no other confirmation; a profile a device
 created with an email the account no longer has is brought in step the same way, at the next hello
 of any of its devices. The profile is found by its identity in the
-directory, where the region hub projects the region's rows, so a profile under any id is found;
+directory, where the region hub projects the region's rows, so a profile under any id is found,
+and through the profile's identity index, since every hello reads it;
 the write is the hub's own change (`RegionHub.writeRecord`), logged, projected and sent to every
 subscribed device like a device's batch, and a device that was offline gets it at its next pull.
 A write that changes nothing logs nothing. An account with no profile in the directory yet (no
@@ -1156,7 +1157,8 @@ its challenge cookie carried by the device as `challenge`.
   `account-links/deletion-token.spec.ts`, `account-mails.spec.ts`, `account-passwords.spec.ts`,
   `account-teardown.spec.ts` (every row of an account removed in one transaction and none of
   another's, its second factor, passkeys and pending challenges included, a second removal changing nothing, a membership refusing it, the addressee),
-  `reset-mail.spec.ts`, `profile-emails.spec.ts`, `auth-instance.spec.ts`, `auth-log.spec.ts`,
+  `reset-mail.spec.ts`, `profile-emails.spec.ts` (the profile read through its identity index, as
+  `EXPLAIN` shows), `auth-instance.spec.ts`, `auth-log.spec.ts`,
   `auth-models.spec.ts`, `auth-schema.spec.ts`, `auth-sessions/sessions.spec.ts` (the admissions
   of a sign-in and of a verification against a ban, by a session written live after it or ended by
   it, `admitted` keeping the device's newest session, `gone` for a session ended meanwhile, and a
