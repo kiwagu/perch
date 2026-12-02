@@ -122,6 +122,7 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
       sessions: root.sessions,
       accounts: root.accountDirectory,
       bans: root.accountBans,
+      twoFactors: root.accountTwoFactors,
       names: root.profileNames,
       emailChanges: root.emailChanges,
       passwords: root.passwords,

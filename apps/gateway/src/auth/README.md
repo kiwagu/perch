@@ -479,8 +479,8 @@ challenge and the code, a dead challenge included). The challenge's account is r
 row (`challengeOwner`), and the account the email names must be that one (else 401
 `code-expired`: a client that sends another email only spends that email's places). In that
 account's turn (`AuthMountDeps.accounts`, by its identity's key, the turn a change or a reset of
-the password, the confirmation of a new email, a ban, a deletion and the second factor's settings
-take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
+the password, the confirmation of a new email, a ban, a deletion, the second factor's settings
+and an operator's reset of the second factor take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
 factor (`TwoFactorRows.read`): one that is off, or whose key no code confirmed, ends the challenge
 and answers 401 `code-expired` before either verifier runs, since Better Auth's verifier of
 backup codes takes the codes of an unconfirmed key too. The step is then judged before its code
@@ -527,12 +527,13 @@ right code, forgets the email's failed sign-ins. A ban cannot fall in that inter
 console, whose ban takes the account's turn the code step holds; only a writer outside that turn
 could make it. The margin refuses a challenge within `CODE_CHECK_MARGIN_MS` of its deadline
 before any code is checked, so the code step ends at about ten minutes. A change of what a challenge stood for ends it in its own transaction: a change
-or a reset of the password, the confirmation of a new email, the second factor turned off and the
-account's deletion each end the identity's pending challenges with the rows counting their codes
+or a reset of the password, the confirmation of a new email, the account's own turning off of the
+second factor, an operator's reset of the second factor and the account's deletion each end the
+identity's pending challenges with the rows counting their codes
 (`fn::two_factor_challenges_end`), so a code step that waited for their turn answers 401
 `code-expired`, and one whose turn came first signs in and is then ended as any other session of
-the account by a change or a reset of the password (left by the confirmation of an email and by the
-factor turned off). Two code steps of one account, a backup code spent twice or beside a renewal of
+the account by a change or a reset of the password and by an operator's reset of the second factor
+(left by the confirmation of an email and by the account's own turning off). Two code steps of one account, a backup code spent twice or beside a renewal of
 the codes, run one after the other: one signs in, the other is a wrong code.
 
 A device signs in by passkey in two halves, with its headers and no token
@@ -842,9 +843,11 @@ The routes of the signed-in account's passkeys (`passkey.routes.ts`, `PASSKEY_PA
 handlers in `passkey-handlers.ts`) come after those of the second factor and act for the same
 Bearer caller. A registration's two calls and a removal each run in the account's turn, the
 caller's session read again inside it (401 `unauthorized` when it ended while the request
-waited), so a deletion of the account, a ban or a reset commits wholly before them (nothing
-written) or after them (a deletion takes the passkeys and the pending registrations with the
-account; a ban or a reset leaves them, the ban refusing the account's sign-ins). A sign-out or a
+waited), so a deletion of the account, a ban, a reset of the password or an operator's reset of
+the second factor commits wholly before them (nothing written) or after them (a deletion takes the
+passkeys and the pending registrations with the account, and an operator's reset of the second
+factor takes them and ends the caller's session; a ban or a reset of the password leaves them, the
+ban refusing the account's sign-ins). A sign-out or a
 revocation takes no turn: the plugin's own read of the session is their boundary, so one before
 it answers 401 and one after it lets the call finish, as one made just before it would. The
 registration's calls reach the passkey plugin by the gateway's own calls with the caller's token,

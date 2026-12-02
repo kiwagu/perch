@@ -43,7 +43,7 @@ values:
     type: string
     minLength: 1
     maxLength: 64
-    description: "The id of a platform record: an account, a session, an invitation, a passkey."
+    description: "The id of a platform record: an account, a session, an invitation, a passkey, a second factor."
   invitation-ref:
     type: string
     minLength: 1
@@ -90,7 +90,7 @@ invariants:
     rule: "The account an operator acts on exists; an id with no account, one removed meanwhile included, is refused and nothing changes."
     refuses: account-gone
   not-own-account:
-    rule: "The console refuses, before anything changes, to ban, sign out everywhere or remove the operator's own account; its devices page signs it out, its settings delete it."
+    rule: "The console refuses, before anything changes, to ban the operator's own account, sign it out everywhere, remove its second factor or remove it; its own devices page and settings do the last three."
     refuses: own-account
   address-attempts:
     rule: "A network address takes {limit} attempts at each kind of mailed link within {window}, refused or not; the next answers rate-limited."
@@ -214,7 +214,7 @@ actions:
     changes: [ devices.list, accounts.read ]
     codes:
       invalid-code: "the code is wrong; it counts toward the email's failed sign-ins as a wrong password does"
-      code-expired: "five wrong codes were given, about ten minutes passed since the password, or its password or email changed since; the sign-in starts again from the password"
+      code-expired: "five wrong codes were given, about ten minutes passed since the password, or its password or email changed or its second factor was turned off since; the sign-in starts again from the password"
       account-banned: { invariant: banned-account }
       rate-limited: { invariant: [ credential-checks, failed-sign-ins ] }
       other-account: { invariant: one-account-per-browser }
@@ -799,6 +799,7 @@ actions:
       - "the account: its id, name (as accounts.list names it), email, whether the email is verified, when it was made"
       - "whether it has a profile: none until it first starts on a device, so its name is the one it signed up with"
       - "when one of its devices was last seen among its sessions still kept (none, never), whether it is an operator, whether it is banned and the reason given"
+      - "whether its second factor is on and, while it is, its id; a factor turned off and on anew has another"
       - "its organisations, each with its key, its name and the account's role in it"
     changes: []
     codes:
@@ -908,6 +909,33 @@ actions:
       failed: "anything else fails"
     roles:
       - operator
+  accounts.remove-two-factor:
+    description: Turns an account's second factor off and removes its passkeys, for an owner who lost them, signing its devices out.
+    params:
+      id:
+        value: id
+        description: The id of the account.
+      factor:
+        value: id
+        description: "The id of the second factor the card showed when its button was pressed, as accounts.read gave it, kept while the confirmation asks."
+    result:
+      - "the second factor is off and every passkey of the account is removed: its key and backup codes stop working, and a sign-in by password asks no code until it turns the factor on again"
+      - "every device of the account signs out in the same step, user.sign-in showing signed-out-elsewhere on each, and its sign-ins waiting for a code end, as confirm-sign-in's code-expired says"
+      - "the notice below and the sign-out are all that tell the account: its settings show the second factor off and no passkey, as for an account that never had them"
+    changes: [ accounts.read ]
+    codes:
+      two-factor-changed: "judged in the same step as the removal and the sign-out: the second factor is off, or is not the one factor names (turned off, or off and on anew, meanwhile); nothing changes and nothing is sent"
+      own-account: { invariant: not-own-account }
+      not-operator: { invariant: operators-only }
+      account-gone: { invariant: existing-account }
+      failed: "anything else fails"
+    roles:
+      - operator
+    notices:
+      - name: two-factor-removed
+        to: account
+        language: account
+        link: { screen: user.forgot-password }
   accounts.send-reset:
     description: Sends an account the mail whose link sets a new password, as the account could ask for itself.
     params:
@@ -1023,6 +1051,7 @@ toasts:
   accounts.ban: ban-set
   accounts.unban: ban-lifted
   accounts.revoke-sessions: sessions-revoked
+  accounts.remove-two-factor: two-factor-removed
   accounts.send-reset: reset-sent
   accounts.resend-verification: verification-sent
   accounts.remove: account-removed

@@ -12,6 +12,7 @@ import type { ConsoleRoutesOptions } from './options'
 import { readHandlers } from './read-handlers'
 import { removalHandler } from './removal-handler'
 import { type Target, targetOf } from './targets'
+import { twoFactorHandler } from './two-factor-handler'
 
 /**
  * The console's routes over HTTP, for an operator of the platform: the account whose live session
@@ -44,6 +45,11 @@ import { type Target, targetOf } from './targets'
  * - `POST /console/accounts/:id/unban`: 204 once its ban and the reason are lifted; nothing ends.
  * - `POST /console/accounts/:id/sign-out`: 204 once every session of the account ended `revoked`
  *   and then its sockets closed with 4001.
+ * - `POST /console/accounts/:id/two-factor` with `{ factor }` (the key of the two-factor row the
+ *   card showed): 204 once, in one step, the factor is off, every passkey of the account gone and
+ *   every session of it ended `revoked`, then its sockets closed with 4001 and the notice on its
+ *   way to its email; 409 `two-factor-changed` for a factor that is off or is another one, nothing
+ *   changed and nothing sent (`twoFactorHandler`).
  * - `POST /console/accounts/:id/reset`: 204 once the reset mail is on its way to the account's
  *   email; 429 `rate-limited` past that email's three in a quarter of an hour (`mailHandlers`).
  * - `POST /console/accounts/:id/verification`: 204 once the verification mail is on its way to the
@@ -56,8 +62,8 @@ import { type Target, targetOf } from './targets'
  *
  * Each action runs in the account's turn, the one the auth mount's changes of an account take,
  * and answers 404 `account-gone` for an id no account has, or no longer has once its turn came; a
- * ban, a sign-out and a removal of the operator's own account answer 409 `own-account` before
- * anything else is done. A mail counts against the operator's address and the account's own
+ * ban, a sign-out, a reset of the second factor and a removal of the operator's own account answer
+ * 409 `own-account` before anything else is done. A mail counts against the operator's address and the account's own
  * allowances, as the account's own request does; a refused one answers 429 `rate-limited` with
  * `Retry-After`.
  *
@@ -81,6 +87,7 @@ export function consoleRoutes(
   const standing = banHandlers(options)
   const mails = mailHandlers(options)
   const removal = removalHandler(options)
+  const twoFactor = twoFactorHandler(options)
 
   /** The methods the target takes, each with its handler, in the order `Allow` lists them. */
   function handlersOf(target: Target): ReadonlyMap<string, Handler> {
@@ -100,6 +107,10 @@ export function consoleRoutes(
       .with(
         { kind: 'action', action: 'sign-out' },
         ({ id }) => new Map([['POST', standing.signOut(id)]]),
+      )
+      .with(
+        { kind: 'action', action: 'two-factor' },
+        ({ id }) => new Map([['POST', twoFactor(id)]]),
       )
       .with(
         { kind: 'action', action: 'reset' },
