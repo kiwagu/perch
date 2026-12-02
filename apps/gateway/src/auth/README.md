@@ -479,7 +479,8 @@ challenge and the code, a dead challenge included). The challenge's account is r
 row (`challengeOwner`), and the account the email names must be that one (else 401
 `code-expired`: a client that sends another email only spends that email's places). In that
 account's turn (`AuthMountDeps.accounts`, by its identity's key, the turn a change or a reset of
-the password, the confirmation of a new email, a ban, a deletion and the second factor's settings
+the password, the confirmation of a new email, a ban, a deletion the second factor's settings and
+an operator's reset of the second factor
 take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
 factor (`TwoFactorRows.read`): one that is off, or whose key no code confirmed, ends the challenge
 and answers 401 `code-expired` before either verifier runs, since Better Auth's verifier of
@@ -527,7 +528,7 @@ right code, forgets the email's failed sign-ins. A ban cannot fall in that inter
 console, whose ban takes the account's turn the code step holds; only a writer outside that turn
 could make it. The margin refuses a challenge within `CODE_CHECK_MARGIN_MS` of its deadline
 before any code is checked, so the code step ends at about ten minutes. A change of what a challenge stood for ends it in its own transaction: a change
-or a reset of the password, the confirmation of a new email, the second factor turned off and the
+or a reset of the password, the confirmation of a new email, the second factor turned off (by the account's settings or by an operator's reset) and the
 account's deletion each end the identity's pending challenges with the rows counting their codes
 (`fn::two_factor_challenges_end`), so a code step that waited for their turn answers 401
 `code-expired`, and one whose turn came first signs in and is then ended as any other session of

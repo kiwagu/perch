@@ -5,6 +5,7 @@
 
 import { challengeOf } from './platform-challenge'
 import { enrolmentOf } from './platform-enrolment'
+import { factorOf } from './platform-factor'
 import type { Wire } from './platform-requests'
 
 /** Where each platform action is served; the actions the client answers on its own are below. */
@@ -65,6 +66,12 @@ export const ACTION_ROUTES: Readonly<Record<string, Wire>> = {
   'accounts.ban': { method: 'POST', path: '/console/accounts/:id/ban' },
   'accounts.unban': { method: 'POST', path: '/console/accounts/:id/unban' },
   'accounts.revoke-sessions': { method: 'POST', path: '/console/accounts/:id/sign-out' },
+  // The target's second factor is on, and `factor` names it as the card shows it.
+  'accounts.remove-two-factor': {
+    method: 'POST',
+    path: '/console/accounts/:id/two-factor',
+    valid: factorOf,
+  },
   'accounts.send-reset': { method: 'POST', path: '/console/accounts/:id/reset' },
   'accounts.resend-verification': { method: 'POST', path: '/console/accounts/:id/verification' },
   'accounts.remove': { method: 'POST', path: '/console/accounts/:id/removal' },
