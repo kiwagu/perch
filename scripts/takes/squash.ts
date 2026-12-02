@@ -1,10 +1,12 @@
 /**
  * What the take check says of a commit on `main`, judged as a landing: nothing when it is the
- * squash of the tip its `Squashed-from` trailer names, on top of `main`, and every commit of that
- * tip's round is in a take's form; otherwise one line saying what `main` takes, ending with the
- * form of a landing, or the round's refusal (`landing.ts`).
+ * squash of the tip its `Squashed-from` trailer names, on top of `main`, from a branch whose name
+ * is an area branch's (`scripts/branch-name`), and every commit of that tip's round is in a take's
+ * form; otherwise one line saying what `main` takes, ending with the form of a landing, or the
+ * round's refusal (`landing.ts`).
  */
 
+import { nameRefusal } from '../branch-name/index.ts'
 import { indexTreeId } from '../gates/tree.ts'
 import { git, merging } from '../staged-commit.ts'
 
@@ -24,6 +26,25 @@ interface Binding {
   readonly branch: string
   readonly tip: string
   readonly parent: string
+}
+
+/** `name` as one word of a shell: as it is when no shell reads a character of it, else single-quoted. */
+function shellWord(name: string): string {
+  return /^[A-Za-z0-9._/-]+$/.test(name) ? name : `'${name.replaceAll("'", "'\\''")}'`
+}
+
+/**
+ * Why `branch` cannot land under its name, with the rename that lets it, run from `main`, cut
+ * from the old name's upstream, the old name quoted for the shell it is pasted into and set past
+ * git's options (a branch made with `update-ref` may begin with a dash); undefined
+ * when its name is an area branch's or it is no area's.
+ */
+export function nameAtLanding(branch: string): string | undefined {
+  const refusal = nameRefusal(branch)
+
+  return refusal === undefined
+    ? undefined
+    : `${refusal} Rename the branch: git branch -m -- ${shellWord(branch)} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`
 }
 
 /** The full id of the commit `rev` names, or undefined when git knows none. */
@@ -114,7 +135,7 @@ function squashedOf(message: Message): Landed | string {
   }
 
   return (
-    parseSquashed(trailer.value) ??
+    parseSquashed(trailer.literal, true) ??
     `its trailer reads "${TRAILER_FORM}", the tip as 7 to 40 hex digits in parentheses, then the cards: "${SQUASHED}: ${trailer.value}" is not.`
   )
 }
@@ -139,6 +160,12 @@ function bindingOf({ branch, tip }: Landed, amend: boolean): Binding | string {
 
   if (NEVER_LANDS(branch)) {
     return `${branch} never lands on main: ${branch === TRUNK ? 'an area branch takes the business layer from the trunk' : 'an experiment is split into area branches first'}, and a landing squashes an area branch.`
+  }
+
+  const misnamed = nameAtLanding(branch)
+
+  if (misnamed !== undefined) {
+    return misnamed
   }
 
   const line = lookedUp(tip)
