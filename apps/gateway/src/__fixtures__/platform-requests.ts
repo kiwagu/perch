@@ -22,6 +22,12 @@ export interface Wire {
    */
   readonly carries?: (stand: Stand, sender: Account) => Promise<Readonly<Record<string, Sample>>>
   /**
+   * The valid values of the action's parameters that need something of the stand, made for the
+   * target before it is asked about (the key of a second factor it turned on): a probe still
+   * sets the parameter it probes.
+   */
+  readonly valid?: (stand: Stand, target: Account) => Promise<Readonly<Record<string, Sample>>>
+  /**
    * The request is a guest's: it names the sender's device and carries no token, as a step of a
    * sign-in does.
    */
@@ -46,6 +52,8 @@ export interface World {
   readonly key: string
   /** What the wire carries beyond the parameters (`Wire.carries`), made for the sender. */
   readonly extra: Readonly<Record<string, Sample>>
+  /** The valid values of the parameters that need the stand (`Wire.valid`), made for the target. */
+  readonly valid: Readonly<Record<string, Sample>>
 }
 
 type Sample = string | number | boolean
@@ -73,11 +81,14 @@ export async function worldFor(
     ? await stand.operator()
     : await stand.account()
 
+  const target = await stand.account()
+
   return {
     sender,
-    target: await stand.account(),
+    target,
     key: wire.path.includes(':key') ? await stand.organisation(sender) : '',
     extra: (await wire.carries?.(stand, sender)) ?? {},
+    valid: (await wire.valid?.(stand, target)) ?? {},
   }
 }
 
@@ -87,6 +98,11 @@ let fresh = 0
 function validOf(action: string, param: Param, world: World): Sample {
   const text = param.ref === undefined ? undefined : FIXED[param.ref]
   const unique = ++fresh
+  const made = world.valid[param.name]
+
+  if (made !== undefined) {
+    return made
+  }
 
   if (text !== undefined) {
     return text

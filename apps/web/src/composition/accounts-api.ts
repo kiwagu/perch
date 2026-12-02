@@ -28,6 +28,7 @@ import {
   type ListedAccount,
   READ_CODES,
   REMOVE_CODES,
+  REMOVE_TWO_FACTOR_CODES,
   RENAME_CODES,
   RESEND_VERIFICATION_CODES,
   REVOKE_SESSIONS_CODES,
@@ -83,6 +84,7 @@ const accountCard = listedAccount.extend({
   hasProfile: z.boolean(),
   lastSeenAt: z.iso.datetime().nullable(),
   banReason: z.string().nullable(),
+  twoFactor: z.string().nullable(),
   organisations: z.array(z.object({ key: z.string(), name: z.string(), role: tenantRole })),
 })
 
@@ -93,7 +95,7 @@ function listedView(account: z.infer<typeof listedAccount>): ListedAccount {
 }
 
 function cardView(account: z.infer<typeof accountCard>): AccountCard {
-  const { lastSeenAt, banReason, ...rest } = account
+  const { lastSeenAt, banReason, twoFactor, ...rest } = account
 
   return {
     ...listedView(rest),
@@ -101,6 +103,7 @@ function cardView(account: z.infer<typeof accountCard>): AccountCard {
     organisations: account.organisations,
     ...(lastSeenAt === null ? {} : { lastSeenAt: new Date(lastSeenAt) }),
     ...(banReason === null ? {} : { banReason }),
+    ...(twoFactor === null ? {} : { twoFactor }),
   }
 }
 
@@ -170,6 +173,7 @@ export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
   const rename = acting(RENAME_CODES, 'rename')
   const changeEmail = acting(CHANGE_EMAIL_CODES, 'email')
   const ban = acting(BAN_CODES, 'ban')
+  const removeTwoFactor = acting(REMOVE_TWO_FACTOR_CODES, 'two-factor')
 
   return {
     list: (search) =>
@@ -186,6 +190,7 @@ export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
     ban: (id, reason) => ban(id, { reason }),
     unban: acting(UNBAN_CODES, 'unban'),
     revokeSessions: acting(REVOKE_SESSIONS_CODES, 'sign-out'),
+    removeTwoFactor: (id, factor) => removeTwoFactor(id, { factor }),
     sendReset: acting(SEND_RESET_CODES, 'reset'),
     resendVerification: acting(RESEND_VERIFICATION_CODES, 'verification'),
     remove: acting(REMOVE_CODES, 'removal'),

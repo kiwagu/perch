@@ -90,6 +90,17 @@ const ACTIONS: readonly Action[] = [
     ],
   },
   {
+    name: 'removeTwoFactor',
+    run: (client) => client.removeTwoFactor(cara, 'tfa_shown'),
+    path: 'two-factor',
+    body: { factor: 'tfa_shown' },
+    own: [
+      [409, 'two-factor-changed'],
+      [409, 'own-account'],
+      [404, 'account-gone'],
+    ],
+  },
+  {
     name: 'sendReset',
     run: (client) => client.sendReset(cara),
     path: 'reset',
@@ -130,6 +141,7 @@ const FOREIGN: Readonly<Record<string, readonly [number, string]>> = {
   ban: [429, 'rate-limited'],
   unban: [409, 'own-account'],
   revokeSessions: [409, 'last-admin'],
+  removeTwoFactor: [409, 'verified-before'],
   sendReset: [409, 'verified-before'],
   resendVerification: [400, 'name-required'],
   remove: [429, 'rate-limited'],

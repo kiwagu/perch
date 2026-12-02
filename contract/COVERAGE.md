@@ -14,9 +14,9 @@ run check` and in the pre-commit hook on `main`.
 
 <!-- coverage:start -->
 
-The contract declares 15 screens, 259 anchors and 103 codes.
+The contract declares 15 screens, 262 anchors and 105 codes.
 
-Totals: fields bound 7/16, actions bound 9/12; activities 1, transitions walked 5/8; controls marked 104/105, ignored 2.
+Totals: fields bound 7/16, actions bound 9/12; activities 1, transitions walked 5/8; controls marked 105/106, ignored 2.
 
 ## Model
 
@@ -79,13 +79,13 @@ Totals: fields bound 7/16, actions bound 9/12; activities 1, transitions walked 
 | Module | Controls | Marked | Ignored | Share |
 | --- | ---: | ---: | ---: | ---: |
 | app-shell | 10 | 10 | 0 | 100% |
-| console | 16 | 16 | 0 | 100% |
+| console | 17 | 17 | 0 | 100% |
 | device | 3 | 3 | 0 | 100% |
 | not-found | 2 | 2 | 0 | 100% |
 | organisation | 25 | 25 | 0 | 100% |
 | user | 43 | 43 | 0 | 100% |
 | ui kit | 6 | 5 | 2 | 83% |
-| all | 105 | 104 | 2 | 99% |
+| all | 106 | 105 | 2 | 99% |
 
 ### Unmarked
 
@@ -105,19 +105,19 @@ packages/ui/src/components/ui/sheet.tsx:65: Button — no screen renders a sheet
 | Screen | Anchors | Scenarios |
 | --- | ---: | ---: |
 | not-found | 3 | 3 |
-| app-shell | 22 | 97 |
+| app-shell | 22 | 98 |
 | user.confirm-email | 5 | 6 |
-| console.account | 36 | 8 |
-| console.users | 14 | 9 |
+| console.account | 39 | 9 |
+| console.users | 14 | 10 |
 | user.delete-account | 4 | 6 |
 | device | 10 | 6 |
-| user.forgot-password | 6 | 12 |
+| user.forgot-password | 6 | 13 |
 | organisation.invitation | 8 | 7 |
-| user.profile | 10 | 80 |
+| user.profile | 10 | 81 |
 | organisation | 48 | 23 |
 | user.reset-password | 15 | 10 |
-| user.settings | 47 | 31 |
-| user.sign-in | 24 | 62 |
+| user.settings | 47 | 32 |
+| user.sign-in | 24 | 63 |
 | user.verify-email | 7 | 7 |
 
 <!-- coverage:end -->

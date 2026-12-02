@@ -68,6 +68,7 @@ const cardAnswer = (account: AccountCard) => ({
   operator: account.operator,
   banned: account.banned,
   banReason: account.banReason ?? null,
+  twoFactor: account.twoFactor ?? null,
   organisations: account.organisations,
 })
 

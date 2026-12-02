@@ -14,13 +14,26 @@ const unasked = (what: string) => (): never =>
 
 export const unaskedActions: Pick<
   ConsoleRoutesOptions,
-  'names' | 'emailChanges' | 'passwords' | 'auth' | 'mails' | 'limits' | 'departure' | 'teardown'
+  | 'twoFactors'
+  | 'names'
+  | 'emailChanges'
+  | 'passwords'
+  | 'auth'
+  | 'mails'
+  | 'limits'
+  | 'departure'
+  | 'teardown'
 > = {
+  twoFactors: { reset: unasked('reset of a second factor') },
   names: { rename: unasked('rename') },
   emailChanges: { ask: unasked('change of an email'), cancel: unasked('change of an email') },
   passwords: { requestReset: unasked('reset mail') },
   auth: { handler: unasked('verification mail') },
-  mails: { confirmEmail: unasked('confirmation mail'), accountDeleted: unasked('removal notice') },
+  mails: {
+    confirmEmail: unasked('confirmation mail'),
+    accountDeleted: unasked('removal notice'),
+    twoFactorRemoved: unasked('two-factor-removed notice'),
+  },
   limits: {
     emailChangeMail: unasked('change of an email'),
     resetMail: unasked('reset mail'),

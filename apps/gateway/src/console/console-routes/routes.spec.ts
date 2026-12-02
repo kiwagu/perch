@@ -282,13 +282,14 @@ describe('consoleRoutes: GET /console/accounts/:id', () => {
           operator: true,
           banned: true,
           banReason: 'spam',
+          twoFactor: null,
           organisations: [{ key: 'acme', name: 'Acme', role: CONTRACT_ROLES.admin }],
         },
       },
     })
   })
 
-  it('answers null for a last seen and a ban reason an account does not have', async () => {
+  it('answers null for a last seen, a ban reason and a second factor an account does not have', async () => {
     const { auth, ask } = await served()
     const dan = await writeAccount(auth.local, { email: 'dan@listed.test', name: 'Dan' })
 
@@ -304,6 +305,7 @@ describe('consoleRoutes: GET /console/accounts/:id', () => {
         operator: false,
         banned: false,
         banReason: null,
+        twoFactor: null,
         organisations: [],
       },
     })
