@@ -15,10 +15,11 @@ const MAIN = `${HEADS}main`
 /**
  * Whether `branch` is in flight: the trunk, or an area branch's name, one kind of `AREA_KINDS` and
  * one area joined by one slash. A name with a further slash (`docs/review/draft`) is no area
- * branch's: no commit is made on it and it does not land under that name, so it refuses no engine
- * landing. The area is not judged here: its form is the branch-name check's alone, and a branch
- * named out of it (`docs/Review`, an old `feat/slice-2b-3-load-test`) is checked until its area
- * resumes under a name in form, as the check leans to looking at more, never less.
+ * branch's: the pre-commit hook refuses a commit on it and the landing refuses to squash it under
+ * that name, whatever commits the ref holds, so it refuses no engine landing. The area is not
+ * judged here: its form is the branch-name check's alone, and a branch named out of it
+ * (`docs/Review`, an old `feat/slice-2b-3-load-test`) is checked until its area resumes under a
+ * name in form, as the check leans to looking at more, never less.
  */
 function isInFlight(branch: string): boolean {
   const [kind = '', area = '', ...more] = branch.split('/')
