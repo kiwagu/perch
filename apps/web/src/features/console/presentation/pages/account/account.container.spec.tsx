@@ -10,6 +10,7 @@ import { CONTRACT_ROLES, CONTRACT_ROUTES } from '@workspace/kernel'
 import { FakeAccounts, opal, una } from '../../../../../platform/__fixtures__/accounts'
 import { fakeServices, fakeSession } from '../../../../../platform/__fixtures__/session'
 import { ACCOUNTS } from '../../../../../platform/accounts.port'
+import { ConfirmGuardContext } from '../../../../../platform/confirm-guard.port'
 import { createAppRouter } from '../../../../../platform/router'
 import { renderWithProviders } from '../../../../../test-utils'
 import { ConsoleModule } from '../../../console.module'
@@ -32,9 +33,14 @@ function withUna(): FakeAccounts {
 }
 
 /**
- * The card on the application's router for Opal, an operator, over `accounts`, opened at `at`.
+ * The card on the application's router for Opal, an operator, over `accounts`, opened at `at`; the
+ * frame's question before a destructive action is `confirm`'s answer (yes at once by default).
  */
-async function openCard(accounts: FakeAccounts, at: string) {
+async function openCard(
+  accounts: FakeAccounts,
+  at: string,
+  confirm: (control: string) => Promise<boolean> = () => Promise.resolve(true),
+) {
   const session = {
     ...fakeSession().session,
     current: () => signedIn,
@@ -51,7 +57,12 @@ async function openCard(accounts: FakeAccounts, at: string) {
     history: createMemoryHistory({ initialEntries: [at] }),
   })
 
-  renderWithProviders(<RouterProvider router={router} />, { container: services.container })
+  renderWithProviders(
+    <ConfirmGuardContext.Provider value={{ before: confirm }}>
+      <RouterProvider router={router} />
+    </ConfirmGuardContext.Provider>,
+    { container: services.container },
+  )
   await screen.findByTestId('console.account.back-link')
 
   return router
@@ -181,6 +192,41 @@ describe('AccountContainer on the router', () => {
     expect(byId<HTMLInputElement>('console.account.ban.reason-input').value).toBe('')
     expect(accounts.calls).toContainEqual(['ban', una.id, 'spam'])
     expect(accounts.calls).toContainEqual(['unban', una.id])
+  })
+
+  it('resets the factor the card showed when pressed, though the card is read again while the question waits', async () => {
+    const accounts = withUna()
+    const factorOn = (twoFactor: string) => {
+      accounts.rows = accounts.rows.map((row) => (row.id === una.id ? { ...row, twoFactor } : row))
+    }
+    let answer: (go: boolean) => void = () => {}
+    const question = new Promise<boolean>((resolve) => {
+      answer = resolve
+    })
+
+    factorOn('tfa_shown')
+    await openCard(accounts, `${CONTRACT_ROUTES['console.account']}?id=${una.id}`, (control) =>
+      control === 'console.account.two-factor.remove-button' ? question : Promise.resolve(true),
+    )
+    await ready()
+    fireEvent.click(byId('console.account.two-factor.remove-button'))
+
+    // While the question waits, the factor is turned on anew and the card is read again.
+    factorOn('tfa_anew')
+
+    const before = reads(accounts).length
+
+    fireEvent.click(byId('console.account.reset.send-button'))
+    await waitFor(() => expect(reads(accounts).length).toBeGreaterThan(before))
+    await act(async () => {
+      answer(true)
+      await question
+    })
+
+    await waitFor(() =>
+      expect(accounts.calls).toContainEqual(['removeTwoFactor', una.id, 'tfa_shown']),
+    )
+    expect(accounts.calls).not.toContainEqual(['removeTwoFactor', una.id, 'tfa_anew'])
   })
 
   it('moves to the accounts once the account is removed', async () => {

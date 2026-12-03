@@ -12,6 +12,7 @@ import type { DataError } from '@workspace/data'
 import { type IdentityId, idSchemas } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 
+import { accountServicesOf } from '../../auth/__fixtures__/auth-instance'
 import type { AuthMountDeps } from '../../auth/auth-handler'
 import {
   mountedOnRealAuth,
@@ -21,6 +22,7 @@ import {
 } from '../../auth/auth-handler/__fixtures__/mount'
 import { AccountBans } from '../account-bans'
 import { AccountDirectory } from '../account-directory'
+import { AccountTwoFactors } from '../account-two-factors'
 import { type ConsoleRoutesOptions, consoleRoutes } from '../console-routes'
 import { ProfileNames } from '../profile-names'
 
@@ -48,6 +50,12 @@ export interface ConsoleMountOptions extends RealMountOptions {
   readonly teardown?: (real: AuthMountDeps['teardown']) => ConsoleRoutesOptions['teardown']
   /** Stands between the console and Better Auth's reset mails, given the mount's own. */
   readonly passwords?: (real: AuthMountDeps['passwords']) => ConsoleRoutesOptions['passwords']
+  /** Stands between the console and the resets of second factors, given the real ones. */
+  readonly twoFactors?: (real: AccountTwoFactors) => ConsoleRoutesOptions['twoFactors']
+  /** Stands between the console and the sockets' closes, given the mount's own. */
+  readonly connections?: (
+    real: ConsoleRoutesOptions['connections'],
+  ) => ConsoleRoutesOptions['connections']
 }
 
 async function answered(response: Response | undefined): Promise<ConsoleAnswer> {
@@ -78,24 +86,36 @@ export function signedInAs(account: SignedInAccount, email: string, device: stri
  * through `hub`.
  */
 export async function consoleOnMount(options: ConsoleMountOptions = {}) {
-  const { teardown, passwords, ...mountOptions } = options
+  const { teardown, passwords, twoFactors, connections, ...mountOptions } = options
   const mounted = await mountedOnRealAuth(mountOptions)
   const { deps } = mounted
   const consoleFailures: DataError[] = []
   const hub = hubOver(mounted.local, mounted.clock)
+  // The mount sends no notice of a reset second factor: the console's own goes to the same outbox.
+  const notices = accountServicesOf(mounted).mails
   const routes = consoleRoutes({
     sessions: deps.sessions,
     accounts: new AccountDirectory(mounted.local),
     bans: new AccountBans({ directory: mounted.local, clock: mounted.clock }),
+    twoFactors: (twoFactors ?? ((real) => real))(
+      new AccountTwoFactors({ directory: mounted.local, clock: mounted.clock }),
+    ),
     names: new ProfileNames({ directory: mounted.local, hub }),
     emailChanges: deps.emailChanges,
     passwords: passwords?.(deps.passwords) ?? deps.passwords,
     auth: deps.auth,
-    mails: deps.mails,
+    mails: {
+      confirmEmail: (identity, email, token) => deps.mails.confirmEmail(identity, email, token),
+      accountDeleted: (to) => deps.mails.accountDeleted(to),
+      twoFactorRemoved: (identity) => {
+        mounted.steps.push('two-factor-removed notice')
+        notices.twoFactorRemoved(identity)
+      },
+    },
     limits: deps.limits,
     departure: deps.departure,
     teardown: teardown?.(deps.teardown) ?? deps.teardown,
-    connections: deps.connections,
+    connections: connections?.(deps.connections) ?? deps.connections,
     turns: deps.accounts,
     onFailure: (error) => consoleFailures.push(error),
   })

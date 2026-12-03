@@ -13,6 +13,7 @@ import { surqlPlugin } from '@workspace/data/vite-plugin-surql'
 import { pwa } from './build/pwa'
 import { sizeBudgets } from './build/size-budgets'
 import { stripWasmSourceMaps } from './build/wasm-source-maps'
+import { stripZodJsonSchema } from './build/zod-json-schema'
 
 const MANIFEST_INPUTS = ['contract', 'tests/e2e/scenarios'].map((path) =>
   fileURLToPath(new URL(`../../${path}`, import.meta.url)),
@@ -128,6 +129,7 @@ export default defineConfig(({ mode }) => ({
     uiManifestOnWatch(),
     buildIdentity(),
     stripWasmSourceMaps(),
+    stripZodJsonSchema(),
     pwa(),
     sizeBudgets(),
   ],

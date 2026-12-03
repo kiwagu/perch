@@ -1,7 +1,7 @@
 import { err, ok, type Result, type ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError, fromDriverValue, type LocalDb } from '@workspace/data'
-import { type IdentityId, idSchemas } from '@workspace/ids'
+import { type IdentityId, idSchemas, type TwoFactorId } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { type TenantRole, tenantRole } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
@@ -55,6 +55,11 @@ export interface AccountCard extends ListedAccount {
   readonly lastSeenAt?: Date
   /** Why it was banned, while it is banned and a reason was given. */
   readonly banReason?: string
+  /**
+   * Its second factor while it is on: the key of its two-factor row, which a factor turned off
+   * and on anew does not share; absent while the factor is off.
+   */
+  readonly twoFactor?: TwoFactorId
   /** By key. */
   readonly organisations: readonly AccountOrganisation[]
 }
@@ -81,6 +86,7 @@ const cardAnswer = accountRow.extend({
   has_profile: z.boolean(),
   last_seen: z.date().optional(),
   ban_reason: z.string().optional(),
+  two_factor: idSchemas.two_factor.schema.optional(),
   organisations: z.array(z.object({ key: z.string(), name: z.string(), role: tenantRole })),
 })
 
@@ -152,6 +158,7 @@ export class AccountDirectory {
           hasProfile: row.has_profile,
           ...(row.last_seen === undefined ? {} : { lastSeenAt: row.last_seen }),
           ...(row.ban_reason === undefined ? {} : { banReason: row.ban_reason }),
+          ...(row.two_factor === undefined ? {} : { twoFactor: row.two_factor }),
           organisations: row.organisations,
         }),
       )

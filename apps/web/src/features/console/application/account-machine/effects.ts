@@ -4,6 +4,7 @@ import {
   BAN_CODES,
   CHANGE_EMAIL_CODES,
   REMOVE_CODES,
+  REMOVE_TWO_FACTOR_CODES,
   RENAME_CODES,
   RESEND_VERIFICATION_CODES,
   REVOKE_SESSIONS_CODES,
@@ -24,6 +25,7 @@ export const AREA_ERRORS = {
   'console.account.email.error': 'email',
   'console.account.ban.error': 'ban',
   'console.account.sessions.error': 'sessions',
+  'console.account.two-factor.error': 'twoFactor',
   'console.account.reset.error': 'reset',
   'console.account.verification.error': 'verification',
   'console.account.removal.error': 'removal',
@@ -49,6 +51,7 @@ export const EMAIL_REFUSED = shown('console.account.email.error', CHANGE_EMAIL_C
 export const BAN_REFUSED = shown('console.account.ban.error', BAN_CODES)
 export const UNBAN_REFUSED = shown('console.account.ban.error', UNBAN_CODES)
 export const REVOKE_REFUSED = shown('console.account.sessions.error', REVOKE_SESSIONS_CODES)
+export const TWO_FACTOR_REFUSED = shown('console.account.two-factor.error', REMOVE_TWO_FACTOR_CODES)
 export const RESET_REFUSED = shown('console.account.reset.error', SEND_RESET_CODES)
 export const RESEND_REFUSED = shown('console.account.verification.error', RESEND_VERIFICATION_CODES)
 export const REMOVE_REFUSED = shown('console.account.removal.error', REMOVE_CODES)
@@ -62,6 +65,7 @@ export const EMAIL_CHANGE_SENT = toast('email-change-sent')
 export const BAN_SET = toast('ban-set')
 export const BAN_LIFTED = toast('ban-lifted')
 export const SESSIONS_REVOKED = toast('sessions-revoked')
+export const TWO_FACTOR_REMOVED = toast('two-factor-removed')
 export const RESET_SENT = toast('reset-sent')
 export const VERIFICATION_SENT = toast('verification-sent')
 export const ACCOUNT_REMOVED = toast('account-removed')
@@ -74,6 +78,7 @@ export const CLEAR_NAME_ERROR = errorCleared('console.account.name.error')
 export const CLEAR_EMAIL_ERROR = errorCleared('console.account.email.error')
 export const CLEAR_BAN_ERROR = errorCleared('console.account.ban.error')
 export const CLEAR_SESSIONS_ERROR = errorCleared('console.account.sessions.error')
+export const CLEAR_TWO_FACTOR_ERROR = errorCleared('console.account.two-factor.error')
 export const CLEAR_RESET_ERROR = errorCleared('console.account.reset.error')
 export const CLEAR_VERIFICATION_ERROR = errorCleared('console.account.verification.error')
 export const CLEAR_REMOVAL_ERROR = errorCleared('console.account.removal.error')
