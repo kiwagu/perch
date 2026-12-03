@@ -7,9 +7,43 @@
  * the kernel's answer (`groupRuns`), which no fork or exit in between can mislead; a reading of
  * /proc can, so it only names the processes and finds the ones that joined late. A process that
  * has ended and waits for its parent to collect it (a zombie) runs nothing and is not named.
+ * The group is started behind a gate (`startGated`), so its holder records it before its command
+ * runs.
  */
 
+import { type ChildProcess, spawn } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
+import { Writable } from 'node:stream'
+
+/**
+ * The shell in front of the command: already in its own process group, it waits for the line `go`
+ * on its descriptor 3, then closes the descriptor and becomes the command. Anything else, the
+ * pipe's end when its holder is killed outright included, ends it with the command unstarted.
+ */
+const GATE = 'IFS= read -r go <&3; exec 3<&-; [ "$go" = go ] && exec "$@"'
+
+/** A command started as a process group of its own, held at its gate until `open` says if it goes. */
+export type Gated = { readonly child: ChildProcess; readonly open: (go: boolean) => void }
+
+/** Starts `command` as a process group of its own, waiting at its gate. */
+export function startGated(command: readonly string[]): Gated {
+  const child = spawn('sh', ['-c', GATE, 'stand-lock', ...command], {
+    stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
+    detached: true,
+  })
+  const gate = child.stdio[3]
+
+  gate?.on('error', () => {}) // a stop signal may end the gate first: its exit says so
+
+  return {
+    child,
+    open: (go) => {
+      if (gate instanceof Writable) {
+        gate.end(go ? 'go\n' : '')
+      }
+    },
+  }
+}
 
 /** A process of a group, with its start telling it from a later process with its pid. */
 export type Member = { readonly pid: number; readonly name: string; readonly start: number }

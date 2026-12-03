@@ -26,7 +26,7 @@
  * group with the start of its first process: a refusal quotes the line, and when a holder is
  * killed outright (SIGKILL) while its run goes on, the next run is refused until that group is
  * empty, unless the group's number was taken since by another process. The command starts only
- * once its group is in the file (`GATE`). A run that ends cleanly empties the file.
+ * once its group is in the file (`startGated`). A run that ends cleanly empties the file.
  *
  *   bun tests/e2e/scripts/stand-lock.ts <name> -- <command> [args...]
  *
@@ -34,7 +34,7 @@
  * the command is not found), 75 when the stand is in use, 2 on bad arguments.
  */
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import {
   closeSync,
   constants as files,
@@ -45,9 +45,8 @@ import {
 } from 'node:fs'
 import { constants } from 'node:os'
 import { join } from 'node:path'
-import { Writable } from 'node:stream'
 
-import { groupMembers, groupRuns, startOf } from './process-group'
+import { groupMembers, groupRuns, startGated, startOf } from './process-group'
 import { root } from './stand'
 
 /** The exit code of a run refused because another run of the checkout holds its stand. */
@@ -63,18 +62,8 @@ const STOPPING_EVERY = 100
 /** How long the run may outlive its command before this script says what it waits for. */
 const QUIET_FOR = 2000
 
-/**
- * The command waits in its process group at this gate until the holder, the group recorded,
- * writes `go` to its descriptor 3; a holder killed outright before that ends the gate with the
- * command unstarted, so no moment exists where the command runs and its group is unrecorded.
- */
-const GATE = 'IFS= read -r go <&3; exec 3<&-; [ "$go" = go ] && exec "$@"'
-
-/** The lock held: it keeps its run's group in its file, and lets the stand go. */
-export type HeldLock = {
-  readonly group: (id: number, start: number) => void
-  readonly release: () => void
-}
+/** The lock held: it records its run's group, unless the group's start cannot be read (false). */
+export type HeldLock = { readonly group: (id: number) => boolean; readonly release: () => void }
 
 /** The lock held, or the line of the run that holds it. */
 export type StandLock = HeldLock | { readonly holder: string }
@@ -155,7 +144,15 @@ export function takeStandLock(path: string, name: string): StandLock {
   write(holder)
 
   return {
-    group: (id, start) => write(`${holder}group ${id} ${start}\n`),
+    group: (id) => {
+      const start = startOf(id)
+
+      if (start !== undefined) {
+        write(`${holder}group ${id} ${start}\n`)
+      }
+
+      return start !== undefined
+    },
     release: () => {
       ftruncateSync(file, 0)
       closeSync(file)
@@ -234,27 +231,22 @@ export async function runHolding(
   }
 
   try {
-    const [program = '', ...args] = command
-    const child = spawn('sh', ['-c', GATE, 'stand-lock', program, ...args], {
-      stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
-      detached: true,
-    })
-    const gate = child.stdio[3]
+    const { child, open } = startGated(command)
 
-    gate?.on('error', () => {}) // a stop signal may end the gate first: its exit says so
     group = child.pid
 
-    if (group !== undefined) {
-      lock.group(group, startOf(group) ?? 0)
+    // The command goes only once its group is in the lock file, where the next run looks.
+    const recorded = group !== undefined && lock.group(group)
+
+    if (group !== undefined && !recorded) {
+      console.error(`stand-lock: ${name} could not read its process ${group}, so it does not start`)
     }
 
-    if (gate instanceof Writable) {
-      gate.end('go\n')
-    }
+    open(recorded)
 
     const code = await new Promise<number>((resolve) => {
       child.once('error', (error) => {
-        console.error(`stand-lock: ${program} could not start: ${error.message}`)
+        console.error(`stand-lock: ${name} could not start: ${error.message}`)
         resolve(1)
       })
       child.once('exit', (exit, signal) =>

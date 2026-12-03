@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { groupRuns, startOf } from './process-group'
-import { runLocked, type StandLock, standLockPath, takeStandLock } from './stand-lock'
+import { runHolding, runLocked, type StandLock, standLockPath, takeStandLock } from './stand-lock'
 
 // The runs below start processes of their own, and a loaded host slows them down.
 setDefaultTimeout(20_000)
@@ -136,11 +136,12 @@ if (!('release' in lock)) process.exit(75)
 if (step === 'locked') die()
 process.exit(await runHolding({
   release: lock.release,
-  group: (id, start) => {
+  group: (id) => {
     writeFileSync(${JSON.stringify(groupFile)}, String(id))
     if (step === 'spawned') die()
-    lock.group(id, start)
+    const recorded = lock.group(id)
     if (step === 'recorded') die()
+    return recorded
   },
 }, 'test:e2e', ${JSON.stringify(command)}))`
   const child = spawn('bun', ['-e', source], { stdio: ['ignore', 'ignore', 'pipe'] })
@@ -515,6 +516,23 @@ describe("the e2e stand's lock of a checkout", () => {
       }
     },
   )
+
+  it("never starts the command when its group's start cannot be recorded, and lets the stand go once the group has ended", async () => {
+    const path = fresh('lock')
+    const started = fresh('started')
+    const lock = takeStandLock(path, 'test:e2e')
+
+    if (!('release' in lock)) {
+      throw new Error('stand-lock.spec: a fresh lock was refused')
+    }
+
+    // A group recorded without its start would read later as a number taken anew.
+    const unrecorded = { group: () => false, release: lock.release }
+
+    expect(await runHolding(unrecorded, 'test:e2e', ['touch', started])).toBe(1)
+    expect(existsSync(started)).toBe(false)
+    expect('release' in take(path, 'perf:measure')).toBe(true)
+  })
 
   it('takes the group a holder killed outright recorded for its own, unless its number now belongs to another', () => {
     const path = fresh('lock')

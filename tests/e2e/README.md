@@ -406,7 +406,8 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   kernel reports no process left in the group. The lock is a flock lock (util-linux's `flock`) on
   `e2e-stand.lock` in the checkout's own git directory, which the kernel drops when its holder
   ends; the file keeps the run's group, and the command waits in that group until the holder has
-  recorded it (a holder killed before that leaves the command unstarted and the stand free), so
+  recorded it (a holder killed before that, or one that cannot read the group's start, leaves the
+  command unstarted, and the stand free once that waiting process has ended), so
   when the holder itself is killed outright (`kill -9`, which it cannot pass on) once its command
   runs, its run goes on and the next run is refused, naming the group and its processes, until the group is empty, or
   until its number belongs to another process. Check with
