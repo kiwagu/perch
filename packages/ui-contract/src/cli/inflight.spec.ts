@@ -216,7 +216,10 @@ describe('inflight', () => {
       'claude/y': breakRule,
       // A kind's word with more after it is no kind.
       'features/z': breakRule,
-      docs: breakRule,
+      perf: breakRule,
+      // A kind and more than one area: no area branch's name, old kind or new.
+      'docs/review/draft': breakRule,
+      'feat/review/draft': breakRule,
     })
 
     git(root, 'switch', '--quiet', '--detach', 'experiment/x')

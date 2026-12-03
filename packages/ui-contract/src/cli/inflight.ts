@@ -12,8 +12,20 @@ const HEADS = 'refs/heads/'
 /** The branch the areas land on, by its full ref: a tag of the same name changes nothing. */
 const MAIN = `${HEADS}main`
 
-const isInFlight = (branch: string): boolean =>
-  branch === TRUNK || AREA_KINDS.some((kind) => branch.startsWith(`${kind}/`))
+/**
+ * Whether `branch` is in flight: the trunk, or an area branch's name, one kind of `AREA_KINDS` and
+ * one area joined by one slash. A name with a further slash (`docs/review/draft`) is no area
+ * branch's: no commit is made on it and it does not land under that name, so it refuses no engine
+ * landing.
+ */
+function isInFlight(branch: string): boolean {
+  const [kind = '', area = '', ...more] = branch.split('/')
+
+  return (
+    branch === TRUNK ||
+    ((AREA_KINDS as readonly string[]).includes(kind) && area !== '' && more.length === 0)
+  )
+}
 
 /** The local branches in flight, by name. */
 const branchesOf = (root: string): string[] =>
@@ -115,17 +127,17 @@ function report(branch: string, root: string): { lines: string[]; broken: boolea
 
 /**
  * Loads the contract of every local branch in flight, `contract/trunk` and each branch named
- * `<kind>/<area>` by a kind of `AREA_KINDS`, with the engine at hand, and prints each branch as OK
- * or with its problems; the exit code is 1 when any branch has one. A contract older than the engine passes
- * as long as the engine reads that version, and one cut before the terms file (none, its roles in
- * the vocabulary, and none at its merge base with `main`) passes without it: the branch takes it
- * when it merges `main`. Every rule of the contract check runs, but not the
- * drift of the generated schemas and reference: a branch's copy of them is no part of its
- * contract. A branch with nothing unlanded, whose tree is that of its one merge base with
- * `main`, is left out, printed as such and neither loaded nor counted: it holds nothing `main`
- * lacks, so a stale one, cut from an older `main`, does not refuse an engine landing. A branch
- * whose merge base git cannot give as one is checked like any other. It only reads the refs:
- * nothing is checked out.
+ * `<kind>/<area>`, one kind of `AREA_KINDS` and one area joined by one slash, with the engine at
+ * hand, and prints each branch as OK or with its problems; the exit code is 1 when any branch has
+ * one. A contract older than the engine passes as long as the engine reads that version, and one
+ * cut before the terms file (none, its roles in the vocabulary, and none at its merge base with
+ * `main`) passes without it: the branch takes it when it merges `main`. Every rule of the
+ * contract check runs, but not the drift of the generated schemas and reference: a branch's copy
+ * of them is no part of its contract. A branch with nothing unlanded, whose tree is that of its
+ * one merge base with `main`, is left out, printed as such and neither loaded nor counted: it
+ * holds nothing `main` lacks, so a stale one, cut from an older `main`, does not refuse an engine
+ * landing. A branch whose merge base git cannot give as one is checked like any other. It only
+ * reads the refs: nothing is checked out.
  */
 export function inflight(argv: readonly string[]): number {
   if (argv.length > 0) {
