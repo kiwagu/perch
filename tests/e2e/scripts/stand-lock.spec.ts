@@ -117,6 +117,39 @@ process.exit(await runLocked(${JSON.stringify(path)}, ${JSON.stringify(name)}, $
   return child
 }
 
+/** Where a holder's start may be cut short, in its order. */
+type Step = 'locked' | 'spawned' | 'recorded' | 'running'
+
+/**
+ * Another process that runs `command` under the lock at `path` as `test:e2e` and kills itself
+ * outright (SIGKILL) at `step` of its start: once it holds the lock, once its command's process
+ * group is there but not yet in the lock file, or once it is; at `running` the test kills it. It
+ * writes the group into `groupFile` as soon as it has one.
+ */
+function killedAt(step: Step, path: string, command: readonly string[], groupFile: string) {
+  const source = `import { writeFileSync } from 'node:fs'
+import { runHolding, takeStandLock } from ${JSON.stringify(script)}
+const step = ${JSON.stringify(step)}
+const die = () => process.kill(process.pid, 'SIGKILL')
+const lock = takeStandLock(${JSON.stringify(path)}, 'test:e2e')
+if (!('release' in lock)) process.exit(75)
+if (step === 'locked') die()
+process.exit(await runHolding({
+  release: lock.release,
+  group: (id, start) => {
+    writeFileSync(${JSON.stringify(groupFile)}, String(id))
+    if (step === 'spawned') die()
+    lock.group(id, start)
+    if (step === 'recorded') die()
+  },
+}, 'test:e2e', ${JSON.stringify(command)}))`
+  const child = spawn('bun', ['-e', source], { stdio: ['ignore', 'ignore', 'pipe'] })
+
+  holders.push(child)
+
+  return child
+}
+
 /** The process group the lock file at `path` records for its run, once it does. */
 async function groupIn(path: string): Promise<number> {
   const recorded = () => /^group (\d+) \d+$/m.exec(readFileSync(path, 'utf8'))?.[1]
@@ -429,6 +462,59 @@ describe("the e2e stand's lock of a checkout", () => {
 
     expect('release' in take(path, 'perf:measure')).toBe(true)
   })
+
+  // A start cut short before the holder has recorded its run's group and let the command go
+  // leaves no run: the command never starts, and the next run goes. Once the command runs, its
+  // group is recorded, and the next run is refused while it goes on.
+  it.each([
+    ['locked', false],
+    ['spawned', false],
+    ['recorded', false],
+    ['running', true],
+  ] as const)(
+    'never lets the next run in beside the run of a holder killed outright at its start, %s',
+    async (step, runs) => {
+      const path = fresh('lock')
+      const [started, go, groupFile] = [fresh('started'), fresh('go'), fresh('group')]
+
+      stops.push(go)
+
+      const first = killedAt(
+        step,
+        path,
+        ['sh', '-c', `touch ${started}; ${waitFor(go)}`],
+        groupFile,
+      )
+      const ended = exited(first)
+
+      if (step === 'running') {
+        await until(() => existsSync(started))
+        first.kill('SIGKILL')
+      }
+
+      await ended
+
+      const group = step === 'locked' ? undefined : await pidIn(groupFile)
+
+      groups.push(...(group === undefined ? [] : [group]))
+      // Settled: the command has started, or nothing of the run is left that could start it.
+      await until(() => existsSync(started) || group === undefined || !groupRuns(group))
+
+      const next = take(path, 'perf:measure')
+
+      expect(existsSync(started)).toBe(runs)
+
+      if (runs) {
+        expect(holderOf(next)).toMatch(
+          new RegExp(
+            `^test:e2e \\(pid ${first.pid}, .*\\), whose run goes on without it in process group ${group}: `,
+          ),
+        )
+      } else {
+        expect('release' in next).toBe(true)
+      }
+    },
+  )
 
   it('takes the group a holder killed outright recorded for its own, unless its number now belongs to another', () => {
     const path = fresh('lock')
