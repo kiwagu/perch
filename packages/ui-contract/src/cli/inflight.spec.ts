@@ -208,7 +208,9 @@ describe('inflight', () => {
 
     expect(lines).toContain('contract/trunk: OK (version 1)')
     expect(lines.at(-1)).toBe('inflight: 11 branches, 10 broken')
-  })
+    // Ten branches and eleven contracts read from git: under the hook's parallel run of every
+    // package's tests this outgrows the default 5 s (measured 5.6 s; under 1 s alone).
+  }, 30_000)
 
   it("checks a kind and one area whatever the area, the name check's to judge", () => {
     const result = run(fixtureRepository({ 'docs/Review': breakRule }))
