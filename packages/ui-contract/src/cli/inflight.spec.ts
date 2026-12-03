@@ -210,6 +210,15 @@ describe('inflight', () => {
     expect(lines.at(-1)).toBe('inflight: 11 branches, 10 broken')
   })
 
+  it("checks a kind and one area whatever the area, the name check's to judge", () => {
+    const result = run(fixtureRepository({ 'docs/Review': breakRule }))
+    const lines = result.out.split('\n')
+
+    expect(result.code).toBe(1)
+    expect(lines).toContain('docs/Review: 1 problem')
+    expect(lines.at(-1)).toBe('inflight: 2 branches, 1 broken')
+  })
+
   it('skips the branches outside the flight: main, experiment/*, a detached HEAD and the rest', () => {
     const root = fixtureRepository({
       'experiment/x': breakRule,
