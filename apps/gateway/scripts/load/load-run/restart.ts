@@ -1,7 +1,8 @@
 /**
  * The restart step of a load run: with every device still connected the run stops its gateway,
- * starts a new one on the same port and measures how the devices come back. The devices are raw
- * protocol clients, so each gets the transport's reconnect loop (`reconnect.ts`).
+ * keeps it down for `--restart-down` seconds (none by default), starts a new one on the same port
+ * and measures how the devices come back. The devices are raw protocol clients, so each gets the
+ * transport's reconnect loop (`reconnect.ts`).
  */
 
 import {
@@ -17,12 +18,11 @@ import {
 
 import { liveSims } from './devices'
 import { startGateway, stopGateway } from './gateway'
+import { outage, restartDeadline } from './outage'
 import { pause } from './pacing'
 import { reconnectSim } from './sim-reconnect'
 import { fail, type Restart, type Run, resetCounters } from './state'
 
-/** The step ends this long after the old gateway was stopped, whoever is not back by then. */
-const RESTART_DEADLINE_MS = 120_000
 const RESTART_POLL_MS = 100
 
 /** Waits until no device is waiting to come back, or until `signal` aborts, the deadline. */
@@ -39,11 +39,13 @@ function count(restart: Restart, standing: 'waiting' | 'ended'): number {
 
 /**
  * Restarts the gateway under the devices that are live and measures the return, printing the
- * step's header and row; `undefined`, with a note, when no device is live to be brought back. A
- * timer at the deadline aborts the loops: an open still waiting for its welcome is cancelled and
- * its socket closed, and a welcome after the deadline does not count. A new gateway that does
- * not start throws. The restart stays marked on the run: what the devices receive after it no
- * longer feeds the latency book.
+ * step's header and row; `undefined`, with a note, when no device is live to be brought back.
+ * Once the old gateway has exited the port stays free for the run's down time, then the new
+ * gateway starts. The deadline is set when the down time ends, 120 s after it (after the stop
+ * when there is none), and a timer at it aborts the loops: an open still waiting for its welcome
+ * is cancelled and its socket closed, and a welcome after the deadline does not count. A new
+ * gateway that does not start throws. The restart stays marked on the run: what the devices
+ * receive after it no longer feeds the latency book.
  */
 export async function runRestart(run: Run): Promise<RestartReport | undefined> {
   const old = run.gateway ?? fail('no gateway to restart')
@@ -62,10 +64,12 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
 
   const abort = new AbortController()
   const loops: Promise<void>[] = []
+  const downMs = run.args.restartDown * 1000
   const stoppedAt = performance.now()
   const restart: Restart = {
     devices: new Map(devices.map((sim) => [sim, 'waiting'])),
-    deadlineAt: stoppedAt + RESTART_DEADLINE_MS,
+    // Known once the down time is over; the loops read it as each welcome comes.
+    deadlineAt: Number.POSITIVE_INFINITY,
     failedHellos: 0,
     lastWelcomeAt: undefined,
     onClose: (sim, code) => {
@@ -81,16 +85,25 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
   run.restart = restart
 
   const stopSurrealSamples = readSurreal ? sampleCpu(readSurreal) : undefined
-  const cutoff = setTimeout(() => abort.abort(), RESTART_DEADLINE_MS)
+  let cutoff: ReturnType<typeof setTimeout> | undefined
 
   try {
     // The stop sends its SIGTERM at once: t0 is the instant taken above.
-    await stopGateway(old)
+    const gateway = await outage(
+      {
+        stop: () => stopGateway(old),
+        start: (heldUntil) => {
+          restart.deadlineAt = restartDeadline({ stoppedAt, heldUntil, downMs })
+          cutoff = setTimeout(() => abort.abort(), restart.deadlineAt - performance.now())
 
-    const gateway = await startGateway(run.args, (child) => {
-      run.gateway = child
-      sampled.gateway = sampleCpu(() => procStats(child.pid).cpuSeconds)
-    })
+          return startGateway(run.args, (child) => {
+            run.gateway = child
+            sampled.gateway = sampleCpu(() => procStats(child.pid).cpuSeconds)
+          })
+        },
+      },
+      downMs,
+    )
     const healthyAt = performance.now()
 
     await untilBack(restart, abort.signal)

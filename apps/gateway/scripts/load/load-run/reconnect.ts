@@ -21,8 +21,11 @@ export interface ReconnectOptions {
    * given: its rejection then counts as no failed hello.
    */
   readonly signal: AbortSignal
-  /** The instant (of `now`) after which a welcome is too late: its device is closed, not kept. */
-  readonly until: number
+  /**
+   * The instant (of `now`) after which a welcome is too late: its device is closed, not kept.
+   * Read as each welcome comes, so a deadline set after the loop started holds.
+   */
+  readonly until: () => number
   /** Hears each open that was rejected, an ending close apart: refused, closed or not welcomed. */
   readonly onFailed: (cause: unknown) => void
   /** How long to wait before reconnect `attempt` of a row, the first being 0. */
@@ -58,7 +61,7 @@ export async function reconnect<T extends { close: () => void }>(
       const value = await open(signal)
       const at = now()
 
-      if (signal.aborted || at > until) {
+      if (signal.aborted || at > until()) {
         value.close()
 
         break

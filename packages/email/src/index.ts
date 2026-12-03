@@ -19,4 +19,8 @@ export {
   renderPasswordChangedNotice,
 } from './password-changed-notice.render'
 export { type ResetPasswordMailInput, renderResetPasswordMail } from './reset-password-mail.render'
+export {
+  renderTwoFactorRemovedNotice,
+  type TwoFactorRemovedNoticeInput,
+} from './two-factor-removed-notice.render'
 export { renderVerificationMail, type VerificationMailInput } from './verification-mail.render'

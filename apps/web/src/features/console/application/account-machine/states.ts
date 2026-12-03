@@ -13,6 +13,7 @@ import {
   CLEAR_REMOVAL_ERROR,
   CLEAR_RESET_ERROR,
   CLEAR_SESSIONS_ERROR,
+  CLEAR_TWO_FACTOR_ERROR,
   CLEAR_VERIFICATION_ERROR,
   EMAIL_CHANGE_SENT,
   EMAIL_REFUSED,
@@ -26,6 +27,8 @@ import {
   REVOKE_REFUSED,
   SESSIONS_REVOKED,
   TO_ACCOUNTS,
+  TWO_FACTOR_REFUSED,
+  TWO_FACTOR_REMOVED,
   UNBAN_REFUSED,
   VERIFICATION_SENT,
 } from './effects'
@@ -40,6 +43,7 @@ export type AccountEvent =
   | { readonly type: 'console.account.ban.ban-button'; readonly reason: string }
   | { readonly type: 'console.account.ban.unban-button' }
   | { readonly type: 'console.account.sessions.revoke-button' }
+  | { readonly type: 'console.account.two-factor.remove-button'; readonly factor: string }
   | { readonly type: 'console.account.reset.send-button' }
   | { readonly type: 'console.account.verification.resend-button' }
   | { readonly type: 'console.account.removal.remove-button' }
@@ -56,6 +60,13 @@ function emailInput({ event }: { readonly event: AccountEvent }): { readonly ema
   assertEvent(event, 'console.account.email.send-button')
 
   return { email: event.email }
+}
+
+/** The second factor the card showed when its button was pressed. */
+function factorInput({ event }: { readonly event: AccountEvent }): { readonly factor: string } {
+  assertEvent(event, 'console.account.two-factor.remove-button')
+
+  return { factor: event.factor }
 }
 
 /** The reason the ban form sent, empty for none. */
@@ -152,6 +163,28 @@ export const SESSIONS_REGION = {
           actions: [CLEAR_SESSIONS_ERROR, READ_SECTION, SESSIONS_REVOKED],
         },
         onError: { target: 'idle', actions: [REVOKE_REFUSED, READ_SECTION] },
+      },
+    },
+  },
+} as const
+
+/**
+ * Turns the account's second factor off and removes its passkeys, signing its devices out: the
+ * factor is the one the card showed when its button was pressed, kept while the confirmation asks.
+ */
+export const TWO_FACTOR_REGION = {
+  initial: 'idle',
+  states: {
+    idle: { on: { 'console.account.two-factor.remove-button': { target: 'running' } } },
+    running: {
+      invoke: {
+        src: 'platform.accounts.remove-two-factor',
+        input: factorInput,
+        onDone: {
+          target: 'idle',
+          actions: [CLEAR_TWO_FACTOR_ERROR, READ_SECTION, TWO_FACTOR_REMOVED],
+        },
+        onError: { target: 'idle', actions: [TWO_FACTOR_REFUSED, READ_SECTION] },
       },
     },
   },

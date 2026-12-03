@@ -1,5 +1,5 @@
 /**
- * The ids of the records a routed action names in its path, as a probe needs them: an id of the
+ * The ids of the records a routed action names, as a probe needs them: an id of the
  * right form that no record has, and an id the gateway issued for a record the action may act on,
  * which the action then answers as done. A text of the length an id's bound allows is neither:
  * the gateway issues ids of about 30 characters.
@@ -10,6 +10,7 @@ import {
   identityIdFactory,
   invitationIdFactory,
   passkeyIdFactory,
+  two_factorIdFactory,
 } from '@workspace/ids'
 
 import { passkeyOf } from './platform-passkey'
@@ -69,6 +70,25 @@ const IDS: Readonly<Record<string, Ids>> = {
   },
 }
 
-/** The ids of `action`'s records; none for an action that names no record in its path. */
-export const idsOf = (action: string): Ids | undefined =>
-  IDS[action] ?? (action.startsWith('accounts.') ? account : undefined)
+/**
+ * The ids of a record an action names besides the one in its path, by the action and the
+ * parameter: the second factor the card of `accounts.remove-two-factor` showed, which the probe's
+ * target turned on (`Wire.valid`).
+ */
+const PARAM_IDS: Readonly<Record<string, Readonly<Record<string, Ids>>>> = {
+  'accounts.remove-two-factor': {
+    factor: {
+      unknown: () => two_factorIdFactory.create(),
+      issued: async (_stand, world) => String(world.valid['factor']),
+    },
+  },
+}
+
+/**
+ * The ids of the records `action`'s `param` names: those of the record in its path, or of another
+ * record it names (`PARAM_IDS`); none for an action that names no record.
+ */
+export const idsOf = (action: string, param: string): Ids | undefined =>
+  PARAM_IDS[action]?.[param] ??
+  IDS[action] ??
+  (action.startsWith('accounts.') ? account : undefined)

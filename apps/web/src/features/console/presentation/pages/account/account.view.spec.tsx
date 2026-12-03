@@ -399,6 +399,46 @@ describe('AccountView', () => {
     expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0)
   })
 
+  it('marks an account whose second factor is on, and offers its reset only then', () => {
+    renderView({ account: { ...unaCard, twoFactor: 'tfa_shown' } })
+
+    expect(byId('console.account.two-factor-badge').textContent).toBe('Second factor')
+    expect(byId('console.account.two-factor.remove-button').textContent).toBe(
+      'Reset the second factor',
+    )
+  })
+
+  it('shows no second factor and offers no reset to an account whose factor is off', () => {
+    renderView()
+
+    expect(shown('console.account.two-factor-badge')).toBe(false)
+    expect(shown('console.account.two-factor.remove-button')).toBe(false)
+  })
+
+  it('sends the reset with the factor the card shows when its button is pressed', () => {
+    const { onAct } = renderView({ account: { ...unaCard, twoFactor: 'tfa_shown' } })
+
+    fireEvent.click(byId('console.account.two-factor.remove-button'))
+
+    expect(onAct).toHaveBeenCalledWith({
+      type: 'console.account.two-factor.remove-button',
+      factor: 'tfa_shown',
+    })
+  })
+
+  it.each(['two-factor-changed', 'own-account'] as const)(
+    'shows the second factor error %s in its area, once the factor is gone from the card too',
+    (code) => {
+      renderView({ errors: { twoFactor: code } })
+
+      const error = byId('console.account.two-factor.error')
+
+      expect(error.getAttribute('data-code')).toBe(code)
+      expect(error.textContent).toBe(en[`console.account.action-error.${code}`])
+      expect(shown('console.account.two-factor.remove-button')).toBe(false)
+    },
+  )
+
   it("shows a rename's error in its area once the account has no profile to rename", () => {
     renderView({ account: bartCard, name: 'Bart', errors: { name: 'failed' } })
 

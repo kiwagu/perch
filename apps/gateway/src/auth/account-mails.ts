@@ -8,6 +8,7 @@ import {
   renderEmailChangedNotice,
   renderPasswordChangedNotice,
   renderResetPasswordMail,
+  renderTwoFactorRemovedNotice,
 } from '@workspace/email'
 import type { IdentityId } from '@workspace/ids'
 import { CONTRACT_ROUTES } from '@workspace/kernel'
@@ -32,7 +33,10 @@ export const CONFIRM_EMAIL_PATH = CONTRACT_ROUTES['user.confirm-email']
 /** The front's screen a deletion link opens: its button deletes the account with the link's token. */
 export const DELETE_ACCOUNT_PATH = CONTRACT_ROUTES['user.delete-account']
 
-/** The front's screen that asks for a reset mail, which a password-changed notice links to. */
+/**
+ * The front's screen that asks for a reset mail, which the notices of a changed password and of a
+ * reset second factor link to.
+ */
 export const FORGOT_PASSWORD_PATH = CONTRACT_ROUTES['user.forgot-password']
 
 /** A route of the contract: the front serves a screen there. */
@@ -54,8 +58,8 @@ export interface AccountMailsOptions {
 
 /**
  * The mails about an account that the gateway sends itself: the reset mail, the confirmation of a
- * new email, the deletion mail, and the notices of a changed password, of a changed email and of a
- * deleted account. Each starts at once and returns, so the request that asked for it never waits
+ * new email, the deletion mail, and the notices of a changed password, of a second factor an
+ * operator reset, of a changed email and of a deleted account. Each starts at once and returns, so the request that asked for it never waits
  * for it. Each speaks the account's language: the one its settings name once it has settings, the
  * one it signed up in before; settings that could not be read send nothing
  * (`mail:LOCALE_UNREADABLE`), never a mail in a guessed language. The notice of a deleted account
@@ -97,6 +101,21 @@ export class AccountMails {
   passwordChanged(identity: IdentityId): void {
     this.#start(identity, 'a password-changed notice', (account) =>
       renderPasswordChangedNotice({
+        to: account.email,
+        name: account.name,
+        link: `${this.#options.publicUrl}${FORGOT_PASSWORD_PATH}`,
+        locale: account.locale,
+      }),
+    )
+  }
+
+  /**
+   * The notice to `identity`'s email that an operator turned its second factor off and removed its
+   * passkeys, linking to asking for a new password.
+   */
+  twoFactorRemoved(identity: IdentityId): void {
+    this.#start(identity, 'a two-factor-removed notice', (account) =>
+      renderTwoFactorRemovedNotice({
         to: account.email,
         name: account.name,
         link: `${this.#options.publicUrl}${FORGOT_PASSWORD_PATH}`,

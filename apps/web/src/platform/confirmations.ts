@@ -14,6 +14,7 @@ export const ASKING_CONTROLS: Readonly<Record<string, string>> = {
   'console.account.ban.reason-input': 'accounts-ban',
   'console.account.removal.remove-button': 'accounts-remove',
   'console.account.sessions.revoke-button': 'accounts-revoke-sessions',
+  'console.account.two-factor.remove-button': 'accounts-remove-two-factor',
   'device.list.revoke-button': 'devices-revoke',
   'organisation.members.remove-button': 'organisations-remove',
   'organisation.notes.delete-button': 'note-delete',

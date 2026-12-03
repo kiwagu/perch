@@ -16,7 +16,10 @@ export function accountOf(id: string): IdentityId | undefined {
   return identity.success ? identity.data : undefined
 }
 
-/** Whether `identity` is the operator's own account, which a ban, a sign-out and a removal refuse. */
+/**
+ * Whether `identity` is the operator's own account, which a ban, a sign-out, a reset of the second
+ * factor and a removal refuse.
+ */
 export const isOwnAccount = (operator: Operator, identity: IdentityId): boolean =>
   operator.identity === identity
 

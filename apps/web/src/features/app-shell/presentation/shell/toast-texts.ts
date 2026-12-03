@@ -45,6 +45,7 @@ export const TOAST_TEXTS: ToastWords = {
   'ban-set': { tone: 'success', text: (t) => t('app.shell.toast.ban-set') },
   'ban-lifted': { tone: 'success', text: (t) => t('app.shell.toast.ban-lifted') },
   'sessions-revoked': { tone: 'success', text: (t) => t('app.shell.toast.sessions-revoked') },
+  'two-factor-removed': { tone: 'success', text: (t) => t('app.shell.toast.two-factor-removed') },
   'reset-sent': { tone: 'success', text: (t) => t('app.shell.toast.reset-sent') },
   'verification-sent': { tone: 'success', text: (t) => t('app.shell.toast.verification-sent') },
   'account-removed': { tone: 'success', text: (t) => t('app.shell.toast.account-removed') },

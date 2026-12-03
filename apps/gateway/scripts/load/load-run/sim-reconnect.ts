@@ -62,7 +62,7 @@ export async function reconnectSim(
       ).device,
     {
       signal,
-      until: restart.deadlineAt,
+      until: () => restart.deadlineAt,
       onFailed: () => {
         restart.failedHellos++
       },

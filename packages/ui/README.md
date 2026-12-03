@@ -56,7 +56,7 @@ than its portal or overlay. A control that is not a test target carries a
     or `hide` as its `data-value`, what a click does. Whether the input shows its value is its
     own, never a flow's: the eye is always enabled, the input disabled or not. Only `clears`, how
     many times the screen's flow has emptied the input, hides it on its own: each new count hides
-    it again, the same input and eye keeping their focus.
+    it again, the same input and eye keeping their focus; it passes the count on to its `Input`.
   - `navItemVariants`: the classes of a navigation item, active or not.
 - `./field-facts`: what the kit's fields take from the app: what their element says nothing of,
   and a `required` that wins over the element's own.
@@ -95,7 +95,13 @@ than its portal or overlay. A control that is not a test target carries a
   says which through `UnsavedInputScope`'s `stores(anchor)`, read with `useStoresValue()`;
   without it (or outside a scope), for an anchor it does not store, or for a field without an
   anchor, a field is never `saved`. The saved value lives in the field alone: a remount starts
-  with none, and the app giving another value clears it. `Form` takes `marksState` (true when
+  with none, and the app giving another value clears it. A controlled field the screen's flow
+  empties takes `clears`, how many times it did, beside the emptied `value` the flow gives it
+  (`Input` passes it to `useTracksInput`; an uncontrolled field keeps its baseline): at each new
+  count that value is the app's, even when it equals the field's own last change (an erase the
+  person made first), its saved value goes, and a submit that began before the count marks
+  nothing in that field (it still marks the form's other fields), so a field emptied while its
+  save ran holds no unsaved input. `Form` takes `marksState` (true when
   left out) for all its fields, and `useMarksState(own, anchor)` gives a field its own say, else
   its facts' (`./field-facts`, by its anchor), else its form's, else true; `useHoldsInput(own,
   anchor)` gives its own say, else its facts', else true. `Input`, `Textarea`, `Select` and
