@@ -172,6 +172,19 @@ describe('activityCoverage', () => {
 
     expect(walkedIn(contract)).toEqual([2])
   })
+  it('keeps the devices named together for a text that names no device', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On device C, open [/sample/$key]',
+      'On devices D onward, open [/other]',
+      'On devices C onward in turn, wait',
+      'Follow [sample.home-link]',
+    ])
+
+    scenarioIn(contract).devices = { A: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(
       walkedIn(
