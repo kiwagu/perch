@@ -16,7 +16,7 @@ const FILE = 'tests/e2e/scenarios/sample/base/thing.md'
 
 /** The problem of a group, at the letter `group`, that no step sizes. */
 const unsizedOf = (group: string): string =>
-  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and ends at an invariant's count: , until <words> [invariant:<name>.<value>] <words>`
+  `${FILE}:1: devices["${group}+"]: the group ${group}+ is sized by one step that opens with "On devices <X> onward", X at or before ${group}, and ends at an invariant's count and the devices it counts: , until <words> [invariant:<name>.<value>] <words>: <letters> and <X> onward`
 
 /** The sample with a further binding of its screen, at `/sample/$key/edit`, beside its first. */
 function withFurtherBinding(): Contract {
@@ -383,6 +383,83 @@ describe('scenariosProblems', () => {
       alone('steps[2]', 'D'),
       alone('steps[3]', 'G'),
       alone('expected[0]', 'F'),
+    ])
+  })
+  it('sizes the group at the contract value by the devices its step counts, one device at least', () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+    const counting = (limit: number): void => {
+      contract.screens.platform.invariants = {
+        'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit } },
+      }
+    }
+    const sizing = (list: string): string =>
+      `On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are${list}`
+
+    counting(3)
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+    scenario.steps = [sizing(': A and C onward')]
+
+    expect(printed(contract)).toEqual([])
+
+    counting(2)
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: sizes the group D+ to 0 devices: [invariant:seat-limit.limit] is 2, less the 2 devices the step counts before the group (A, C); a group holds one device at least`,
+    ])
+
+    counting(3)
+    scenario.steps = [sizing(': A and C')]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: counts no "<X> onward", X at or before D: the count says nothing of the group D+`,
+    ])
+
+    scenario.steps = [sizing(': every other device')]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: ends its count at "every other device", no list of the devices it counts: letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D`,
+    ])
+
+    scenario.steps = [sizing(': A, E and C onward')]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: counts device E alone, inside the group D+: the count reaches the group as "<X> onward", X at or before D`,
+    ])
+  })
+  it('reads a sizing step that lists no counted devices, the form before the list, with no size', () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+
+    contract.screens.platform.invariants = {
+      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 1 } },
+    }
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+    scenario.steps = [
+      'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are',
+    ]
+
+    expect(printed(contract)).toEqual([])
+  })
+  it('reads a range or a list of letters whole, and refuses one that reaches into the group', () => {
+    const contract = sampleContract()
+    const scenario = firstScenario(contract)
+
+    contract.screens.platform.invariants = {
+      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 4 } },
+    }
+    scenario.devices = { A: 'member', B: 'member', 'C+': 'member' }
+    scenario.steps = [
+      'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are: A and C onward',
+      'Take devices A to K offline',
+      'Take devices A and B offline',
+      'Take devices A to B offline',
+      'Bring devices B and E back online',
+    ]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[1]: names devices C to K alone, inside the group C+: its devices are named only together, as "devices C onward"`,
+      `${FILE}:1: steps[4]: names device E alone, inside the group C+: its devices are named only together, as "devices C onward"`,
     ])
   })
   it('resolves a place named by a screen that has a binding', () => {

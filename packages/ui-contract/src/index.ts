@@ -245,9 +245,15 @@ export {
   routeTree,
 } from './routes'
 export {
+  type Counted,
+  type CountedInvariants,
+  countClauseOf,
+  countedIn,
+  countValueOf,
   formatScenario,
   GROUP_MARK,
   groupOf,
+  groupSizeOf,
   letterOf,
   namedAloneIn,
   onwardFrom,
@@ -260,6 +266,7 @@ export {
   type ScenarioProblem,
   scenarioHeaderSchema,
   scenarioSchema,
+  sizingOf,
   sizingStepsOf,
   stopCountOf,
 } from './scenarios'

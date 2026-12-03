@@ -1,4 +1,5 @@
 export {
+  countClauseOf,
   GROUP_MARK,
   groupOf,
   letterOf,
@@ -8,6 +9,14 @@ export {
   stopCountOf,
 } from './cast'
 export { formatScenario } from './format'
+export {
+  type Counted,
+  type CountedInvariants,
+  countedIn,
+  countValueOf,
+  groupSizeOf,
+  sizingOf,
+} from './group-size'
 export { type ScenarioHeader, scenarioHeaderSchema } from './header'
 export { parseScenario, type ScenarioProblem } from './parse'
 export { type Reference, referencesIn } from './references'

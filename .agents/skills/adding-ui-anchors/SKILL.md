@@ -132,8 +132,9 @@ code and the tests follow; the checks hold them to the contract.
    bracket references: a place by its screen's id, `[screen:<screen>]`, never by its path (only a
    screen's further binding, which no id names, is written `[/path]`); a number an invariant
    declares by its count, `[invariant:<name>.<value>]`, and a cast that fills it as a group of
-   devices, `D+`, sized by the step that names them together (`On devices <X> onward ..., until
-   [invariant:<name>.<value>] ...`);
+   devices, `D+`, sized by the step that names them together and lists the devices its count
+   covers (`On devices <X> onward ..., until [invariant:<name>.<value>] ...: A and C onward`), the
+   size the engine's `groupSizeOf` and never a number in the step or the test;
    write the anchor first, then its code, state or value
    (`contract/REFERENCE.md#rule-scenario-brackets`,
    `contract/REFERENCE.md#rule-scenario-format`). When it cannot be written from the contract,

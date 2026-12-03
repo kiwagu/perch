@@ -135,10 +135,14 @@ links to as `contract/REFERENCE.md#<slug>`.
   - `referencesIn(text)`: the bracket references of a scenario's text, in the order the text
     writes them (`contract/REFERENCE.md#rule-scenario-brackets`).
   - A scenario's cast and its group (`D+`): `GROUP_MARK`, `letterOf(key)`, `groupOf(devices)`,
-    `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`), `stopCountOf(text)`
-    (the invariant's count its `until` clause ends at), `sizingStepsOf(scenario)` and
-    `namedAloneIn(text, group)`, shared by the check, the parser, the coverage's walk and the
-    scaffold
+    `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`),
+    `countClauseOf(text)` and `stopCountOf(text)` (the invariant's count its `until` clause ends
+    at, and the devices it counts after its `:`), `sizingStepsOf(scenario)` and
+    `namedAloneIn(text, group)` (a range or a list of letters read whole), shared by the check,
+    the parser, the coverage's walk and the scaffold; and the group's size
+    (`scenarios/group-size.ts`): `countedIn(list)`, `sizingOf(devices, step, value)` (the size or
+    why there is none), `countValueOf(count, invariants)` and `groupSizeOf(scenario, invariants)`,
+    which the check and the e2e tests read, so the size is computed once and written nowhere
     (`contract/REFERENCE.md#rule-scenario-format`).
   - The contract check: `checkContract(root)` loads the contract files, the activities and the
     scenarios (stopping at their own problems), then runs the cross-checks, `schemaDrift`,
