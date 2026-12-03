@@ -181,12 +181,60 @@ describe('inflight', () => {
     expect(result.out.split('\n').at(-1)).toBe('inflight: 2 branches, 0 broken')
   })
 
-  it('skips the branches outside the flight: main, experiment/* and the rest', () => {
+  it('checks an area branch of every kind of work a name may give it', () => {
+    const kinds = [
+      'feat',
+      'feature',
+      'fix',
+      'chore',
+      'docs',
+      'refactor',
+      'perf',
+      'test',
+      'build',
+      'ci',
+    ]
+    const root = fixtureRepository(
+      Object.fromEntries(kinds.map((kind) => [`${kind}/area`, breakRule] as const)),
+    )
+    const result = run(root)
+    const lines = result.out.split('\n')
+
+    expect(result.code).toBe(1)
+
+    for (const kind of kinds) {
+      expect(lines).toContain(`${kind}/area: 1 problem`)
+    }
+
+    expect(lines).toContain('contract/trunk: OK (version 1)')
+    expect(lines.at(-1)).toBe('inflight: 11 branches, 10 broken')
+    // Ten branches and eleven contracts read from git: under the hook's parallel run of every
+    // package's tests this outgrows the default 5 s (measured 5.6 s; under 1 s alone).
+  }, 30_000)
+
+  it("checks a kind and one area whatever the area, the name check's to judge", () => {
+    const result = run(fixtureRepository({ 'docs/Review': breakRule }))
+    const lines = result.out.split('\n')
+
+    expect(result.code).toBe(1)
+    expect(lines).toContain('docs/Review: 1 problem')
+    expect(lines.at(-1)).toBe('inflight: 2 branches, 1 broken')
+  })
+
+  it('skips the branches outside the flight: main, experiment/*, a detached HEAD and the rest', () => {
     const root = fixtureRepository({
       'experiment/x': breakRule,
       'claude/y': breakRule,
-      'feature/z': breakRule,
+      // A kind's word with more after it is no kind.
+      'features/z': breakRule,
+      perf: breakRule,
+      // A kind and more than one area: no area branch's name, old kind or new.
+      'docs/review/draft': breakRule,
+      'feat/review/draft': breakRule,
     })
+
+    git(root, 'switch', '--quiet', '--detach', 'experiment/x')
+
     const result = run(root)
 
     expect(result).toMatchObject({ code: 0, err: '' })

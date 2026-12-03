@@ -183,6 +183,7 @@ export {
 } from './files'
 export {
   type ActivityCoverage,
+  AREA_KINDS,
   activityCoverage,
   type BoundMember,
   CONTROL_TAGS,
