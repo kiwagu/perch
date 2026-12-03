@@ -182,13 +182,14 @@ function runs(pid: number): boolean {
 
 /**
  * A run that hands itself on from process to process, each starting the next and ending at
- * once, until the file `stop` appears: a reading of /proc may catch none of them.
+ * once, until the file `stop` appears: a reading of /proc may catch none of them. Each process
+ * touches `started`, so a test knows the run has begun.
  */
-function handingOn(stop: string): string[] {
+function handingOn(stop: string, started: string): string[] {
   const relay = fresh('relay')
 
   stops.push(stop)
-  writeFileSync(relay, `[ -e ${stop} ] && exit 0\nsh ${relay} &\n`)
+  writeFileSync(relay, `touch ${started}\n[ -e ${stop} ] && exit 0\nsh ${relay} &\n`)
 
   return ['sh', relay]
 }
@@ -377,11 +378,12 @@ describe("the e2e stand's lock of a checkout", () => {
 
   it('holds the stand while its run hands itself on from process to process after its command has ended', async () => {
     const path = fresh('lock')
-    const stop = fresh('stop')
-    const first = holder(path, 'test:e2e', handingOn(stop))
+    const [stop, started] = [fresh('stop'), fresh('started')]
+    const first = holder(path, 'test:e2e', handingOn(stop, started))
     const ended = exited(first)
 
     await groupIn(path)
+    await until(() => existsSync(started))
     await Bun.sleep(1500)
 
     expect(first.exitCode).toBeNull()
@@ -444,10 +446,12 @@ describe("the e2e stand's lock of a checkout", () => {
 
   it('refuses the next run while the run of a holder killed outright hands itself on from process to process', async () => {
     const path = fresh('lock')
-    const stop = fresh('stop')
-    const first = holder(path, 'test:e2e', handingOn(stop))
+    const [stop, started] = [fresh('stop'), fresh('started')]
+    const first = holder(path, 'test:e2e', handingOn(stop, started))
     const group = await groupIn(path)
 
+    // The group is recorded before its command goes: killed in between, the holder leaves no run.
+    await until(() => existsSync(started))
     first.kill('SIGKILL')
     await exited(first)
 
@@ -496,7 +500,14 @@ describe("the e2e stand's lock of a checkout", () => {
       await ended
 
       const group = step === 'locked' ? undefined : await pidIn(groupFile)
+      // What the killed holder left in the lock file: its own line, and its group once recorded.
+      const [line = '', , record = ''] = readFileSync(path, 'utf8').split('\n')
 
+      expect(first.signalCode).toBe('SIGKILL')
+      expect(line).toStartWith(`test:e2e (pid ${first.pid}, since `)
+      expect(record).toMatch(
+        step === 'recorded' || step === 'running' ? new RegExp(`^group ${group} \\d+$`) : /^$/,
+      )
       groups.push(...(group === undefined ? [] : [group]))
       // Settled: the command has started, or nothing of the run is left that could start it.
       await until(() => existsSync(started) || group === undefined || !groupRuns(group))
