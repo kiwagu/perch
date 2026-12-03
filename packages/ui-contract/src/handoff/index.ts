@@ -1,4 +1,5 @@
 export { type ActivityCoverage, activityCoverage } from './activities'
+export { AREA_KINDS } from './area-branches'
 export { contractAt } from './contract-at'
 export { CONTROL_TAGS, type ControlPlace, type Controls, countControls } from './controls'
 export {

@@ -181,12 +181,46 @@ describe('inflight', () => {
     expect(result.out.split('\n').at(-1)).toBe('inflight: 2 branches, 0 broken')
   })
 
-  it('skips the branches outside the flight: main, experiment/* and the rest', () => {
+  it('checks an area branch of every kind of work a name may give it', () => {
+    const kinds = [
+      'feat',
+      'feature',
+      'fix',
+      'chore',
+      'docs',
+      'refactor',
+      'perf',
+      'test',
+      'build',
+      'ci',
+    ]
+    const root = fixtureRepository(
+      Object.fromEntries(kinds.map((kind) => [`${kind}/area`, breakRule] as const)),
+    )
+    const result = run(root)
+    const lines = result.out.split('\n')
+
+    expect(result.code).toBe(1)
+
+    for (const kind of kinds) {
+      expect(lines).toContain(`${kind}/area: 1 problem`)
+    }
+
+    expect(lines).toContain('contract/trunk: OK (version 1)')
+    expect(lines.at(-1)).toBe('inflight: 11 branches, 10 broken')
+  })
+
+  it('skips the branches outside the flight: main, experiment/*, a detached HEAD and the rest', () => {
     const root = fixtureRepository({
       'experiment/x': breakRule,
       'claude/y': breakRule,
-      'feature/z': breakRule,
+      // A kind's word with more after it is no kind.
+      'features/z': breakRule,
+      docs: breakRule,
     })
+
+    git(root, 'switch', '--quiet', '--detach', 'experiment/x')
+
     const result = run(root)
 
     expect(result).toMatchObject({ code: 0, err: '' })

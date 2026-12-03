@@ -2,13 +2,10 @@
 
 import { contractProblems, editionOf, isBeforeTerms } from '../check'
 import { formatProblem, TERMS_FILE } from '../files'
-import { contractAt, git } from '../handoff'
+import { AREA_KINDS, contractAt, git } from '../handoff'
 
 /** The branch of the business layer; it is in flight beside the areas' branches. */
 const TRUNK = 'contract/trunk'
-
-/** The areas' branches in flight; every other branch, `experiment/*` among them, is not one. */
-const AREAS = ['feat/', 'fix/', 'chore/', 'refactor/'] as const
 
 const HEADS = 'refs/heads/'
 
@@ -16,7 +13,7 @@ const HEADS = 'refs/heads/'
 const MAIN = `${HEADS}main`
 
 const isInFlight = (branch: string): boolean =>
-  branch === TRUNK || AREAS.some((area) => branch.startsWith(area))
+  branch === TRUNK || AREA_KINDS.some((kind) => branch.startsWith(`${kind}/`))
 
 /** The local branches in flight, by name. */
 const branchesOf = (root: string): string[] =>
@@ -117,9 +114,9 @@ function report(branch: string, root: string): { lines: string[]; broken: boolea
 }
 
 /**
- * Loads the contract of every local branch in flight, `contract/trunk` and `feat/*`, `fix/*`,
- * `chore/*` and `refactor/*`, with the engine at hand, and prints each branch as OK or with its
- * problems; the exit code is 1 when any branch has one. A contract older than the engine passes
+ * Loads the contract of every local branch in flight, `contract/trunk` and each branch named
+ * `<kind>/<area>` by a kind of `AREA_KINDS`, with the engine at hand, and prints each branch as OK
+ * or with its problems; the exit code is 1 when any branch has one. A contract older than the engine passes
  * as long as the engine reads that version, and one cut before the terms file (none, its roles in
  * the vocabulary, and none at its merge base with `main`) passes without it: the branch takes it
  * when it merges `main`. Every rule of the contract check runs, but not the

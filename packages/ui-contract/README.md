@@ -272,6 +272,10 @@ links to as `contract/REFERENCE.md#<slug>`.
     `DescriptionChange`s `{ place, before?, after? }` (`contract/REFERENCE.md#rule-description-places`);
     `formatChanges(changes)` prints the block a change hands over
     (`contract/REFERENCE.md#rule-hand-over`).
+  - `AREA_KINDS` (`handoff/area-branches.ts`): the kinds of work an area branch is named by,
+    `<kind>/<area>` (feat, feature, fix, chore, docs, refactor, perf, test, build, ci), the kinds
+    the repository's branch-name check allows; `contract:inflight` checks each local branch named
+    by one of them.
   - The coverage note: `modelCoverage(contract)` (`ModelCoverage`, `BoundMember`),
     `activityCoverage(contract)` (`ActivityCoverage`), `countControls(text, file)` (`CONTROL_TAGS`,
     `ControlPlace`), `measureCoverage(root)` (`FEATURES_DIR`, `UI_KIT_DIR`, `UI_KIT_MODULE`,
@@ -404,8 +408,8 @@ links to as `contract/REFERENCE.md#<slug>`.
   carries the output of
   `bun run contract:diff main` in its description.
 - From the root: `bun run contract:inflight` (`ui-contract inflight`: the contract of
-  `contract/trunk` and of each local `feat/*`, `fix/*`, `chore/*` and `refactor/*` branch, loaded
-  with this engine from the refs alone, each printed as OK or with its problems; exits 1 when any
+  `contract/trunk` and of each local area branch, named `<kind>/<area>` by a kind of `AREA_KINDS`,
+  loaded with this engine from the refs alone, each printed as OK or with its problems; exits 1 when any
   has one; a branch whose tree is that of its one merge base with `main`, so with nothing `main`
   lacks, is left out as `<branch>: nothing unlanded, left out` and counted apart in the summary;
   one with several merge bases, none, or a failing git call is checked). Not part of

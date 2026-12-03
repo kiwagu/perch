@@ -37,8 +37,9 @@
  *     activities with the transitions changed in each: the hand-over block of a change, or the
  *     changes as JSON.
  *   ui-contract inflight
- *     loads the contract of `contract/trunk` and of every local branch named `feat/*`, `fix/*`,
- *     `chore/*` or `refactor/*` with this engine, reading the refs only, and prints each branch
+ *     loads the contract of `contract/trunk` and of every local area branch, named
+ *     `<kind>/<area>` by a kind of work (feat, feature, fix, chore, docs, refactor, perf, test,
+ *     build, ci), with this engine, reading the refs only, and prints each branch
  *     as OK or with the problems the rules find in it (a contract that does not load is its
  *     problem; a branch without `contract/` has none to break); exits 1 when any branch has
  *     one. A contract older than this engine passes while the engine reads that version. A
