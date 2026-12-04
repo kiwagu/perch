@@ -2,14 +2,14 @@ import { describe, expect, it } from 'bun:test'
 
 import type { Scenario } from '@workspace/ui-contract'
 
-import { groupSizeIn } from './cast-group'
+import { sizingBrowsersIn } from './cast-group'
 
-/** A scenario of the cast A, C, D+ whose one step ends its count with `list`. */
-const scenario = (list: string): Scenario => ({
+/** A scenario of the cast `devices` whose one step, opening on C onward, ends its count with `list`. */
+const scenario = (devices: Scenario['devices'], list: string): Scenario => ({
   id: 'sample/flows/seats',
   title: 'Seats',
   tags: ['full'],
-  devices: { A: 'member', C: 'member', 'D+': 'member' },
+  devices,
   where: '[screen:sample]',
   data: {},
   scenario: 'Every seat is taken.',
@@ -18,19 +18,31 @@ const scenario = (list: string): Scenario => ({
 })
 
 const INVARIANTS = { 'seat-limit': { values: { limit: 5 } } }
+const source = (devices: Scenario['devices'], list = ': A and C onward') => ({
+  scenarios: [scenario(devices, list)],
+  invariants: INVARIANTS,
+})
 
-describe('groupSizeIn', () => {
-  it("reads the group's size at the contract's value", () => {
-    const source = { scenarios: [scenario(': A and C onward')], invariants: INVARIANTS }
+describe('sizingBrowsersIn', () => {
+  it('counts every browser the sizing step signs in, its group as many as the engine sizes it', () => {
+    expect(
+      sizingBrowsersIn('sample/flows/seats', source({ A: 'member', C: 'member', 'D+': 'member' })),
+    ).toBe(4)
+  })
+  it('counts the same browsers wherever the cast splits the group from the letters it names', () => {
+    const split = { A: 'member', C: 'member', D: 'member', 'E+': 'member' }
 
-    expect(groupSizeIn('sample/flows/seats', source)).toBe(3)
+    expect(sizingBrowsersIn('sample/flows/seats', source(split))).toBe(4)
   })
   it('fails at setup for a scenario it lacks or whose group the engine sizes not', () => {
     expect(() =>
-      groupSizeIn('sample/flows/gone', { scenarios: [], invariants: INVARIANTS }),
+      sizingBrowsersIn('sample/flows/gone', { scenarios: [], invariants: INVARIANTS }),
     ).toThrow('no scenario sample/flows/gone')
     expect(() =>
-      groupSizeIn('sample/flows/seats', { scenarios: [scenario('')], invariants: INVARIANTS }),
+      sizingBrowsersIn(
+        'sample/flows/seats',
+        source({ A: 'member', C: 'member', 'D+': 'member' }, ''),
+      ),
     ).toThrow('the engine reads no size of the group of sample/flows/seats')
   })
 })
