@@ -29,3 +29,6 @@ most once at a time.
 
 - `bun run test`, `bun run typecheck`, `bun run lint`: the specs on an embedded database and a
   manual clock, and the process's refusal of an invalid environment.
+- `bun run test:db`: the worker on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
+  at the repository root), in a namespace of its own, as its own database user: the schema wait,
+  a start with no gateway, two workers side by side, a job a stopped worker held.
