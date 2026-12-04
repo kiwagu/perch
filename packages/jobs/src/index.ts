@@ -1,3 +1,17 @@
+export type {
+  AttemptContext,
+  JobDone,
+  JobHandler,
+  RegisteredJobHandler,
+} from './application/job-handler'
+export { JobHandlers } from './application/job-handlers'
+export { JobKindTakenException } from './application/job-kind-taken.exception'
+export type {
+  ClaimedJob,
+  ExpiredJob,
+  JobEnding,
+  JobStore,
+} from './application/job-store.port'
 export { afterExpiry } from './domain/expiry-outcome.rule'
 export { afterFailure } from './domain/failure-outcome.rule'
 export {
