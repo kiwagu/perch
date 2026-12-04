@@ -36,6 +36,13 @@ describe('namedAloneIn', () => {
     expect(namedAloneIn('On devices E and every other device, wait', 'D')).toEqual(['E'])
     expect(namedAloneIn('On device D onward, wait', 'D')).toEqual(['D'])
   })
+  it('reads a letter that punctuation ends, a hyphen or a dash included', () => {
+    expect(namedAloneIn('Check that device D-specific notifications are gone', 'D')).toEqual(['D'])
+    expect(namedAloneIn('Bring device D--the first of the group--back online', 'D')).toEqual(['D'])
+    expect(namedAloneIn("Read device E's page, then device F: it shows", 'D')).toEqual(['E', 'F'])
+    expect(namedAloneIn('Take devices D-onward offline', 'D')).toEqual(['D'])
+    expect(namedAloneIn('Take device D1 offline', 'D')).toEqual([])
+  })
   it("judges each item's onward by its own noun", () => {
     expect(namedAloneIn('On device A and devices D onward, reload the page', 'D')).toEqual([])
     expect(namedAloneIn('On devices A and device D onward, reload the page', 'D')).toEqual(['D'])

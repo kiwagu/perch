@@ -26,11 +26,14 @@ interface Item {
 /** A noun at a position, its plural `s` captured. */
 const NOUN = /(?:[Dd]evice|[Bb]rowser)(s?) /y
 
-/** An item at a position: a letter, or a range of two, each a word of its own. */
-const ITEM = /([A-Z])(?: (?:to|through) ([A-Z]))?(?![\w-])/y
+/**
+ * An item at a position: a letter, or a range of two, each a word of its own, which punctuation
+ * may end (`D-specific`, `D--`, `E's`, `F:`) but no letter or digit (`D1`).
+ */
+const ITEM = /([A-Z])(?: (?:to|through) ([A-Z]))?(?!\w)/y
 
 /** `onward` at a position, as a word. */
-const ONWARD = / onward(?![\w-])/y
+const ONWARD = / onward(?!\w)/y
 
 /** A join at a position. */
 const JOIN = /,? and |,? or |, /y
@@ -128,8 +131,9 @@ const aloneIn = ({ from, to, range, plural, onward }: Item, group: string): stri
 /**
  * The devices of the group, at and after `group`, that a text names alone, once each, in order:
  * a letter (`device D`, `Device E:`, `browser E`, `devices E`, `devices E onward` past the group's
- * own letter, `device D onward`) or the part of a range inside the group (`D to K` of
- * `devices C to K`, of `devices K to C`, of `devices C through K`, of `devices D to D onward`). A
+ * own letter, `device D onward`, `device D-specific`) or the part of a range inside the group
+ * (`D to K` of `devices C to K`, of `devices K to C` or of `devices C through K`; `D` of
+ * `devices D to D onward`, a range that `onward` never makes together). A
  * list is read whole, each item judged by its own noun (`devices B and E`, `devices A, B, or E`,
  * `devices A and C to K`, `device A and devices D onward`); only `devices <group> onward` and an
  * onward phrase from before it name the group's devices together.
