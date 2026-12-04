@@ -154,8 +154,10 @@ and one file per policy (`profile-name.policy.ts`, `profile-bio.policy.ts`,
   them (`section-read.ts`: from the moment a read is asked the section shows `loading`, so no
   earlier answer is shown as current: the badge and the actions wait for the read, while the
   password field with its eye is the idle state's and shows whatever the read says, as do the
-  codes and the key, which the flow's state shows; the field starts over, hidden, at each of the
-  flow's `clear`s of it, never at a read),
+  codes and the key, which the flow's state shows; at each of the flow's `clear`s of the field
+  that leaves the password step on screen (turning it off, a request that found it changed) the
+  same field hides what it holds again, keeping its focus, and never at a read; a start or a
+  renewal that succeeds moves on to the key or the codes, and the field goes with the step),
   its screen's flow run as
   its machine (`application/settings/settings-machine/`: the theme, language, password, email,
   two-factor, passkey-add, passkey-remove and deletion regions of one parallel state, `machine.ts`

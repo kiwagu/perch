@@ -4,7 +4,8 @@
  * runs Playwright with the given arguments in a network namespace of its own
  * (`isolated-network.ts`), so no container started or stopped on the host aborts the browser's
  * requests, and exits with its code. The stand stays up between runs, so `mcproc logs e2e` shows
- * what the tests saw. `bun run test:e2e` runs this script through `mcproc exec` with a 4G memory
+ * what the tests saw. `bun run test:e2e` runs this script under the checkout's stand lock
+ * (`stand-lock.ts`, one run at a time in a checkout) and through `mcproc exec` with a 4G memory
  * lease (the build and the browsers wait their turn when the host is full) and with E2E_BASE_URL,
  * which Playwright reads, set to this checkout's front, and MAILBOX_URL to its mailbox.
  *

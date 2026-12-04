@@ -557,8 +557,12 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   manifest names; a commit or a new version rebuilds, so the bundle and the manifest stay one
   build. Every build also strips the `sourceMappingURL` custom section from the WASM it emits
   (`build/wasm-source-maps.ts`, in the main and the worker bundles): loro-crdt ships its module
-  naming a source map on a CDN, which DevTools would ask for and the front's policy block. And
-  every build writes the web app manifest and the service worker (`build/pwa.ts`,
+  naming a source map on a CDN, which DevTools would ask for and the front's policy block. Every
+  build leaves Zod's JSON-schema generator out of the main bundle (`build/zod-json-schema.ts`),
+  as nothing the browser runs uses it: its two modules give way to stand-ins with the same
+  exports, which fail with a message naming that file where a JSON schema would be written and
+  keep what Zod reads without writing one (a schema's bounds, its standard schema); the engine's
+  command line still writes the contract's JSON schemas, under Bun. And every build writes the web app manifest and the service worker (`build/pwa.ts`,
   `vite-plugin-pwa`): the icons are `public/icon.svg` with its PNG sizes; the worker caches the
   page (as `/offline-shell`, an address nothing links to) and its hashed scripts and styles when
   it installs, answers a page load from the network and only offline from that cached page,

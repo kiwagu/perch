@@ -49,6 +49,7 @@ const caraCard = {
   hasProfile: false,
   lastSeenAt: null,
   banReason: null,
+  twoFactor: null,
   organisations: [{ key: 'acme', name: 'Acme', role: CONTRACT_ROLES.admin }],
 }
 
@@ -142,6 +143,18 @@ describe('accountsApi', () => {
       lastSeenAt: new Date('2026-10-18T09:30:00.000Z'),
       banReason: 'spam',
     })
+  })
+
+  it('reads the second factor the account has on, and none while it is off', async () => {
+    const on = fakeFetch(respond(200, { account: { ...caraCard, twoFactor: 'tfa_shown' } }))
+    const off = fakeFetch(respond(200, { account: caraCard }))
+
+    expect((await api(on.fetcher).client.read(cara))._unsafeUnwrap()).toMatchObject({
+      twoFactor: 'tfa_shown',
+    })
+    expect((await api(off.fetcher).client.read(cara))._unsafeUnwrap()).not.toHaveProperty(
+      'twoFactor',
+    )
   })
 
   it("fails with each action's own codes: account-gone for a read, not-operator for both", async () => {

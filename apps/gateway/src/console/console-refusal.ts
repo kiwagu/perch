@@ -19,6 +19,7 @@ export type ConsoleRefusalCode =
   | 'last-admin'
   | 'email-taken'
   | 'verified-before'
+  | 'two-factor-changed'
   | 'failed'
   | 'rate-limited'
 
@@ -47,15 +48,24 @@ export function refused(code: PlainRefusalCode): ConsoleRefusal {
  * rules 400 (a name empty or too long, a text that is no email), an account that is no operator
  * 403, an account no longer there 404, an action the account's state refuses 409 (one on the
  * operator's own account, as an admin's on itself, `self`; the only admin of an organisation with
- * other members; an email an account holds; an email verified before; a name with no profile to
- * carry it), a mail past its allowance 429.
+ * other members; an email an account holds; an email verified before; a second factor that is off
+ * or is not the one the card showed; a name with no profile to carry it), a mail past its
+ * allowance 429.
  */
 export function refusalStatus(code: ConsoleRefusalCode): number {
   return match(code)
     .with('bad-request', 'name-required', 'name-too-long', 'email-invalid', () => 400)
     .with('not-operator', () => 403)
     .with('account-gone', () => 404)
-    .with('own-account', 'last-admin', 'email-taken', 'verified-before', 'failed', () => 409)
+    .with(
+      'own-account',
+      'last-admin',
+      'email-taken',
+      'verified-before',
+      'two-factor-changed',
+      'failed',
+      () => 409,
+    )
     .with('rate-limited', () => 429)
     .exhaustive()
 }

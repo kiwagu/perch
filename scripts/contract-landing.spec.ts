@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { NAME_FORM } from './branch-name/index.ts'
 import {
   author,
   commit,
@@ -242,6 +243,29 @@ describe('contract-take --round', () => {
     )
   })
 
+  it("refuses a branch whose name is no area branch's, as its landing does", () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const old = 'feat/slice-1-user-module'
+
+    git(root, 'branch', '-q', '-m', 'feat/me', old)
+    take(fixture)
+    code(root, 'shown')
+
+    const round = runRound(root)
+
+    refuses(
+      round,
+      `contract take: ${old} is not an area branch's name: \`1\` is a bare number`,
+      `git branch -m -- ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area>`,
+    )
+
+    const landed = landing(root, squashedFrom(squash(root, old), old))
+
+    refuses(landed)
+    expect(landed.stderr.split('\n')[0]).toBe(round.stderr.split('\n')[0])
+  })
+
   it("names each commit of the round that is not in a take's form, and no other", () => {
     const fixture = trunk()
     const { root } = fixture
@@ -282,6 +306,51 @@ describe('contract-take --round', () => {
 
     passes(result)
     expect(result.stdout).toEndWith('(1) is in its form\n')
+  })
+
+  it('leaves out what an earlier landing carried, its trailer ending in a no-break space', () => {
+    const { root } = trunk()
+
+    oldForm(root)
+
+    const tip = git(root, 'rev-parse', '--short', 'feat/me')
+
+    git(root, 'switch', '-q', 'main')
+    author(root, 'merge', '-q', '--squash', 'feat/me')
+    author(
+      root,
+      'commit',
+      '-q',
+      '-m',
+      'feat(web): land the page',
+      '-m',
+      `Squashed-from: feat/me (${tip}) ABC-1\u00a0`,
+    )
+    git(root, 'switch', '-q', 'feat/me')
+    merge(root, 'main')
+    code(root, 'shown')
+
+    const result = runRound(root)
+
+    passes(result)
+    expect(result.stdout).toEndWith('(1) is in its form\n')
+  })
+
+  it('keeps a recorded business commit in its form, its trailer ending in a no-break space', () => {
+    const { root } = trunk()
+
+    stage(root, SCREEN, 'written')
+    author(
+      root,
+      'commit',
+      '-q',
+      '-m',
+      'feat(contract): model the page',
+      '-m',
+      'Written-on-branch: ABC-1\u00a0',
+    )
+
+    passes(runRound(root))
   })
 
   it('leaves out what a branch landed under another name', () => {
@@ -576,7 +645,13 @@ describe('contract-take --round', () => {
 
     expect(readingOf(text, ';')).toEqual({
       subject: 'feat(contract): model the page',
-      trailers: [{ key: 'Taken-from', value: 'contract/trunk abc1234 ABC-1' }],
+      trailers: [
+        {
+          key: 'Taken-from',
+          value: 'contract/trunk abc1234 ABC-1',
+          literal: 'contract/trunk abc1234 ABC-1',
+        },
+      ],
     })
     expect(readingOf('feat(web): show the page\n\nno trailer here\n', ';')).toEqual({
       subject: 'feat(web): show the page',
@@ -909,6 +984,127 @@ describe('contract-take on main', () => {
     const tried = squash(root, 'experiment/x')
 
     refuses(landing(root, squashedFrom(tried, 'experiment/x')), 'experiment/x never lands on main')
+  })
+
+  it("refuses a landing of a branch whose name is no area branch's, and lands it renamed as told", () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const old = 'feat/slice-1-user-module'
+
+    git(root, 'branch', '-q', '-m', 'feat/me', old)
+    git(root, 'config', `branch.${old}.remote`, 'origin')
+    git(root, 'config', `branch.${old}.merge`, `refs/heads/${old}`)
+    git(root, 'config', 'branch.main.remote', 'origin')
+    git(root, 'config', 'branch.main.merge', 'refs/heads/main')
+    take(fixture)
+    code(root, 'shown')
+
+    const tip = squash(root, old)
+
+    refuses(
+      commitThroughHook(root, '-m', 'feat(web): show the page', '-m', squashedFrom(tip, old)),
+      `contract take: ${old} is not an area branch's name: \`1\` is a bare number: a number is a word only with its unit after it (30-days).`,
+      `An area branch is ${NAME_FORM}.`,
+      `Rename the branch: git branch -m -- ${old} <kind>/<area>, then git branch --unset-upstream <kind>/<area> where it tracks a remote branch, so that no push goes to the old name; land it under its new name.`,
+      SQUASH_FORM,
+    )
+
+    git(root, 'branch', '-q', '-m', old, 'feat/user-module')
+    git(root, 'branch', '-q', '--unset-upstream', 'feat/user-module')
+
+    expect(git(root, 'config', '--get-regexp', '^branch[.]')).toBe(
+      'branch.main.remote origin\nbranch.main.merge refs/heads/main',
+    )
+    passes(
+      commitThroughHook(
+        root,
+        '-m',
+        'feat(web): show the page',
+        '-m',
+        squashedFrom(tip, 'feat/user-module'),
+      ),
+    )
+  })
+
+  it('judges the branch its trailer names as written, a character a trim would take included', () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const padded = '\u00a0feat/me'
+
+    take(fixture)
+    code(root, 'shown')
+    git(root, 'branch', padded, 'feat/me')
+
+    const tip = squash(root)
+
+    refuses(
+      landing(root, squashedFrom(tip, padded)),
+      `contract take: ${padded} is not an area branch's name: `,
+    )
+    passes(landing(root, squashedFrom(tip)))
+  })
+
+  it('prints a rename the shell runs on the name git has', () => {
+    const fixture = trunk()
+    const { root } = fixture
+    const odd = 'feat/old$area'
+
+    git(root, 'branch', '-q', '-m', 'feat/me', odd)
+    take(fixture)
+    code(root, 'shown')
+
+    const result = landing(root, squashedFrom(squash(root, odd), odd))
+
+    refuses(result, "Rename the branch: git branch -m -- 'feat/old$area' <kind>/<area>, then")
+
+    const rename = /Rename the branch: (git branch -m .+? <kind>\/<area>), then/.exec(
+      result.stderr,
+    )?.[1]
+    const renamed = spawnSync(
+      'sh',
+      ['-c', (rename ?? 'false').replace('<kind>/<area>', 'feat/old-area')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: ENV,
+      },
+    )
+
+    expect(renamed.status, renamed.stderr).toBe(0)
+    expect(git(root, 'branch', '--list', 'feat/old*')).toBe('feat/old-area')
+  })
+
+  it("prints a rename that ends git's options before the old name", () => {
+    const fixture = trunk()
+    const { root } = fixture
+
+    take(fixture)
+    code(root, 'shown')
+    git(root, 'update-ref', 'refs/heads/-y', 'feat/me')
+
+    const result = landing(root, squashedFrom(squash(root), '-y'))
+
+    refuses(result, 'Rename the branch: git branch -m -- -y <kind>/<area>, then')
+
+    const rename = /Rename the branch: (git branch -m .+? <kind>\/<area>), then/.exec(
+      result.stderr,
+    )?.[1]
+    const renamed = spawnSync(
+      'sh',
+      ['-c', (rename ?? 'false').replace('<kind>/<area>', 'feat/why')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: ENV,
+      },
+    )
+
+    expect(renamed.status, renamed.stderr).toBe(0)
+    expect(
+      git(root, 'for-each-ref', '--format=%(refname)', 'refs/heads/feat/why', 'refs/heads/-y'),
+    ).toBe('refs/heads/feat/why')
   })
 
   it("refuses a landing message git's cleanup reads two ways", () => {

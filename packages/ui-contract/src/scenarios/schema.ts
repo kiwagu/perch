@@ -60,7 +60,7 @@ export const scenarioSchema = z
         }
       })
       .describe(
-        'A letter per browser, each with the role it acts as; the last may be a group (`D+`): one at most, after every other letter, sized by one step. See the rule `scenario-format`.',
+        "A letter per browser, each with the role it acts as; the last may be a group (`D+`). This schema holds a key's form; the loader and the check hold the group. See the rule `scenario-format`.",
       ),
     where: z.string().describe('Where the scenario starts, with bracket references.'),
     data: z

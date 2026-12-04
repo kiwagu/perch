@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createMemoryHistory, Outlet, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { errAsync, okAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { describe, expect, it, vi } from 'vitest'
 
 import { I18nProvider } from '@workspace/i18n'
@@ -144,8 +144,8 @@ const DELETION_PASSWORD = 'user.settings.deletion.password-input'
 
 const value = (testId: string) => (screen.getByTestId(testId) as HTMLInputElement).value
 
-/** Types the current password and the new one twice, and saves. */
-async function change(): Promise<void> {
+/** Types the current password and the new one twice, shows those `shown` names, and saves. */
+async function change(shown: readonly string[] = []): Promise<void> {
   await screen.findByTestId('user.settings.password.form')
 
   for (const [testId, typed] of [
@@ -154,6 +154,10 @@ async function change(): Promise<void> {
     [CONFIRMATION, 'Secret-new1'],
   ] as const) {
     fireEvent.change(screen.getByTestId(testId), { target: { value: typed } })
+  }
+
+  for (const testId of shown) {
+    fireEvent.click(screen.getByTestId(`${testId}.visibility-button`))
   }
 
   expect(unsavedNow).toBe(true)
@@ -238,6 +242,221 @@ describe('SettingsContainer', () => {
     )
     expect(value(DELETION_PASSWORD)).toBe('Wrong-pass1')
     expect(screen.queryByTestId('user.settings.deletion.message')).toBeNull()
+  })
+})
+
+/** Whether a password field shows what it holds (`text`), and what a press on its eye does. */
+const masking = (testId: string) => [
+  (screen.getByTestId(testId) as HTMLInputElement).type,
+  screen.getByTestId(`${testId}.visibility-button`).getAttribute('data-value'),
+]
+const HIDDEN = ['password', 'show']
+const SHOWN = ['text', 'hide']
+const PASSWORDS = [CURRENT, NEW, CONFIRMATION]
+
+/** Types the deletion password, shows it, and sends the deletion link. */
+async function sendShown(password: string): Promise<void> {
+  await screen.findByTestId('user.settings.deletion.form')
+  fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: password } })
+  fireEvent.click(screen.getByTestId(`${DELETION_PASSWORD}.visibility-button`))
+  expect(masking(DELETION_PASSWORD)).toEqual(SHOWN)
+  await act(async () => fireEvent.click(screen.getByTestId('user.settings.deletion.send-button')))
+}
+
+const deletionCode = () =>
+  screen.getByTestId('user.settings.deletion.error').getAttribute('data-code')
+
+describe('SettingsContainer, a password shown once the flow empties it', () => {
+  it('hides the three passwords once a change empties them, and the next one typed too', async () => {
+    open(() => okAsync(undefined))
+
+    await change(PASSWORDS)
+
+    await waitFor(() => expect(value(CURRENT)).toBe(''))
+    for (const testId of PASSWORDS) {
+      expect(masking(testId), testId).toEqual(HIDDEN)
+    }
+    fireEvent.change(screen.getByTestId(NEW), { target: { value: 'Secret-next1' } })
+    expect(masking(NEW)).toEqual(HIDDEN)
+  })
+
+  it('keeps the three shown when a refused change keeps them as typed', async () => {
+    open(() => errAsync({ code: 'data:INVALID_CREDENTIALS' as const, message: 'wrong' }))
+
+    await change(PASSWORDS)
+
+    await waitFor(() =>
+      expect(screen.getByTestId('user.settings.password.error').getAttribute('data-code')).toBe(
+        'invalid-credentials',
+      ),
+    )
+    for (const testId of PASSWORDS) {
+      expect(masking(testId), testId).toEqual(SHOWN)
+    }
+  })
+
+  it('hides the deletion password once the link went out and empties it, and the next one typed too', async () => {
+    open(() => okAsync(undefined))
+
+    await sendShown('Secret-ann1')
+
+    await waitFor(() => expect(value(DELETION_PASSWORD)).toBe(''))
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+    fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: 'Secret-ann2' } })
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+  })
+
+  it('hides the deletion password once the last admin is refused and it is emptied', async () => {
+    open(
+      () => okAsync(undefined),
+      () => errAsync({ code: 'data:LAST_ADMIN' as const, message: 'last admin' }),
+    )
+
+    await sendShown('Secret-ann1')
+
+    await waitFor(() => expect(deletionCode()).toBe('last-admin'))
+    expect(value(DELETION_PASSWORD)).toBe('')
+    expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+  })
+
+  it('keeps the deletion password shown when a wrong one is refused and kept as typed', async () => {
+    open(
+      () => okAsync(undefined),
+      () => errAsync({ code: 'data:INVALID_CREDENTIALS' as const, message: 'wrong' }),
+    )
+
+    await sendShown('Wrong-pass1')
+
+    await waitFor(() => expect(deletionCode()).toBe('invalid-credentials'))
+    expect(value(DELETION_PASSWORD)).toBe('Wrong-pass1')
+    expect(masking(DELETION_PASSWORD)).toEqual(SHOWN)
+  })
+
+  it('keeps the focus in the password typed again when Enter there saves and the change empties it', async () => {
+    open(() => okAsync(undefined))
+    await screen.findByTestId('user.settings.password.form')
+    for (const [testId, typed] of [
+      [CURRENT, 'Secret-old1'],
+      [NEW, 'Secret-new1'],
+      [CONFIRMATION, 'Secret-new1'],
+    ] as const) {
+      fireEvent.change(screen.getByTestId(testId), { target: { value: typed } })
+    }
+    fireEvent.click(screen.getByTestId(`${CONFIRMATION}.visibility-button`))
+    screen.getByTestId(CONFIRMATION).focus()
+
+    await act(async () => fireEvent.submit(screen.getByTestId('user.settings.password.form')))
+
+    await waitFor(() => expect(value(CONFIRMATION)).toBe(''))
+    expect(document.activeElement).toBe(screen.getByTestId(CONFIRMATION))
+    expect(masking(CONFIRMATION)).toEqual(HIDDEN)
+  })
+
+  it.each([
+    ['the deletion password', DELETION_PASSWORD],
+    ['its eye', `${DELETION_PASSWORD}.visibility-button`],
+  ])(
+    'keeps the focus on %s, where the person went back while the link was sent',
+    async (_, testId) => {
+      let answer: () => void = () => expect.unreachable('the request was not sent')
+
+      open(
+        () => okAsync(undefined),
+        () =>
+          ResultAsync.fromSafePromise(
+            new Promise<void>((resolve) => {
+              answer = resolve
+            }),
+          ),
+      )
+      await sendShown('Secret-ann1')
+      const there = screen.getByTestId(testId)
+
+      there.focus()
+
+      await act(async () => answer())
+
+      await waitFor(() => expect(value(DELETION_PASSWORD)).toBe(''))
+      expect(screen.getByTestId(testId)).toBe(there)
+      expect(document.activeElement).toBe(there)
+      expect(masking(DELETION_PASSWORD)).toEqual(HIDDEN)
+    },
+  )
+})
+
+/** An answer that waits until `answer` gives it. */
+function deferred(): { readonly answer: () => void; readonly result: ResultAsync<void, never> } {
+  let answer: () => void = () => expect.unreachable('the request was not sent')
+  const result = ResultAsync.fromSafePromise(
+    new Promise<void>((resolve) => {
+      answer = resolve
+    }),
+  )
+
+  return { answer: () => answer(), result }
+}
+
+/** Whether a field of the page says it holds unsaved input, once everything pending has run. */
+async function unsavedOnceSettled(testId: string): Promise<readonly unknown[]> {
+  await act(async () => {})
+
+  return [unsavedNow, screen.getByTestId(testId).getAttribute('data-state')]
+}
+
+describe('SettingsContainer, a password erased while its request runs', () => {
+  it('holds no unsaved input once the change empties the form, the password typed again erased meanwhile', async () => {
+    const request = deferred()
+
+    open(() => request.result)
+    await change()
+    // The request took what was typed; the person goes back and erases a field meanwhile.
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: '' } })
+
+    await act(async () => request.answer())
+
+    await waitFor(() => expect(PASSWORDS.map(value)).toEqual(['', '', '']))
+    expect(await unsavedOnceSettled(CONFIRMATION)).toEqual([false, null])
+  })
+
+  it('holds no unsaved input once the link went out and empties the password, erased meanwhile', async () => {
+    const request = deferred()
+
+    open(
+      () => okAsync(undefined),
+      () => request.result,
+    )
+    await screen.findByTestId('user.settings.deletion.form')
+    fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: 'Secret-ann1' } })
+    await act(async () => fireEvent.click(screen.getByTestId('user.settings.deletion.send-button')))
+    fireEvent.change(screen.getByTestId(DELETION_PASSWORD), { target: { value: '' } })
+
+    await act(async () => request.answer())
+
+    await waitFor(() =>
+      expect(screen.getByTestId('user.settings.deletion.message').getAttribute('data-code')).toBe(
+        'check-your-mail',
+      ),
+    )
+    expect(value(DELETION_PASSWORD)).toBe('')
+    expect(await unsavedOnceSettled(DELETION_PASSWORD)).toEqual([false, null])
+  })
+
+  it('still holds what is typed after the change empties the form', async () => {
+    const request = deferred()
+
+    open(() => request.result)
+    await change()
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: '' } })
+    await act(async () => request.answer())
+    await waitFor(() => expect(PASSWORDS.map(value)).toEqual(['', '', '']))
+
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: 'Secret-new2' } })
+
+    expect(await unsavedOnceSettled(CONFIRMATION)).toEqual([true, 'unsaved'])
+
+    fireEvent.change(screen.getByTestId(CONFIRMATION), { target: { value: '' } })
+
+    expect(await unsavedOnceSettled(CONFIRMATION)).toEqual([false, null])
   })
 })
 
@@ -700,6 +919,69 @@ describe('SettingsContainer, the password shown once the flow empties it', () =>
     typed(FACTOR.password, FACTOR_PASSWORD)
 
     expect(kind()).toBe('password')
+  })
+
+  it.each([
+    ['the password', FACTOR.password],
+    ['its eye', EYE],
+  ])(
+    'keeps the focus on %s, where the person went back while turning it off ran',
+    async (_, testId) => {
+      const twoFactor = await openOn()
+
+      typed(FACTOR.password, FACTOR_PASSWORD)
+      await pressed(EYE)
+
+      const release = twoFactor.holdWrites()
+
+      await pressed(FACTOR.disable)
+      await waitFor(() => expect(twoFactor.calls).toContainEqual(['disable', FACTOR_PASSWORD]))
+      const there = screen.getByTestId(testId)
+
+      there.focus()
+
+      await released(release)
+
+      expect(await screen.findByTestId(FACTOR.offBadge)).toBeTruthy()
+      expect(value(FACTOR.password)).toBe('')
+      expect(screen.getByTestId(testId)).toBe(there)
+      expect(document.activeElement).toBe(there)
+      expect([kind(), eyeOffers()]).toEqual(['password', 'show'])
+    },
+  )
+
+  it('holds no unsaved input once turning it off empties the password, erased meanwhile', async () => {
+    const twoFactor = await openOn()
+
+    typed(FACTOR.password, FACTOR_PASSWORD)
+
+    const release = twoFactor.holdWrites()
+
+    await pressed(FACTOR.disable)
+    await waitFor(() => expect(twoFactor.calls).toContainEqual(['disable', FACTOR_PASSWORD]))
+    typed(FACTOR.password, '')
+    await released(release)
+
+    expect(await screen.findByTestId(FACTOR.offBadge)).toBeTruthy()
+    expect(await unsavedOnceSettled(FACTOR.password)).toEqual([false, null])
+  })
+
+  it('holds no unsaved input in the password asked again after a start that took it, erased meanwhile', async () => {
+    const { twoFactor } = await openOff()
+
+    typed(FACTOR.password, FACTOR_PASSWORD)
+
+    const release = twoFactor.holdWrites()
+
+    await pressed(FACTOR.enable)
+    await waitFor(() => expect(twoFactor.calls).toContainEqual(['enable', FACTOR_PASSWORD]))
+    typed(FACTOR.password, '')
+    await released(release)
+    await screen.findByTestId(FACTOR.key)
+    await pressed(FACTOR.stop)
+
+    expect(value(FACTOR.password)).toBe('')
+    expect(await unsavedOnceSettled(FACTOR.password)).toEqual([false, null])
   })
 
   it('hides it when a start finds it turned on elsewhere and empties it', async () => {

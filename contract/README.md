@@ -699,8 +699,10 @@ which no id names, is written `[/path]`), and a code, a state or a value to the 
 the text names last before it ([the brackets](REFERENCE.md#rule-scenario-brackets)). A number
 an invariant declares is named by its count, `[invariant:<name>.<value>]`, never written again,
 and a cast that fills such a limit ends in a group, `D+`: that device and the ones after it,
-as many as the one step naming them together (`On devices <X> onward ..., until ...`) needs to
-reach the count, none of them ever named alone ([the format](REFERENCE.md#rule-scenario-format)).
+as many as the count of the one step naming them together leaves past the devices it lists
+(`On devices <X> onward ..., until ...: A and C onward`), a size the engine computes at the
+contract's value, one device at least, and none of them ever named alone
+([the format](REFERENCE.md#rule-scenario-format)).
 
 The test pairs with the scenario by its path and names it on its first line,
 `// scenario: <id>`, with one `test.step` per step; `bun run e2e:scaffold <id>` writes a

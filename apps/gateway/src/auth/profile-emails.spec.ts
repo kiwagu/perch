@@ -11,6 +11,7 @@ import { accountServicesOf, deviceHeaders, openAuth, signUpOn } from './__fixtur
 import profileRowStatement from './__fixtures__/profile-row.surql'
 import { holdTurn } from './auth-handler/__fixtures__/mount'
 import { ProfileEmails } from './profile-emails'
+import profileEmailStatement from './surql/profile-email.surql'
 
 const closers: Array<() => Promise<void>> = []
 
@@ -193,5 +194,15 @@ describe('ProfileEmails', () => {
 
     expect(writes).toEqual([])
     expect(lines).toEqual([])
+  })
+
+  it("finds the account's profile through the profile_identity index, never by reading every profile", async () => {
+    const { local, identity } = await harness([])
+    // Every hello of every device runs the statement, so a read of the whole profile table would
+    // grow with the number of accounts: the plan of the statement's own text names each read.
+    const [plan] = await local.db.query<[string]>(`EXPLAIN ${profileEmailStatement}`, { identity })
+
+    expect(plan).not.toContain('TableScan')
+    expect(plan).toContain('index: profile_identity')
   })
 })

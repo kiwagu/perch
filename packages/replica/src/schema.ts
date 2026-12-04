@@ -20,13 +20,27 @@ type ReplicaFieldKind =
  */
 export type ReplicaField = ReplicaFieldKind & { readonly readonly?: true }
 
+/**
+ * A table whose records only the server creates, changes and deletes (`-- @server-owned`): a
+ * device's batch may change only the fields it leaves to devices in a record that exists.
+ */
+export interface ServerOwned {
+  readonly deviceFields: readonly string[]
+}
+
 /** A replicated table: the region whose document holds its records, each of its fields, and who may write it. */
 export interface ReplicaTable extends TableAbilities {
   readonly region: Region
   readonly fields: Readonly<Record<string, ReplicaField>>
+  readonly serverOwned?: ServerOwned
 }
 
 export type ReplicaSchema = Readonly<Record<string, ReplicaTable>>
+
+/** What a server-owned table leaves to devices; undefined for any other table, or a name that is none. */
+export function serverOwnedOf(schema: ReplicaSchema, table: string): ServerOwned | undefined {
+  return Object.hasOwn(schema, table) ? schema[table]?.serverOwned : undefined
+}
 
 /**
  * A field of a replicated table; undefined for a field the table does not have. Only the

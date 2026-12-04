@@ -7,6 +7,7 @@ export const ACCOUNT_ACTIONS = [
   'ban',
   'unban',
   'sign-out',
+  'two-factor',
   'reset',
   'verification',
   'removal',

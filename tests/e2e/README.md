@@ -394,7 +394,25 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   checkouts go at the same time, each on its own stand (its ports come from the checkout's
   slot) with its browser in a network of its own, so a gate never waits for another checkout's.
   Within one checkout a run and `perf:measure` share its stand, and the later one's `--reload`
-  empties it under the earlier one: one at a time there.
+  would empty it under the earlier one, so one at a time there: each first takes the checkout's
+  stand lock (`scripts/stand-lock.ts`, before `mcproc exec` and its lease) and holds it until its
+  whole run has ended, and a second one in the same checkout is refused at once (exit 75), naming
+  the command and the pid of the run that holds it (in the instant before that run has written
+  them, it says only that another run holds it). The run is a process group of its own
+  (`scripts/process-group.ts`), which every process its command starts stays in, whoever its
+  parent is by then; pm2's daemon and Playwright's browsers leave it, the browsers ending with
+  their driver. A signal to the holder's pid (`kill <pid>`, Ctrl-C) goes to the whole group, and to
+  each process that joins it afterwards, so it stops the whole run, and the lock is held until the
+  kernel reports no process left in the group. The lock is a flock lock (util-linux's `flock`) on
+  `e2e-stand.lock` in the checkout's own git directory, which the kernel drops when its holder
+  ends; the file keeps the run's group, and the command waits in that group until the holder has
+  recorded it. A holder killed before that, or one that cannot read the group's start, leaves the
+  command unstarted: its waiting process ends at once, and while it lasts a recorded group still
+  refuses the next run. When the holder itself is killed outright (`kill -9`, which it cannot pass
+  on) once its command runs, its run goes on and the next run is refused, naming the group and its
+  processes, until the group is empty, or until its number belongs to another process. Check with
+  `ps -o pid,args -g <group>` that they are that run's before `kill -- -<group>` asks them to
+  stop (`kill -KILL -- -<group>` for any that stay).
 - The browser's own network (`scripts/isolated-network.ts`): Chromium on Linux aborts every
   request in flight (`net::ERR_NETWORK_CHANGED`) when a network interface it can see comes, goes
   or changes its address, and every container started or stopped on the host adds or removes one,
@@ -411,7 +429,8 @@ parameters expected), `expectRange` (the list's range by its `data-from`, `data-
   stops before the build and names the package; it never runs the browser on the host's network.
   `perf:measure` stays on the host's network, as pasta's forwarding would weigh on its timings.
 - `bun run perf:measure [--runs=5] [--slow-4g]` (repository root): the start's timings against
-  their budgets (`scripts/perf-measure.ts`, through `mcproc exec` under a 3G lease and in
+  their budgets (`scripts/perf-measure.ts`, under the checkout's stand lock as a run is, then
+  through `mcproc exec` under a 3G lease and in
   mcproc's `e2e` group, `--exclusive e2e`, so two measurements never run at once). The e2e runs
   stay out of that group, so a measurement taken while `mcproc leases` shows one running
   shares the CPU with it: measure when none runs. It builds
