@@ -258,6 +258,24 @@
         "vitest": "catalog:",
       },
     },
+    "packages/jobs": {
+      "name": "@workspace/jobs",
+      "version": "0.1.0",
+      "dependencies": {
+        "@workspace/data": "workspace:*",
+        "@workspace/ids": "workspace:*",
+        "@workspace/kernel": "workspace:*",
+        "@workspace/logger": "workspace:*",
+        "@workspace/zod": "workspace:*",
+        "neverthrow": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@workspace/replica": "workspace:*",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/kernel": {
       "name": "@workspace/kernel",
       "version": "0.1.0",
@@ -1285,6 +1303,8 @@
     "@workspace/i18n": ["@workspace/i18n@workspace:packages/i18n"],
 
     "@workspace/ids": ["@workspace/ids@workspace:packages/ids"],
+
+    "@workspace/jobs": ["@workspace/jobs@workspace:packages/jobs"],
 
     "@workspace/kernel": ["@workspace/kernel@workspace:packages/kernel"],
 

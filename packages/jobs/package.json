@@ -1,0 +1,36 @@
+{
+  "name": "@workspace/jobs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./adapters": {
+      "types": "./src/adapters/index.ts",
+      "import": "./src/adapters/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts"
+  },
+  "dependencies": {
+    "@workspace/data": "workspace:*",
+    "@workspace/ids": "workspace:*",
+    "@workspace/kernel": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "@workspace/zod": "workspace:*",
+    "neverthrow": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@workspace/replica": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
