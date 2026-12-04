@@ -131,8 +131,6 @@ export function authOptions(options: AuthInstanceOptions) {
         directory: options.local,
         publicUrl: options.publicUrl,
         secret: options.secret,
-        clock: options.clock,
-        lifetimeMs: VERIFICATION_LINK_LIFETIME_S * 1000,
       }),
     },
     user: {

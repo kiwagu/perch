@@ -256,7 +256,7 @@ alone) and hands it, with the account, to `verificationMailer` (`verification-ma
 the request that asked for a mail never waits for it. A sign-up calls it inside Better Auth's
 transaction, so the mail is queued from the hook Better Auth runs once that transaction ended
 (`queueAfterTransactionHook`), never before the account it goes to committed; the worker sends it
-only while its link is unexpired (`VERIFICATION_LINK_LIFETIME_S` from when it was queued) and the
+only while Better Auth's token is unexpired (its own expiry, read when the mail is queued) and the
 account still has the email, unverified. The mail links to the front's own screen,
 `user.verify-email` at `<GATEWAY_PUBLIC_URL>` with `?token=…` (`verificationLink`, `VERIFY_EMAIL_PATH`), never to
 Better Auth's own verifying URL. The link's token is the gateway's own

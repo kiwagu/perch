@@ -9,7 +9,8 @@ jobs. A mail that follows a change of the gateway's own is a job row its change'
 inserts (`job(what, payload)`, inserted by the schema's `fn::job_enqueue`), so it commits with the
 change or not at all. A mail whose change committed elsewhere (Better Auth's, or a write already
 done) is queued on its own (`enqueue(what, read)`): it starts at once and returns, so the request
-that asked for it never waits for it; a mail that could not be read or queued is logged by its code
+that asked for it never waits for it, and a mail about an account is queued only while that account
+exists, so a teardown that ran between its read and its insert is not followed by a job about it; a mail that could not be read or queued is logged by its code
 (`data:WRITE_FAILED` for a job the directory refused), never with its address, name or link.
 `drained()` resolves once every mail started was queued or failed, for a gateway that closes its
 directory.

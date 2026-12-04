@@ -2,9 +2,12 @@ import { errAsync, okAsync } from 'neverthrow'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { interceptQueries, openTestDb } from '@workspace/data/testing'
+import { identityIdFactory } from '@workspace/ids'
 import type { SendEmailPayload } from '@workspace/notifications'
 import { manualClock } from '@workspace/replica/testing'
 
+import identityInsertStatement from './__fixtures__/identity-insert.surql'
+import identityRemoveStatement from './__fixtures__/identity-remove.surql'
 import { Outbox } from './__fixtures__/outbox'
 import { MailQueue } from './mail-queue'
 import enqueueStatement from './surql/mail-enqueue.surql'
@@ -101,5 +104,37 @@ describe('MailQueue', () => {
       ]),
     )
     expect(await outbox.queued()).toEqual([])
+  })
+
+  it('queues a mail about an account only while the account exists when it is queued', async () => {
+    const held: Array<() => void> = []
+    const { local, queue, outbox } = await opened((text) =>
+      enqueueing(text) ? new Promise<void>((resolve) => held.push(resolve)) : undefined,
+    )
+    const kept = identityIdFactory.create()
+    const removed = identityIdFactory.create()
+    const about = (identity: typeof kept): SendEmailPayload => ({
+      mail: { template: 'password-changed', to: 'ann@example.test', name: 'Ann', locale: 'en' },
+      link: 'https://localhost:5443/forgot-password',
+      identity,
+    })
+
+    await local.db.query(identityInsertStatement, { identity: kept, email: 'kept@example.test' })
+    await local.db.query(identityInsertStatement, { identity: removed, email: 'gone@example.test' })
+    queue.enqueue('a notice', () => okAsync(about(kept)))
+    queue.enqueue('a notice', () => okAsync(about(removed)))
+
+    // Both were read and drafted; the account of one is removed before its insert ran.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(held).toHaveLength(2)
+    await local.db.query(identityRemoveStatement, { identity: removed })
+
+    for (const resume of held) {
+      resume()
+    }
+
+    await queue.drained()
+
+    expect((await outbox.queued()).map((payload) => payload.identity)).toEqual([kept])
   })
 })

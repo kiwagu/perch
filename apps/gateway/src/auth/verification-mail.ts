@@ -1,12 +1,12 @@
 import { queueAfterTransactionHook } from '@better-auth/core/context'
-import { errAsync, ResultAsync } from 'neverthrow'
+import { verifyJWT } from 'better-auth/crypto'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 
 import type { LocalDb } from '@workspace/data'
 import { SUPPORTED_LOCALES } from '@workspace/i18n/translator'
 import { idSchemas } from '@workspace/ids'
 import { CONTRACT_ROUTES } from '@workspace/kernel'
 import type { SendEmailPayload } from '@workspace/notifications'
-import type { Clock } from '@workspace/replica'
 import { z } from '@workspace/zod'
 
 import type { MailQueue } from '../mail'
@@ -35,15 +35,19 @@ export interface VerificationMailerOptions {
   readonly publicUrl: string
   /** Better Auth's secret, from which the key of the link's token is derived. */
   readonly secret: string
-  /** When the mail is queued, and so when its link expires. */
-  readonly clock: Clock
-  /** How long a verification link verifies, in ms: Better Auth's token expires that long after it minted it, just before. */
-  readonly lifetimeMs: number
 }
 
 /** The link a verification mail carries: the front's `user.verify-email` with the token. */
 export const verificationLink = (publicUrl: string, token: string): string =>
   `${publicUrl}${VERIFY_EMAIL_PATH}?${new URLSearchParams({ token }).toString()}`
+
+/** As much of Better Auth's own token as the mail's check needs: when it expires, in seconds. */
+const expiring = z.object({ exp: z.number() })
+
+const unreadToken: MailFailure = {
+  code: 'mail:SEND_FAILED',
+  message: 'the token of a verification mail could not be read',
+}
 
 const unreadAccount: MailFailure = {
   code: 'mail:SEND_FAILED',
@@ -54,7 +58,7 @@ const unreadAccount: MailFailure = {
  * The queued verification mail to the account Better Auth hands over. Its link's token names the
  * account the mail goes to beside Better Auth's own token (`signVerificationToken`), so the link
  * verifies that account alone, never another that holds the email later; the worker sends it only
- * while the link is unexpired and the account still has the email, unverified. An
+ * while Better Auth's token is unexpired (its own `exp`, read here) and the account still has the email, unverified. An
  * account handed over without an id, an email, a name or a language it can be written in (a row
  * written before its language had a default) gets no mail in a guessed one; settings that could not
  * be read send nothing, rather than a mail in a language the account may have changed.
@@ -81,22 +85,25 @@ function verificationPayload(
     )
     .andThen((settings) =>
       ResultAsync.fromSafePromise(
-        signVerificationToken(
-          { purpose: 'verify-email', identity: id, token },
-          verificationKey(options.secret),
-        ),
-      ).map(
-        (linked): SendEmailPayload => ({
-          mail: { template: 'verification', to: email, name, locale: settings ?? locale },
-          link: verificationLink(options.publicUrl, linked),
-          check: {
-            link: 'verification',
-            identity: id,
-            expiresAt: options.clock.now() + options.lifetimeMs,
-          },
-          identity: id,
-        }),
-      ),
+        Promise.all([
+          signVerificationToken(
+            { purpose: 'verify-email', identity: id, token },
+            verificationKey(options.secret),
+          ),
+          verifyJWT(token, options.secret),
+        ]),
+      ).andThen(([linked, claims]) => {
+        const expiry = expiring.safeParse(claims)
+
+        return expiry.success
+          ? okAsync<SendEmailPayload, MailFailure>({
+              mail: { template: 'verification', to: email, name, locale: settings ?? locale },
+              link: verificationLink(options.publicUrl, linked),
+              check: { link: 'verification', identity: id, expiresAt: expiry.data.exp * 1000 },
+              identity: id,
+            })
+          : errAsync(unreadToken)
+      }),
     )
 }
 
