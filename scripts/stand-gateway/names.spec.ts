@@ -81,6 +81,27 @@ describe("the manifest's gateway apps", () => {
   )
 })
 
+/** The manifest's worker app of each stand. */
+const WORKER_APPS = [
+  ['dev', 'worker'],
+  ['e2e', 'worker-e2e'],
+] as const satisfies readonly (readonly [StandName, string])[]
+
+describe("the manifest's worker apps", () => {
+  it.each(WORKER_APPS)(
+    "start the %s stand's worker through its launcher, on that stand's SurrealDB",
+    (stand, app) => {
+      expect(runOf(app)).toBe(
+        `exec bun scripts/stand-worker/cli.ts --surreal={{ ${STAND_VARS[stand].surreal} }} -- bun apps/worker/src/index.ts`,
+      )
+    },
+  )
+
+  it.each(WORKER_APPS)("join the %s stand's profile", (stand, app) => {
+    expect(manifest.profiles[stand]).toContain(app)
+  })
+})
+
 describe('the services profile', () => {
   it("starts the dev stand's dedicated services", () => {
     expect(manifest.profiles['services']).toEqual(['surrealdb-dev', 'maildev-dev', 'caddy-dev'])

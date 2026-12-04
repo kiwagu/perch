@@ -202,6 +202,50 @@ apps:
     depends_on:
       - { app: surrealdb-e2e, condition: ready, timeout: 120 }
       - { app: maildev-e2e, condition: ready, timeout: 60 }
+  worker:
+    description: >-
+      The jobs worker of the dev stand: runs the background jobs of the dev SurrealDB's directory
+      as its own database user, with no port. Sets up the stand's database users first; on an
+      empty database it logs jobs:SCHEMA_PENDING until the gateway has applied the schema, then
+      `worker ready`. Restarted on a change of its sources.
+    kind: worker
+    # the stand's values become the worker's settings in scripts/stand-worker/, which defines the
+    # stand's database users first, as the gateway's launcher does
+    run: >-
+      exec bun scripts/stand-worker/cli.ts --surreal={{ surreal_dev }} -- bun apps/worker/src/index.ts
+    memory: 192M
+    # pm2 restarts the worker on a change of its sources or of a workspace package it imports
+    watch: &worker-sources
+      - apps/worker/src
+      - database/schema
+      - packages/data/src
+      - packages/ids/src
+      - packages/jobs/src
+      - packages/kernel/src
+      - packages/logger/src
+      - packages/replica/src
+      - packages/zod/src
+    ignore_watch: *gateway-ignored
+    watch_delay: 1000
+    pm2: *gateway-pm2
+    # it does not wait for the gateway: it waits for the schema itself
+    depends_on:
+      - { app: surrealdb-dev, condition: ready, timeout: 120 }
+  worker-e2e:
+    description: >-
+      The jobs worker of the e2e stand, run by pm2 from its entry as a deployment runs it, on the
+      e2e SurrealDB; the e2e launcher waits for its `worker ready` line. Restarted on a change of
+      its sources.
+    kind: worker
+    run: >-
+      exec bun scripts/stand-worker/cli.ts --surreal={{ surreal_e2e }} -- bun apps/worker/src/index.ts
+    memory: 192M
+    watch: *worker-sources
+    ignore_watch: *gateway-ignored
+    watch_delay: 1000
+    pm2: *gateway-pm2
+    depends_on:
+      - { app: surrealdb-e2e, condition: ready, timeout: 120 }
   caddy-dev:
     description: >-
       Caddy on https://localhost:{{ front }}: the web app's development build from
@@ -253,6 +297,6 @@ apps:
 # scripts that root `bun run dev` runs in the foreground (the gateway and the web watcher); none
 # of them depends on those scripts, since a start brings an app's dependencies up first.
 profiles:
-  dev: [surrealdb-dev, maildev-dev, gateway, web, caddy-dev]
+  dev: [surrealdb-dev, maildev-dev, gateway, worker, web, caddy-dev]
   services: [surrealdb-dev, maildev-dev, caddy-dev]
-  e2e: [surrealdb-e2e, maildev-e2e, gateway-e2e, caddy-e2e]
+  e2e: [surrealdb-e2e, maildev-e2e, gateway-e2e, worker-e2e, caddy-e2e]

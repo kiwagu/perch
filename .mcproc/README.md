@@ -20,8 +20,8 @@ The profiles:
 - `surrealdb-dev` (profiles `dev`, `services`): in-memory SurrealDB on 127.0.0.1:8000 for
   development.
 - `surrealdb-e2e` (profile `e2e`): in-memory SurrealDB on 127.0.0.1:8010 for `bun run test:db`
-  and the e2e launcher. Restart it to get an empty database, then restart `gateway-e2e`, which
-  defines its namespace user on the stand when it starts.
+  and the e2e launcher. Restart it to get an empty database, then restart `gateway-e2e` and
+  `worker-e2e`, which define the stand's database users when they start.
 
 - `maildev-dev` (profiles `dev`, `services`) and `maildev-e2e` (profile `e2e`): MailDev 2.2.1 in
   docker (`infra/dev/`), each stand's mailbox. The dev stand's gateway sends to SMTP 127.0.0.1:1025
@@ -44,6 +44,16 @@ The profiles:
   with its own front's origin as `GATEWAY_PUBLIC_URL` (https://localhost:5443 and
   https://localhost:5493), its own stand's MailDev as `GATEWAY_SMTP_URL` (smtp://127.0.0.1:1025 and
   smtp://127.0.0.1:1035) and the manifest's `stand_mail_from` as `GATEWAY_MAIL_FROM`.
+
+- `worker` (profile `dev`) and `worker-e2e` (profile `e2e`, kind `worker`, no port): the jobs
+  worker on each stand's SurrealDB. Each waits until its SurrealDB answers, not for the gateway, and
+  starts through `scripts/stand-worker/cli.ts` with its stand's SurrealDB port from `vars`: it runs
+  `scripts/stand-operator.ts` (which also defines the user `worker` on `directory`), then becomes
+  the worker with the settings `workerSettings` in `scripts/stand-gateway/settings.ts` derives. On
+  an empty database it logs `jobs:SCHEMA_PENDING` every five seconds until the gateway has applied
+  the schema, then `worker ready`; the e2e launcher waits for that line. pm2 restarts it on a
+  change of its sources or of a workspace package it imports, as it does the gateway. Root
+  `bun run dev` runs no worker.
 
 - `web` (profile `dev`, kind `build`): the web application's build watcher, `vite build
   --watch` in development mode. It listens on no port: every source change rewrites

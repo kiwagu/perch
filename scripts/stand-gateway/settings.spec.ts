@@ -9,6 +9,7 @@ import {
   operatorSettings,
   type Stand,
   standFrom,
+  workerSettings,
 } from './settings.ts'
 
 const SECRET = 'stand-only-auth-secret-not-for-any-deployment-0123456789abcdef'
@@ -58,6 +59,16 @@ describe("a stand's gateway settings", () => {
     expect(GATEWAY_SETTINGS.filter((name) => !turbo.globalPassThroughEnv.includes(name))).toEqual(
       [],
     )
+  })
+})
+
+describe("a stand's worker settings", () => {
+  it("name the worker's database user and the stand's SurrealDB", () => {
+    expect(workerSettings({ surreal: 8100 })).toEqual({
+      SURREAL_URL: 'ws://127.0.0.1:8100/rpc',
+      WORKER_SURREAL_USER: 'worker',
+      WORKER_SURREAL_PASS: 'worker-stand-password',
+    })
   })
 })
 
