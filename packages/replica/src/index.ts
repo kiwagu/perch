@@ -21,6 +21,8 @@ export {
   type ReplicaField,
   type ReplicaSchema,
   type ReplicaTable,
+  type ServerOwned,
+  serverOwnedOf,
   tablesOf,
 } from './schema'
 export { LoroWritePath, type LoroWritePathOptions } from './write-path'

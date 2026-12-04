@@ -310,7 +310,9 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
 - `ReplicaSchema` of `ReplicaTable`s: per replicated table, the region whose documents hold
   its records and every field with its kind: a text, list or counter container, a reference, a
   datetime or a plain value, and optionally `readonly: true`, which a device sets only when it
-  creates the record; `fieldOf(schema, table, field)`, `readonlyFieldsOf(schema, table)`,
+  creates the record; optionally `serverOwned: { deviceFields }`, a table whose records only the
+  server creates, changes and deletes, but for the fields listed; `fieldOf(schema, table,
+  field)`, `readonlyFieldsOf(schema, table)`, `serverOwnedOf(schema, table)`,
   `tablesOf(schema, region)`.
 - `ReplicaOp`, `recordKey`, `splitRecordKey`.
 
