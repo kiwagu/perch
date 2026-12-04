@@ -9,6 +9,8 @@ import type { AcceptPlan, RegionLog } from '../region-log'
 
 import boundIdentityStatement from './bound-identity.surql'
 import countRowsStatement from './count-rows.surql'
+import createIdentityStatement from './create-identity.surql'
+import deleteIdentityStatement from './delete-identity.surql'
 import storedEmailStatement from './stored-email.surql'
 import storedProfileStatement from './stored-profile.surql'
 import storedSnapshotStatement from './stored-snapshot.surql'
@@ -179,6 +181,16 @@ export async function storedEmail(local: LocalDb, key: string): Promise<string |
   const [emails] = await local.db.query<[string[]]>(storedEmailStatement, { key })
 
   return emails[0]
+}
+
+/** Creates the identity `key` (`idn_…`) a private region belongs to. */
+export async function createIdentity(local: LocalDb, key: string): Promise<void> {
+  await local.db.query(createIdentityStatement, { key, email: `${key}@example.test`, name: key })
+}
+
+/** Removes the identity `key`, as an account's teardown does. */
+export async function deleteIdentity(local: LocalDb, key: string): Promise<void> {
+  await local.db.query(deleteIdentityStatement, { key })
 }
 
 export async function countRows(local: LocalDb, table: string): Promise<number> {

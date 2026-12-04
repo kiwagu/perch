@@ -67,11 +67,13 @@ every mail the stand's gateway sends lands there, for people and the suites to r
   With mkcert installed the certificate is mkcert's, which browsers trust after `mkcert -install`;
   otherwise openssl makes a self-signed one. Delete `certs/` to make new ones.
 - The stand operator, `scripts/stand-operator.ts` with `scripts/stand-operator.surql`, connects
-  to a SurrealDB stand as its root user and defines the namespace `app`, its database `directory`
-  and the gateway's namespace user (role OWNER, no root account). The gateway's mcproc apps run it
-  before each start; every statement may run again. Its password, `gateway-stand-password`, is a
-  literal for the local in-memory stands only; a real deployment defines the gateway's user by
-  hand with a password of its own. So is the secret the stands' gateways run Better Auth with
+  to a SurrealDB stand as its root user and defines the namespace `app`, its database `directory`,
+  the gateway's namespace user (role OWNER, no root account) and the worker's user of the
+  `directory` database alone (role EDITOR: it reads and writes the database's data, and may not
+  define users or open another database). The gateway's and the worker's mcproc apps run it before
+  each start; every statement may run again. Its passwords, `gateway-stand-password` and
+  `worker-stand-password`, are literals for the local in-memory stands only; a real deployment
+  defines each user by hand with a password of its own. So is the secret the stands' gateways run Better Auth with
   (`GATEWAY_AUTH_SECRET`): a literal of the mcproc manifest, `stand_auth_secret` in its `vars`,
   given to both gateway apps and to `mcproc exec`, for the local stands only; a real deployment
   sets a secret of its own (`openssl rand -hex 32`, at least 32 characters). Each gateway app

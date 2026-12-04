@@ -10,6 +10,7 @@ import { RegionDoc, type RegionRef } from '../../region-doc'
 import { privateRegionId } from '../../region-ref'
 import { replaceRegionDoc } from '../../region-replacement'
 import type { ReplicaSchema } from '../../schema'
+import { createIdentity } from '../../server/__fixtures__/log'
 import { type GatewayStub, gatewayStub, type StubTransport } from '../../testing/gateway-stub'
 import { type ManualClock, manualClock } from '../../testing/manual-clock'
 import { createSyncEngine, type SyncEngine } from '../sync-engine'
@@ -103,10 +104,15 @@ export function writeBio(region: RegionDoc, bio: string): void {
   region.doc.commit()
 }
 
-/** A gateway stub on a fresh embedded database, with a manual clock. */
+/**
+ * A gateway stub on a fresh embedded database that holds the identity's record (a write of the
+ * server's own into its private region needs it), with a manual clock.
+ */
 export async function openGateway(options: GatewayOptions = {}): Promise<Gateway> {
   const clock = manualClock()
   const server = (await openTestDb())._unsafeUnwrap()
+
+  await createIdentity(server, identity)
   const stub = gatewayStub({
     local: options.wrap ? options.wrap(server) : server,
     schema: options.schema ?? profileSchema,

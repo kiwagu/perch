@@ -1,0 +1,74 @@
+name = "job-permissions"
+tags = ["permissions", "job"]
+
+# A background job is the processes' own record: the gateway inserts it, the worker runs it, and
+# no record user reads or writes it. Root seeds a row as the gateway would.
+
+[[cases]]
+name = "root inserts a waiting job"
+kind = "sql_expect"
+actor = "root"
+sql = "CREATE job SET kind = 'jobs.purge', payload = { cursor: 'a' }, status = 'waiting', run_at = time::now();"
+allow = true
+
+[[cases]]
+name = "alice sees no job"
+kind = "sql_expect"
+actor = "alice"
+sql = "SELECT * FROM job;"
+allow = true
+
+[[cases.assertions]]
+path = "0"
+exists = false
+
+[[cases]]
+name = "alice cannot end a job"
+kind = "sql_expect"
+actor = "alice"
+sql = "UPDATE job SET status = 'done' RETURN AFTER;"
+allow = true
+
+[[cases.assertions]]
+path = "0"
+exists = false
+
+[[cases]]
+name = "alice cannot delete a job"
+kind = "sql_expect"
+actor = "alice"
+sql = "DELETE job RETURN BEFORE;"
+allow = true
+
+[[cases.assertions]]
+path = "0"
+exists = false
+
+[[cases]]
+name = "alice cannot insert a job"
+kind = "sql_expect"
+actor = "alice"
+sql = "CREATE job SET kind = 'jobs.purge', payload = {}, status = 'waiting', run_at = time::now();"
+allow = true
+
+[[cases.assertions]]
+path = "0"
+exists = false
+
+[[cases]]
+name = "a status outside the four is refused"
+kind = "sql_expect"
+actor = "root"
+sql = "CREATE job SET kind = 'jobs.purge', payload = {}, status = 'lost', run_at = time::now();"
+allow = false
+
+[[cases]]
+name = "the payload keeps its nested values"
+kind = "sql_expect"
+actor = "root"
+sql = "CREATE job SET kind = 'jobs.purge', payload = { a: { b: 2 } }, status = 'waiting', run_at = time::now() RETURN payload;"
+allow = true
+
+[[cases.assertions]]
+path = "0.payload.a.b"
+equals = 2

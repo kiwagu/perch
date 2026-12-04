@@ -2,21 +2,33 @@
 
 import { contractProblems, editionOf, isBeforeTerms } from '../check'
 import { formatProblem, TERMS_FILE } from '../files'
-import { contractAt, git } from '../handoff'
+import { AREA_KINDS, contractAt, git } from '../handoff'
 
 /** The branch of the business layer; it is in flight beside the areas' branches. */
 const TRUNK = 'contract/trunk'
-
-/** The areas' branches in flight; every other branch, `experiment/*` among them, is not one. */
-const AREAS = ['feat/', 'fix/', 'chore/', 'refactor/'] as const
 
 const HEADS = 'refs/heads/'
 
 /** The branch the areas land on, by its full ref: a tag of the same name changes nothing. */
 const MAIN = `${HEADS}main`
 
-const isInFlight = (branch: string): boolean =>
-  branch === TRUNK || AREAS.some((area) => branch.startsWith(area))
+/**
+ * Whether `branch` is in flight: the trunk, or an area branch's name, one kind of `AREA_KINDS` and
+ * one area joined by one slash. A name with a further slash (`docs/review/draft`) is no area
+ * branch's: the pre-commit hook refuses a commit on it and the landing refuses to squash it under
+ * that name, whatever commits the ref holds, so it refuses no engine landing. The area is not
+ * judged here: its form is the branch-name check's alone, and a branch named out of it
+ * (`docs/Review`, an old `feat/slice-2b-3-load-test`) is checked until its area resumes under a
+ * name in form, as the check leans to looking at more, never less.
+ */
+function isInFlight(branch: string): boolean {
+  const [kind = '', area = '', ...more] = branch.split('/')
+
+  return (
+    branch === TRUNK ||
+    ((AREA_KINDS as readonly string[]).includes(kind) && area !== '' && more.length === 0)
+  )
+}
 
 /** The local branches in flight, by name. */
 const branchesOf = (root: string): string[] =>
@@ -117,18 +129,18 @@ function report(branch: string, root: string): { lines: string[]; broken: boolea
 }
 
 /**
- * Loads the contract of every local branch in flight, `contract/trunk` and `feat/*`, `fix/*`,
- * `chore/*` and `refactor/*`, with the engine at hand, and prints each branch as OK or with its
- * problems; the exit code is 1 when any branch has one. A contract older than the engine passes
- * as long as the engine reads that version, and one cut before the terms file (none, its roles in
- * the vocabulary, and none at its merge base with `main`) passes without it: the branch takes it
- * when it merges `main`. Every rule of the contract check runs, but not the
- * drift of the generated schemas and reference: a branch's copy of them is no part of its
- * contract. A branch with nothing unlanded, whose tree is that of its one merge base with
- * `main`, is left out, printed as such and neither loaded nor counted: it holds nothing `main`
- * lacks, so a stale one, cut from an older `main`, does not refuse an engine landing. A branch
- * whose merge base git cannot give as one is checked like any other. It only reads the refs:
- * nothing is checked out.
+ * Loads the contract of every local branch in flight, `contract/trunk` and each branch named
+ * `<kind>/<area>`, one kind of `AREA_KINDS` and one area joined by one slash, whatever the area,
+ * with the engine at hand, and prints each branch as OK or with its problems; the exit code is 1
+ * when any branch has one. A contract older than the engine passes as long as the engine reads that
+ * version, and one cut before the terms file (none, its roles in the vocabulary, and none at its
+ * merge base with `main`) passes without it: the branch takes it when it merges `main`. Every rule
+ * of the contract check runs, but not the drift of the generated schemas and reference: a branch's
+ * copy of them is no part of its contract. A branch with nothing unlanded, whose tree is that of
+ * its one merge base with `main`, is left out, printed as such and neither loaded nor counted: it
+ * holds nothing `main` lacks, so a stale one, cut from an older `main`, does not refuse an engine
+ * landing. A branch whose merge base git cannot give as one is checked like any other. It only
+ * reads the refs: nothing is checked out.
  */
 export function inflight(argv: readonly string[]): number {
   if (argv.length > 0) {

@@ -54,8 +54,8 @@ TypeScript or React code.
   that finds the value a parameter backs.
 - `loadSchemaModel`, `parseStructure`: the schema model with its annotations
   (`@region private|public|tenant`, `@replicate none`, `@id`, `@crdt`, `@owner`, `@can`,
-  `@readonly`) and their problems. Each table also carries `asserts` (the `ASSERT` clause of each
-  field that has one, by field name, worded as the database prints it) and `indexes` (each index
+  `@readonly`, `@server-owned`; a name may hold a hyphen) and their problems. Each table also
+  carries `asserts` (the `ASSERT` clause of each field that has one, by field name, worded as the database prints it) and `indexes` (each index
   by name, with its fields and whether it is unique), so a check can hold the schema's limits to
   another model. The result also carries `params`: each parameter the schema defines
   (`DEFINE PARAM`) by name, with the value the database holds as text (`'80'`), so an assert that
@@ -66,7 +66,11 @@ TypeScript or React code.
   declares who may write a tenant table. The rules are emitted into the replica schema as
   `owner` and `can`. `-- @readonly` above a top-level field of a replicated table marks a field
   a device sets only when it creates the record; the replica schema carries it as
-  `readonly: true` and the gateway refuses a batch that changes it.
+  `readonly: true` and the gateway refuses a batch that changes it. `-- @server-owned [<field>,
+  …]` above a replicated table's DEFINE TABLE marks a table whose records only the server
+  creates, changes and deletes, but for the top-level fields it lists, which devices may still
+  set in a record that exists; the replica schema carries it as `serverOwned: { deviceFields }`
+  and the gateway refuses any other change of a device's batch to such a record.
   Problems: `-- @owner <field> must name a record<member> field`; `-- @can needs "<member|admin>
   <action>[:own], …", got "<line>"`; `-- @can <role>: unknown action "<item>"`; `-- @can <role>:
   create:own is not allowed, a created record is owned by its author`; `-- @can <role>: <item>
@@ -75,7 +79,10 @@ TypeScript or React code.
   <private|public> tables declare none`; `table <t>: field <f>: -- @readonly takes no value,
   got "<value>"`; `table <t>: field <f>: -- @readonly needs a replicated table (-- @region)`;
   `table <t>: field <f>: -- @readonly marks a top-level field only` (a dotted or wildcard
-  field name).
+  field name); `table <t>: -- @server-owned needs a replicated table (-- @region)`, `… is
+  declared twice`, `… names <f>, which is not a field of the table`, `… leaves top-level fields
+  to devices only, got <f>`, `… names <f> twice`, `… leaves <f> to devices, which -- @readonly
+  keeps from changing`.
 - `inferResultType`, `tablesOf`, `compileCommand`, `checkIdRegistry`, `collect`, the emitters.
 
 ## Commands

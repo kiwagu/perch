@@ -172,6 +172,36 @@ describe('parseStructure', () => {
     ])
   })
 
+  it('reads the server-owned annotation of a table, a name with a hyphen, with the fields it leaves to devices', () => {
+    const info: StructureInfo = {
+      db: { params: [], tables: [{ name: 'entry', kind: { kind: 'NORMAL' } }] },
+      tables: {
+        entry: {
+          fields: [
+            { name: 'kind', kind: 'string' },
+            { name: 'read_at', kind: 'option<datetime>' },
+          ],
+          indexes: [],
+        },
+      },
+    }
+    const text = [
+      '-- @region private',
+      '-- @id ent',
+      '-- @server-owned read_at',
+      'DEFINE TABLE entry;',
+    ].join('\n')
+    const parsed = parseStructure(info, text)
+
+    expect(parsed.problems).toEqual([])
+    expect(parsed.model.tables['entry']?.serverOwned).toEqual({ deviceFields: ['read_at'] })
+    expect(parsed.model.tables['entry']?.region).toBe('private')
+  })
+
+  it('leaves a table without the server-owned annotation unmarked', () => {
+    expect(model.tables['profile']?.serverOwned).toBeUndefined()
+  })
+
   it('accepts the tenant region and refuses a region it does not know', () => {
     const info: StructureInfo = {
       db: {
@@ -214,6 +244,7 @@ describe('loadSchemaModel', () => {
       'device_session',
       'identity',
       'invitation',
+      'job',
       'membership',
       'passkey',
       'profile',

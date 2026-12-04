@@ -1,28 +1,26 @@
-import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
+import { errAsync, okAsync, type Result, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 
-import { planRecordWrite, type RecordWrite } from '../record-write'
+import type { AcceptPlan } from '../region-log'
 
 import type { BatchIntake } from './batch-intake'
 import type { Loaded, RegionState } from './region-state'
 
 /**
- * Takes in a change of the server's own to one record of a region, in the region's queue, the
- * way a device's batch is taken in: once the log accepts it with its projection (binding no
- * peer), it is imported into the region's document and sent to every subscriber of the region;
- * resolves to its number. A write the replica schema or the projection refuses is a
- * `data:WRITE_REJECTED` and changes nothing; one that changes nothing resolves to the current
- * head, with no log row.
+ * Takes in a change of the server's own to one record of a region, planned in the region's queue
+ * on its document as it is then, the way a device's batch is taken in: once the log accepts it
+ * with its projection (binding no peer), it is imported into the region's document and sent to
+ * every subscriber of the region; resolves to its number. A change the replica schema, the
+ * projection or the accept transaction refuses is a `data:WRITE_REJECTED` and changes nothing;
+ * one that changes nothing (no plan) resolves to the current head, with no log row.
  */
 export function takeInWrite(
   intake: BatchIntake,
-  write: RecordWrite,
+  planned: Result<AcceptPlan | undefined, DataError>,
   state: RegionState,
   { log, doc }: Loaded,
 ): ResultAsync<number, DataError> {
-  const planned = planRecordWrite({ doc, region: state.ref, schema: intake.schema, write })
-
   if (planned.isErr()) {
     return errAsync(planned.error)
   }

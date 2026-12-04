@@ -15,7 +15,7 @@
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { becomeCommand, defineGatewayUser, gatewaySettings } from '../stand-gateway/index.ts'
+import { becomeCommand, defineStandUsers, gatewaySettings } from '../stand-gateway/index.ts'
 
 import { devStand, mcprocJson, pm2Scripts } from './mcproc.ts'
 import { preflight } from './preflight.ts'
@@ -82,7 +82,7 @@ if (errors.length > 0) {
   fail(errors)
 }
 
-if (runs.gateway && defineGatewayUser(stand, root) !== 0) {
+if (runs.gateway && defineStandUsers(stand, root) !== 0) {
   fail(['the stand operator could not define the gateway user on the dev SurrealDB'])
 }
 

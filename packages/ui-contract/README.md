@@ -135,11 +135,19 @@ links to as `contract/REFERENCE.md#<slug>`.
   - `referencesIn(text)`: the bracket references of a scenario's text, in the order the text
     writes them (`contract/REFERENCE.md#rule-scenario-brackets`).
   - A scenario's cast and its group (`D+`): `GROUP_MARK`, `letterOf(key)`, `groupOf(devices)`,
-    `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`), `stopCountOf(text)`
-    (the invariant's count its `until` clause ends at), `sizingStepsOf(scenario)` and
-    `namedAloneIn(text, group)`, shared by the check, the parser, the coverage's walk and the
-    scaffold
-    (`contract/REFERENCE.md#rule-scenario-format`).
+    `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`),
+    `countClauseOf(text)` and `stopCountOf(text)` (the invariant's count its `until` clause ends
+    at, and what follows its `:`), `sizingStepsOf(scenario)`, shared by the check, the parser, the
+    coverage's walk and the scaffold; how a text names devices by letter
+    (`scenarios/device-list.ts`, one reader of a noun and a list of letters and ranges, each item
+    with its own noun and `onward`): `namedAloneIn(text, group)` for the check and
+    `devicesOpenedBy(text, letters)` (the devices a text opens with as its whole subject) for the
+    walk; and the group's size
+    (`scenarios/group-size.ts`): `countedIn(list)`, `sizingOf(devices, step, value)` (the size or
+    why there is none), `countValueOf(count, invariants)` and `groupSizeOf(scenario, invariants)`,
+    which the check reads and an e2e test can read in place of a count of its own, so the size is
+    computed once and written nowhere; a sizing step with no counted list, the form before it,
+    gives no size (`contract/REFERENCE.md#rule-scenario-format`).
   - The contract check: `checkContract(root)` loads the contract files, the activities and the
     scenarios (stopping at their own problems), then runs the cross-checks, `schemaDrift`,
     `referenceDrift` and `referenceLinkProblems`, sorted by file and line; `loadContract(root)`
@@ -272,6 +280,11 @@ links to as `contract/REFERENCE.md#<slug>`.
     `DescriptionChange`s `{ place, before?, after? }` (`contract/REFERENCE.md#rule-description-places`);
     `formatChanges(changes)` prints the block a change hands over
     (`contract/REFERENCE.md#rule-hand-over`).
+  - `AREA_KINDS` (`handoff/area-branches.ts`): the kinds of work an area branch is named by,
+    `<kind>/<area>` (feat, feature, fix, chore, docs, refactor, perf, test, build, ci), the kinds
+    the repository's branch-name check allows; `contract:inflight` checks each local branch named
+    `<kind>/<area>` by one of them, with one slash, whatever the area (its form is the
+    branch-name check's to judge), and `contract/trunk`.
   - The coverage note: `modelCoverage(contract)` (`ModelCoverage`, `BoundMember`),
     `activityCoverage(contract)` (`ActivityCoverage`), `countControls(text, file)` (`CONTROL_TAGS`,
     `ControlPlace`), `measureCoverage(root)` (`FEATURES_DIR`, `UI_KIT_DIR`, `UI_KIT_MODULE`,
@@ -404,10 +417,12 @@ links to as `contract/REFERENCE.md#<slug>`.
   carries the output of
   `bun run contract:diff main` in its description.
 - From the root: `bun run contract:inflight` (`ui-contract inflight`: the contract of
-  `contract/trunk` and of each local `feat/*`, `fix/*`, `chore/*` and `refactor/*` branch, loaded
-  with this engine from the refs alone, each printed as OK or with its problems; exits 1 when any
-  has one; a branch whose tree is that of its one merge base with `main`, so with nothing `main`
-  lacks, is left out as `<branch>: nothing unlanded, left out` and counted apart in the summary;
+  `contract/trunk` and of each local area branch, named `<kind>/<area>`: a kind of `AREA_KINDS` and
+  one area joined by one slash, whatever the area (`docs/Review` is checked; a name with a further
+  slash, `docs/review/draft`, is left out),
+  loaded with this engine from the refs alone, each printed as OK or with its problems; exits 1
+  when any has one; a branch whose tree is that of its one merge base with `main`, so with nothing
+  `main` lacks, is left out as `<branch>: nothing unlanded, left out` and counted apart in the summary;
   one with several merge bases, none, or a failing git call is checked). Not part of
   `bun run check`.
 - From the root: `bun run contract:coverage` (`ui-contract coverage [--write | --check]

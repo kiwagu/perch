@@ -60,7 +60,12 @@ only the gateway's own writes change it (the profile's email through the confirm
   and only the gateway writes them) and `invitation` (the pending invitations of an email to an
   organisation: the role the account takes on accepting, who invited it, the token its link
   carries and its expiry; one per organisation and email, the email kept in lower case; closed
-  to every record user, written by the gateway only).
+  to every record user, written by the gateway only), and `job` (the background jobs the worker
+  process runs: each its kind, its payload, its status (`waiting`, `running`, `done`, `gave-up`),
+  when it is due, its two counters of failed and lost attempts, the generation and lease of the
+  attempt that holds it and the code of its last failure; indexed by status with the due time, the
+  lease's end and the finish time, which the worker's claim, its taking back of lost attempts and
+  its purge read; closed to every record user, never replicated).
 - `schema/tenant/`: `member` (a member of the organisation keyed by the identity id, with its
   role; server-only), `note` (the organisation's notes in the `tenant` region, each naming
   its author member, a text of at most `$note_text_max_length` characters; only the gateway reads or
@@ -72,7 +77,7 @@ only the gateway's own writes change it (the profile's email through the confirm
   into `src/replica.schema.gen.ts`, so every runtime that replicates reads the same one.
 - `tests/suites/*.toml`: SurrealKit suites, run on one ephemeral database that holds every
   schema folder: the permissions of `identity` (with `account`), `profile`, `settings`,
-  `membership` (with `tenant`), `device_session`, `invitation`, `two_factor` and `passkey`, the
+  `membership` (with `tenant`), `device_session`, `invitation`, `two_factor`, `passkey` and `job`, the
   structure of the tenant
   tables (`tenant-structure`), the kind of ceremony each row of `verification` is marked with
   (`verification-ceremony`), and the generated suites of the shapes.

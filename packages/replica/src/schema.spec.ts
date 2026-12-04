@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { fieldOf, type ReplicaSchema, tablesOf } from './schema'
+import { fieldOf, type ReplicaSchema, serverOwnedOf, tablesOf } from './schema'
 
 const schema: ReplicaSchema = {
   profile: {
@@ -22,6 +22,21 @@ describe('replica schema', () => {
       expect(fieldOf(schema, 'profile', name)).toBeUndefined()
       expect(fieldOf(schema, name, 'fields')).toBeUndefined()
     }
+  })
+
+  it('finds the fields a server-owned table leaves to devices, and nothing for another table', () => {
+    const marked: ReplicaSchema = {
+      ...schema,
+      entry: {
+        region: 'private',
+        fields: { read_at: { kind: 'datetime' } },
+        serverOwned: { deviceFields: ['read_at'] },
+      },
+    }
+
+    expect(serverOwnedOf(marked, 'entry')).toEqual({ deviceFields: ['read_at'] })
+    expect(serverOwnedOf(marked, 'profile')).toBeUndefined()
+    expect(serverOwnedOf(marked, 'constructor')).toBeUndefined()
   })
 
   it('lists the tables of a region', () => {

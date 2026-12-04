@@ -3,8 +3,12 @@
 export {
   type Actor,
   type FieldValue,
+  type RecordDelete,
+  type RecordUpsert,
   type RecordWrite,
   RegionHub,
   type RegionHubOptions,
   type Subscriber,
+  type UpsertAnswer,
+  type UpsertOutcome,
 } from './hub'
