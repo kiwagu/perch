@@ -9,20 +9,44 @@ import type { ServerMessage } from '../../protocol'
 import type { RegionRef } from '../../region-doc'
 import { privateRegionId } from '../../region-ref'
 import type { ReplicaSchema } from '../../schema'
-import type { FieldValue, RecordWrite } from '../record-write'
+import {
+  type FieldValue,
+  planRecordDelete,
+  planRecordUpsert,
+  planRecordWrite,
+  type RecordDelete,
+  type RecordUpsert,
+  type RecordWrite,
+  type UpsertOutcome,
+} from '../record-write'
 import type { RegionDatabases } from '../region-databases'
 import { storedHeads } from '../stored-heads'
 
 import { changeActor } from './actor-change'
 import { type BatchIntake, takeInBatch } from './batch-intake'
-import { type CompactionIntake, takeInCompaction } from './compaction-intake'
+import { type CompactionIntake, snapshotAt, takeInCompaction } from './compaction-intake'
 import { exportFrom } from './export-from'
 import { HeldRegions } from './held-regions'
+import type { Loaded, RegionState } from './region-state'
 import { type Actor, deliver, type Subscriber } from './subscription'
 import { takeInSubscription } from './subscription-intake'
 import { takeInWrite } from './write-intake'
 
-export type { Actor, FieldValue, RecordWrite, Subscriber }
+export type {
+  Actor,
+  FieldValue,
+  RecordDelete,
+  RecordUpsert,
+  RecordWrite,
+  Subscriber,
+  UpsertOutcome,
+}
+
+/** What `upsertRecord` did to the record, and the region's head after it. */
+export interface UpsertAnswer {
+  readonly outcome: UpsertOutcome
+  readonly head: number
+}
 
 export interface RegionHubOptions {
   /** Where each region's log and projection live: held while the region is loaded. */
@@ -221,12 +245,59 @@ export class RegionHub {
    * write fails, holding nothing.
    */
   writeRecord(region: RegionRef, write: RecordWrite): ResultAsync<number, DataError> {
-    if (this.#held.closed) {
-      return errAsync(dataError('data:WRITE_FAILED', 'the hub is closed'))
-    }
+    return this.#write(region, (state, loaded) =>
+      takeInWrite(
+        this.#intake,
+        planRecordWrite({ doc: loaded.doc, region: state.ref, schema: this.#intake.schema, write }),
+        state,
+        loaded,
+      ),
+    )
+  }
 
-    return this.#held.write(region, (state, loaded) =>
-      takeInWrite(this.#intake, write, state, loaded),
+  /**
+   * Writes an event of the server's own into one record of a region, as `writeRecord` writes,
+   * and resolves to what it did and the region's head: the record created when the region lacks
+   * it, its fields set and removed when the event is newer than the one it holds by the
+   * `newer` field's number (or the same event again, which changes nothing), or left as it is
+   * for an older event. The contract of the plan is `planRecordUpsert`'s.
+   */
+  upsertRecord(region: RegionRef, upsert: RecordUpsert): ResultAsync<UpsertAnswer, DataError> {
+    return this.#write(region, (state, loaded) => {
+      const planned = planRecordUpsert({
+        doc: loaded.doc,
+        region: state.ref,
+        schema: this.#intake.schema,
+        write: upsert,
+      })
+      const outcome = planned.isOk() ? planned.value.outcome : 'superseded'
+
+      return takeInWrite(
+        this.#intake,
+        planned.map(({ plan }) => plan),
+        state,
+        loaded,
+      ).map((head): UpsertAnswer => ({ outcome, head }))
+    })
+  }
+
+  /**
+   * Deletes one record of a region as the server, as `writeRecord` writes, and resolves to its
+   * number in the log; a record the region does not hold is no change and resolves to the head.
+   */
+  deleteRecord(region: RegionRef, del: RecordDelete): ResultAsync<number, DataError> {
+    return this.#write(region, (state, loaded) =>
+      takeInWrite(
+        this.#intake,
+        planRecordDelete({
+          doc: loaded.doc,
+          region: state.ref,
+          schema: this.#intake.schema,
+          write: del,
+        }),
+        state,
+        loaded,
+      ),
     )
   }
 
@@ -263,6 +334,21 @@ export class RegionHub {
   }
 
   /**
+   * Compacts a region on the server's own request: the log's rows up to its head are replaced
+   * with the hub's own snapshot of the region at that row, in the region's queue, whether or not
+   * a device is connected (a region the hub does not hold is loaded for it and unloads after the
+   * idle time). Resolves to the row the region's snapshot then covers; with no row past it, it
+   * changes nothing. The hub never calls it on its own: devices propose compactions of the
+   * regions they push to, and a region only the server writes is compacted when its caller asks.
+   * A device's later proposal at or below that row is answered `stale`.
+   */
+  compactRegion(region: RegionRef): ResultAsync<number, DataError> {
+    return this.#write(region, (_, { log, doc }) =>
+      log.compactHead(() => snapshotAt(doc, undefined)),
+    )
+  }
+
+  /**
    * Retires a region the caller has done with (its database removed, or about to be): the hub
    * lets it go at once, and a subscription or a write asked from then on loads the region afresh
    * from its database, never from the retired document. The caller ends the devices'
@@ -283,6 +369,18 @@ export class RegionHub {
    */
   close(): Promise<void> {
     return this.#held.close()
+  }
+
+  /** Runs a write of the server's own in the region's queue; once the hub is closed it fails, holding nothing. */
+  #write<T>(
+    region: RegionRef,
+    work: (state: RegionState, loaded: Loaded) => ResultAsync<T, DataError>,
+  ): ResultAsync<T, DataError> {
+    if (this.#held.closed) {
+      return errAsync(dataError('data:WRITE_FAILED', 'the hub is closed'))
+    }
+
+    return this.#held.write(region, work)
   }
 
   /** Hands a message to a device; a send that throws is reported, and the work goes on. */
