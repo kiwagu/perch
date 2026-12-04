@@ -99,12 +99,15 @@
       "version": "0.1.0",
       "dependencies": {
         "@workspace/data": "workspace:*",
+        "@workspace/email": "workspace:*",
         "@workspace/ids": "workspace:*",
         "@workspace/jobs": "workspace:*",
         "@workspace/logger": "workspace:*",
+        "@workspace/notifications": "workspace:*",
         "@workspace/replica": "workspace:*",
         "@workspace/zod": "workspace:*",
         "neverthrow": "catalog:",
+        "nodemailer": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
