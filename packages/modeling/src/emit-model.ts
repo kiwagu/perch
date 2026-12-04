@@ -258,7 +258,12 @@ export function emitReplicaSchema(schema: SchemaModel): string {
         }
       }
 
-      return `  ${name}: ${literal({ region: table.region, fields, ...table.abilities })},`
+      return `  ${name}: ${literal({
+        region: table.region,
+        fields,
+        ...(table.serverOwned ? { serverOwned: table.serverOwned } : {}),
+        ...table.abilities,
+      })},`
     })
 
   return [

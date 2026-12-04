@@ -11,6 +11,7 @@ import { sameValue } from '../same-value'
 import { fieldOf, type ReplicaSchema, readonlyFieldsOf, tablesOf } from '../schema'
 
 import type { AcceptPlan, DeletedRow, ProjectedRow } from './region-log'
+import { serverOwnedBreach } from './server-owned'
 
 /** Why the server refuses a pushed batch, with the record or the cause it refuses. */
 export interface BatchRejection {
@@ -234,8 +235,9 @@ function foreignOwner(
 /**
  * Applies a pushed batch to a fork of the authoritative document and checks what it changed:
  * it writes nothing outside the `records` map, and every record it touched belongs to a table
- * of the region and is a map whose fields have the shapes the schema gives them
- * (`invalid-record`, judged before anything else about the record). A record the batch leaves
+ * of the region (`foreign-table`), and a record of a server-owned table is left as only the
+ * server may leave it (`serverOwnedBreach`), both judged first; then every record is a map whose
+ * fields have the shapes the schema gives them (`invalid-record`), judged before the rest. A record the batch leaves
  * as it was is then no change, whatever operations reached it: one it creates and deletes
  * again, or one it changes and changes back. This is what lets a device undo a refused edit or
  * delete: the batch that undoes it carries the refused change and its inverse. Such a batch
@@ -304,6 +306,12 @@ export function validateBatch(input: ValidateBatchInput): Result<ValidatedBatch,
 
     if (!split || !allowed.has(split.table)) {
       return err({ reason: 'foreign-table', detail: entry })
+    }
+
+    const owned = serverOwnedBreach(input.schema, entry, split.table, previous, record)
+
+    if (owned !== undefined) {
+      return err(owned)
     }
 
     const prior =

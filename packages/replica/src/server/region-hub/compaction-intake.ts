@@ -28,7 +28,7 @@ export interface ProposedCompaction {
  * A full snapshot of the authoritative document: as it is, or as it was at `version`, a
  * version its history holds (a fork at that point keeps the whole history before it).
  */
-function snapshotAt(doc: LoroDoc, version: VersionVector | undefined): Uint8Array {
+export function snapshotAt(doc: LoroDoc, version: VersionVector | undefined): Uint8Array {
   const at = version ? doc.forkAt(doc.vvToFrontiers(version)) : doc
 
   return at.export({ mode: 'snapshot' })
