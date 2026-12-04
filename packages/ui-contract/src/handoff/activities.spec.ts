@@ -215,6 +215,27 @@ describe('activityCoverage', () => {
     sized(contract)
 
     expect(walkedIn(contract)).toEqual([1])
+
+    scenario.steps = [
+      'On devices D onward, open [/other]',
+      'On devices B onward, wait',
+      'On browsers B and C, follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+  })
+  it('keeps the devices it spoke for when a text opens with a subject it cannot read whole', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On devices D onward, open [/other]',
+      'On devices A onward, wait',
+      'On devices A and every other device, follow [sample.home-link]',
+    ])
+
+    scenarioIn(contract).devices = { A: 'member', B: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
   })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(

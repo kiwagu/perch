@@ -3,16 +3,15 @@
  * `activity`, its transitions (one per branch of each `on`), and how many of them those
  * scenarios walk. A scenario is read in the order of its file, by the lines the loader keeps
  * (`where`, the steps and the expected results, each text's references left to right), with
- * an address per device: a text that opens with `On device X` or `Device X:` speaks for device
- * X, any other for the only device, or else for the devices the last text that named any spoke
- * for (`A` at first); a group (`D+`) walks by its letter, and a text that opens by naming devices
- * together (`devicesOpenedBy`) speaks for each of them, each from its own address: `On devices X
- * onward` for X and every device after it, since a group's devices, its first included, are named
- * only together, `On devices B and C` or `On devices A to C` for those alone. A place
- * moves its device to its address: a route to its path, a screen named as a place to the path of
- * its first binding (`screenPlaces`); an anchor named in a step walks the transition on it from
- * every state at its device's address, or from the initial state while that device has named
- * no place. A report, not a rule.
+ * an address per device: a text that opens by naming devices as its whole subject
+ * (`devicesOpenedBy`: `On device X`, `Device X:`, `On devices B and C`, `On browsers A to C`)
+ * speaks for each of them, each from its own address, `On devices X onward` for X and every device
+ * after it, since a group's devices, its first included, are named only together; any other text
+ * for the only device, or else for the devices the last opening named (`A` at first). A group
+ * (`D+`) walks by its letter. A place moves its device to its address: a route to its path, a
+ * screen named as a place to the path of its first binding (`screenPlaces`); an anchor named in a
+ * step walks the transition on it from every state at its device's address, or from the initial
+ * state while that device has named no place. A report, not a rule.
  */
 
 import type { Contract } from '../check'
@@ -53,14 +52,6 @@ const textsInOrder = (scenario: Scenario, lines: Lines | undefined) =>
     .filter(({ at }) => at[0] !== 'scenario')
     .toSorted((a, b) => (lineAt(lines, a.at) ?? 0) - (lineAt(lines, b.at) ?? 0))
 
-/** The device a text speaks for: `On device X` or `Device X:` at its start, X one of `devices`. */
-function deviceOf(text: string, devices: readonly string[]): string | undefined {
-  const named = /^(?:On device ([A-Z])\b|Device ([A-Z]):)/.exec(text)
-  const device = named?.[1] ?? named?.[2]
-
-  return device !== undefined && devices.includes(device) ? device : undefined
-}
-
 /** The transitions a scenario walks in an activity, each as `<state> on <anchor>`. */
 function walkedBy(
   activity: Activity,
@@ -72,17 +63,17 @@ function walkedBy(
   const devices = Object.keys(scenario.devices).map(letterOf)
   /** The most recent place of each device, as its path. */
   const routes = new Map<string, string>()
-  /** The devices the last text that named any speaks for: from X onward, or one device. */
+  /**
+   * The devices the last text that opened by naming devices speaks for (one, a list, a range or
+   * all from one onward), which a text that names none speaks for too; `A` at first.
+   */
   let walkers = [devices.includes('A') ? 'A' : (devices[0] ?? '')]
 
   for (const { text, at } of textsInOrder(scenario, lines)) {
-    const opened = devicesOpenedBy(text, devices) ?? []
-    const named = deviceOf(text, devices)
+    const opened = devices.length > 1 ? (devicesOpenedBy(text, devices) ?? []) : []
 
-    if (devices.length > 1 && opened.length > 0) {
+    if (opened.length > 0) {
       walkers = opened
-    } else if (devices.length > 1 && named !== undefined) {
-      walkers = [named]
     }
 
     for (const { kind, value } of referencesIn(text).references) {
