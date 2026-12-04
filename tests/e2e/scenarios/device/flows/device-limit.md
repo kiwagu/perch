@@ -13,7 +13,7 @@ data:
 ---
 # Sign in past the number of devices an account may be signed in on
 
-Where: [screen:user.sign-in] on device B, and [screen:user.profile] on device A and devices C onward, each another browser, while [invariant:device-limit.limit] is three or more
+Where: [screen:user.sign-in] on device B, and [screen:user.profile] on device A and devices C onward, each another browser
 
 ## Scenario: A sign-in past the account's limit asks first and, once confirmed, signs out the device seen least recently rather than the one signed in first, which learns why when it connects again
 

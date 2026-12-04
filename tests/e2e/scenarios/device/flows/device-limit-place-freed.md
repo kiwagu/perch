@@ -13,7 +13,7 @@ data:
 ---
 # Confirm a sign-in past the device limit once a place freed
 
-Where: [screen:user.sign-in] on device B, and [screen:device] on device A, with devices C onward, each another browser, while [invariant:device-limit.limit] is three or more
+Where: [screen:user.sign-in] on device B, and [screen:device] on device A, with devices C onward, each another browser
 
 ## Scenario: A sign-in confirmed after one of the account's devices was signed out meanwhile signs no other device out
 
