@@ -150,6 +150,29 @@ describe('emitReplicaSchema', () => {
     )
   })
 
+  it('marks a server-owned table after its fields, with the fields it leaves to devices', () => {
+    const text = emitReplicaSchema({
+      tables: {
+        entry: {
+          region: 'private',
+          idPrefix: 'ent',
+          serverOwned: { deviceFields: ['read_at'] },
+          asserts: {},
+          indexes: {},
+          fields: {
+            kind: { kind: 'scalar', name: 'string' },
+            read_at: { kind: 'option', inner: { kind: 'scalar', name: 'datetime' } },
+          },
+        },
+      },
+    })
+
+    expect(text).toContain(
+      "  entry: { region: 'private', fields: { kind: { kind: 'plain' }, read_at: { kind: 'datetime' } }, serverOwned: { deviceFields: ['read_at'] } },",
+    )
+    expect(emitReplicaSchema(schema)).not.toContain('serverOwned')
+  })
+
   it('marks the fields a device sets only when it creates the record, and no other', () => {
     expect(emitReplicaSchema(schema)).toContain("name: { kind: 'plain' }")
     expect(emitReplicaSchema(schema)).toContain("created_at: { kind: 'datetime', readonly: true }")

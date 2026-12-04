@@ -8,6 +8,7 @@ import { ACTIONS, type Scope, type TableAbilities, TENANT_ROLES } from '@workspa
 
 import { annotatedReadonlyFields } from './readonly-fields'
 import { type ParamInfo, schemaParams } from './schema-params'
+import { annotatedServerOwned, type ServerOwnedTable } from './server-owned-table'
 import { fieldAsserts, type TableIndex, tableIndexes } from './table-constraints'
 import { type FieldType, parseTypeString } from './type-string'
 
@@ -28,6 +29,7 @@ export interface TableModel {
   readonly crdt?: Readonly<Record<string, CrdtKind>>
   /** The fields a device sets only when it creates the record (`-- @readonly`). */
   readonly readonlyFields?: readonly string[]
+  readonly serverOwned?: ServerOwnedTable
   readonly abilities?: TableAbilities
 }
 
@@ -96,7 +98,7 @@ function readAnnotations(schemaText: string): Annotations {
 
   for (const raw of schemaText.split('\n')) {
     const line = raw.trim()
-    const annotation = /^--\s*@(\w+)\s*(.*)$/.exec(line)
+    const annotation = /^--\s*@(\w+(?:-\w+)*)\s*(.*)$/.exec(line)
 
     if (annotation) {
       const name = annotation[1] ?? ''
@@ -336,6 +338,7 @@ export function parseStructure(info: StructureInfo, schemaText: string): SchemaR
       region !== undefined,
       problems,
     )
+    const serverOwned = annotatedServerOwned(name, own, rawFields, readonlyFields, problems)
     const abilities = parseAbilities(name, own, rawFields, region, replicate === 'none', problems)
 
     tables[name] = {
@@ -348,6 +351,7 @@ export function parseStructure(info: StructureInfo, schemaText: string): SchemaR
       ...(idPrefix ? { idPrefix } : {}),
       ...(Object.keys(crdt).length > 0 ? { crdt } : {}),
       ...(readonlyFields.length > 0 ? { readonlyFields } : {}),
+      ...(serverOwned ? { serverOwned } : {}),
       ...(abilities ? { abilities } : {}),
     }
   }
