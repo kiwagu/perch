@@ -22,7 +22,10 @@ ids and datetimes do not leave it.
   there, which the code step of the sign-in carries). The second factor and the passkeys have
   their codes: `data:INVALID_CODE`, `data:CODE_EXPIRED`, `data:TWO_FACTOR_CHANGED`,
   `data:PASSKEY_UNKNOWN` and `data:PASSKEY_CANCELLED`.
-- Adapters: `openLocalDb`, `applySchema`, `ShapeRunner`, `runCommand`, `SurrealWritePath`.
+- Adapters: `openLocalDb`, `connectLocalDb`, `applySchema`, `ShapeRunner`, `runCommand`,
+  `SurrealWritePath`. `connectLocalDb` connects and selects the database without its schema step,
+  for a process whose database another process brings up to date (the worker beside the
+  gateway); `openLocalDb` is that connection followed by the schema step.
   `applySchema(local, schema)` applies a schema to an open database and remembers it, as
   `openLocalDb` does when the schema changed, failing with `data:QUERY_FAILED`. A
   `LocalDb` closes once however often `close()` is called; `destroy()` closes it and deletes
@@ -36,13 +39,16 @@ ids and datetimes do not leave it.
   `TableChange`, `publishChange`, `onChange`, `DataError`.
 - `./engines/node`: `nodeEngines()`, embedded engines for Bun and Node; `./engines/remote`:
   `remoteEngines()` for a SurrealDB server, opened as a system user through
-  `openLocalDb({ credentials })` (a root user, or a namespace user when the credentials name
-  the namespace), and `wsRpcUrl`, the server's WebSocket RPC endpoint for any of its
+  `openLocalDb({ credentials })` or `connectLocalDb({ credentials })` (a root user, a namespace
+  user when the credentials name the namespace, or a user of one database alone when they name
+  the namespace and the database), and `wsRpcUrl`, the server's WebSocket RPC endpoint for any of its
   `http(s)://` or `ws(s)://` addresses; `./engines/wasm`: `wasmEngines()`, browser engines in a
   Web Worker (Vite builds only); `./engines/wasm-module`: `wasmEngineModule`, the address of
   the WASM module that worker loads, for a page that fetches it ahead of the engine.
 - `./schema-files`: `readSchema(database)`, the schema of the `directory` or the `tenant`
   database as one text: the common files, then the database's own (Bun and Node).
+- Database names: `NAMESPACE` (`app`) and `DIRECTORY` (`directory`), the namespace of the
+  platform's databases and its central database, as the gateway and the worker open them.
 - Organisation names: `tenantDatabase(key)` (`t_<key>`) and `tenantRegionId(key)`
   (`tenant:<key>`), for a key the kernel's `isTenantKey` accepts.
 - `./surql-names` (also from the root): `surqlComponentFile`, `surqlExportName`, `camelCase`,
