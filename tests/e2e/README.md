@@ -343,7 +343,8 @@ names, note texts).
 at `MAILBOX_URL`): the mails to an address, their count, and the next one, waited for; and
 `expectBoundedNonArrival`, a bounded non-arrival: an address's mail count stays put from the
 moment a test saw the answer to an action that must send none until `MAIL_DELIVERY_WINDOW_MS`
-(2 s) after it, read every 200 ms (no mail within the window, not "never").
+(7 s: the stand's worker reads its due mail jobs every five seconds, then sends at once) after it,
+read every 200 ms (no mail within the window, not "never").
 `src/support/mail-contract.ts`: every mail a test reads is held to its declaration in
 `platform.yaml`: `expectDeclaredMail` (its one recipient, the path of the screen its link opens
 with the declared search parameter set, and the `lang` of its HTML's root element as parse5

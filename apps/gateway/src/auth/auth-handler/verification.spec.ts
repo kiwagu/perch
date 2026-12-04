@@ -362,6 +362,30 @@ describe('authHandler, the resend of the verification mail', () => {
     expect(received).toHaveLength(3)
   })
 
+  it('queues no mail for the resend it refused: three resends, three more mails, and no fourth', async () => {
+    const mounted = await mountedOnRealAuth()
+    const signedUp = mounted.route(signUpRequest(ANN), FROM)
+    const queuedTo = async () =>
+      (await mounted.outbox.queued()).filter((queued) => queued.mail.to === ANN).length
+
+    await vi.waitFor(() => expect(mounted.clock.pending()).toBe(1), ARGON2_WAIT)
+    await mounted.clock.advance(SIGN_UP_FLOOR_MS)
+    expect((await signedUp)?.status).toBe(202)
+    await vi.waitFor(async () => expect(await queuedTo()).toBe(1))
+
+    const statuses: number[] = []
+
+    for (let n = 0; n < 4; n += 1) {
+      statuses.push((await mounted.route(resendRequest(ANN), freshAddress()))?.status ?? 0)
+    }
+
+    expect(statuses).toEqual([202, 202, 202, 429])
+    await vi.waitFor(async () => expect(await queuedTo()).toBe(4))
+    // The refused fourth queued nothing, however long one waits.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(await queuedTo()).toBe(4)
+  })
+
   it("hands Better Auth the email alone, by POST at its public path, without the request's credentials", async () => {
     const { route, received } = mountedOnFakeAuth(() => Response.json({ status: true }))
     const request = resendRequest(ANN)
