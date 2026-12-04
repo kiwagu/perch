@@ -24,8 +24,8 @@ const scenario = (
 const INVARIANTS = { 'seat-limit': { values: { limit: 5 } } }
 const CAST = { A: 'member', C: 'member', 'D+': 'member' }
 const ID = 'sample/flows/seats'
-/** The test signed device A up before the step and signs device C in by name in it. */
-const TEST = { before: ['A'], named: ['C'] }
+/** The test signed device A up before the step and signs in devices C onward in it. */
+const TEST = { before: ['A'], from: 'C' }
 const source = (devices: Scenario['devices'], list = ': A and C onward', opening?: string) => ({
   scenarios: [scenario(devices, list, opening)],
   invariants: INVARIANTS,
@@ -34,7 +34,7 @@ const source = (devices: Scenario['devices'], list = ': A and C onward', opening
 describe('sizingBrowsersIn', () => {
   it('counts every device the count covers that the test has not signed in before the step', () => {
     expect(sizingBrowsersIn(ID, TEST, source(CAST))).toBe(4)
-    expect(sizingBrowsersIn(ID, { before: [], named: ['C'] }, source(CAST, ': C onward'))).toBe(5)
+    expect(sizingBrowsersIn(ID, { before: [], from: 'C' }, source(CAST, ': C onward'))).toBe(5)
     expect(sizingBrowsersIn(ID, TEST, source(CAST, ': C onward'))).toBe(5)
   })
   it('counts the same browsers wherever the cast splits the group from the letters it names', () => {
@@ -54,10 +54,22 @@ describe('sizingBrowsersIn', () => {
     const wide = { A: 'member', B: 'member', C: 'member', 'D+': 'member' }
 
     expect(() => sizingBrowsersIn(ID, TEST, source(CAST, ': A and D onward'))).toThrow(
-      'the count of sample/flows/seats does not cover device C, which the test signs in by name',
+      'the count of sample/flows/seats does not cover device C, which the test signs in with devices C onward',
+    )
+    expect(() =>
+      sizingBrowsersIn(
+        ID,
+        TEST,
+        source({ A: 'member', C: 'member', D: 'member', 'E+': 'member' }, ': A, C and E onward'),
+      ),
+    ).toThrow(
+      'the count of sample/flows/seats does not cover device D, which the test signs in with devices C onward',
+    )
+    expect(() => sizingBrowsersIn(ID, TEST, source(wide, ': A and B onward'))).toThrow(
+      'the count of sample/flows/seats covers device B, which the test neither signed in before the step nor signs in with devices C onward',
     )
     expect(() => sizingBrowsersIn(ID, TEST, source(wide, ': A, B and C onward'))).toThrow(
-      'the count of sample/flows/seats covers device B, which the test neither signed in before the step nor signs in by name in it',
+      'the count of sample/flows/seats covers device B, which the test neither signed in before the step nor signs in with devices C onward',
     )
   })
   it('fails at setup for a scenario it lacks or whose group the engine sizes not', () => {

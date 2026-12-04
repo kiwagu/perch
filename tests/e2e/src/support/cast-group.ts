@@ -5,9 +5,13 @@
  * that the test has not signed in before it: the count, less the covered devices already signed
  * in. The count's list, the engine's fixed grammar the contract check holds, decides the number:
  * the opening that marks the step (`On devices <X> onward`) and where the cast splits the group from
- * the letters it names alone do not, and the test writes no number of its own. The list must also
- * cover exactly the devices the test signs in by letter (the ones before the step, the ones it
- * names in it), so that the browsers it opens are the devices the count names, not only as many.
+ * the letters it names alone do not, and the test writes no number of its own. The list is also
+ * held to the devices the test signs in, so that the browsers it opens are the devices the count
+ * covers and not only as many: the step signs in one device of the cast and every device after it
+ * (`from`, C for `devices C onward`), so every letter of the cast from it on is covered, and every
+ * letter before it the count covers, listed alone or through its `<X> onward`, is one the test
+ * signed in before the step (`before`). A device signed in before the step that the count does not
+ * cover is allowed: it is not counted.
  */
 
 import { fileURLToPath } from 'node:url'
@@ -17,7 +21,9 @@ import {
   countClauseOf,
   countedIn,
   countValueOf,
+  groupOf,
   groupSizeOf,
+  letterOf,
   loadScenarios,
   loadScreens,
   type Scenario,
@@ -48,18 +54,20 @@ function repositorySource(): CastSource {
   return repository
 }
 
-/** The devices a test signs in by letter: those before the sizing step, and those it names in it. */
+/** The devices a test signs in: some before the sizing step, then in it one and every device after it. */
 export interface SignedInByLetter {
+  /** The letters of the devices signed in before the step (`A`). */
   readonly before: readonly string[]
-  readonly named: readonly string[]
+  /** The letter the step signs in from, onward (`C`). */
+  readonly from: string
 }
 
 /**
- * The number of browsers the sizing step of the scenario `id` signs in, once the test has signed
- * in the devices `test.before` before it, the ones of `test.named` included, read from `source`
+ * The number of browsers the sizing step of the scenario `id` signs in from the device
+ * `test.from` onward, once the test has signed in the devices `test.before`, read from `source`
  * (the repository's by default). Fails here, at setup: for a scenario the source lacks, a group the
- * engine sizes not, a device of `test.named` the count does not cover, and a letter the count lists
- * that the test signs in neither before the step nor by name in it.
+ * engine sizes not, a letter of the cast from `test.from` on the count does not cover, and a
+ * letter before it the count covers that the test did not sign in before the step.
  */
 export function sizingBrowsersIn(
   id: string,
@@ -88,20 +96,23 @@ export function sizingBrowsersIn(
   const { letters, onward } = counted
   const covered = (letter: string): boolean =>
     letters.includes(letter) || (onward !== undefined && letter >= onward)
-  const uncovered = test.named.find((letter) => !covered(letter))
-  const unknown = letters.find(
-    (letter) => !test.before.includes(letter) && !test.named.includes(letter),
-  )
+  const group = letterOf(groupOf(scenario.devices) ?? '')
+  const castCovered = Object.keys(scenario.devices)
+    .map(letterOf)
+    .filter((letter) => letter < group && covered(letter))
+  const cast = Object.keys(scenario.devices).map(letterOf)
+  const uncovered = cast.find((letter) => letter >= test.from && !covered(letter))
+  const unknown = castCovered.find((letter) => letter < test.from && !test.before.includes(letter))
 
   if (uncovered !== undefined) {
     throw new Error(
-      `the count of ${id} does not cover device ${uncovered}, which the test signs in by name`,
+      `the count of ${id} does not cover device ${uncovered}, which the test signs in with devices ${test.from} onward`,
     )
   }
 
   if (unknown !== undefined) {
     throw new Error(
-      `the count of ${id} covers device ${unknown}, which the test neither signed in before the step nor signs in by name in it`,
+      `the count of ${id} covers device ${unknown}, which the test neither signed in before the step nor signs in with devices ${test.from} onward`,
     )
   }
 
