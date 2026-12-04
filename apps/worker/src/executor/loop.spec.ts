@@ -1,8 +1,9 @@
+import { ResultAsync } from 'neverthrow'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { LocalDb } from '@workspace/data'
 import { openTestDb } from '@workspace/data/testing'
-import { JobExecutor, JobHandlers, jobIdFromKey } from '@workspace/jobs'
+import { JobExecutor, JobHandlers, type JobStore, jobIdFromKey } from '@workspace/jobs'
 import { SurrealJobStore } from '@workspace/jobs/adapters'
 import { insertJobs, readJob } from '@workspace/jobs/testing'
 import { createLogger } from '@workspace/logger'
@@ -27,7 +28,12 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()))
 })
 
-async function harness(handlers: JobHandlers, db?: LocalDb, clock?: ManualClock) {
+async function harness(
+  handlers: JobHandlers,
+  db?: LocalDb,
+  clock?: ManualClock,
+  wrap: (store: JobStore) => JobStore = (store) => store,
+) {
   const local = db ?? (await openTestDb())._unsafeUnwrap()
   const time = clock ?? manualClock(NOW.getTime())
   const lines: string[] = []
@@ -37,7 +43,7 @@ async function harness(handlers: JobHandlers, db?: LocalDb, clock?: ManualClock)
     destination: { write: (line) => lines.push(line) },
   })
   const executor = new JobExecutor({
-    store: new SurrealJobStore({ db: local }),
+    store: wrap(new SurrealJobStore({ db: local })),
     handlers,
     clock: time,
     log,
@@ -62,16 +68,22 @@ const due = (kind: string, count = 1) =>
   }))
 
 /**
- * Waits until `check` holds, moving the clock by nothing in between so that what it scheduled to
- * run at once runs, while the database answers in real time.
+ * Waits until `check` holds, moving the clock by `step` in between (by nothing at first, so that
+ * what it scheduled to run at once runs), while the database answers in real time. A wait for what
+ * a later poll does steps by a poll's interval: a poll still waiting for the database when the
+ * clock moved schedules its successor from the clock it finds then.
  */
-async function until(clock: ManualClock, check: () => boolean | Promise<boolean>): Promise<void> {
+async function until(
+  clock: ManualClock,
+  check: () => boolean | Promise<boolean>,
+  step = 0,
+): Promise<void> {
   for (let round = 0; round < 400; round++) {
     if (await check()) {
       return
     }
 
-    await clock.advance(0)
+    await clock.advance(step)
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
 
@@ -190,8 +202,7 @@ describe('ExecutorLoop', () => {
 
     slow.release(1)
     await until(clock, () => loop.abandoned() === 3)
-    await clock.advance(5 * SECOND)
-    await until(clock, async () => (await rowOf(db, 'test.quick-0')).status === 'done')
+    await until(clock, async () => (await rowOf(db, 'test.quick-0')).status === 'done', 5 * SECOND)
     slow.release()
   })
 
@@ -238,10 +249,111 @@ describe('ExecutorLoop', () => {
     await first.clock.advance(2 * MINUTE)
     second.loop.start()
     await until(first.clock, async () => (await rowOf(first.db, 'test.flaky-0')).expiries === 1)
-    await first.clock.advance(MINUTE + 5 * SECOND)
-    await until(first.clock, async () => (await rowOf(first.db, 'test.flaky-0')).status === 'done')
+    await until(
+      first.clock,
+      async () => (await rowOf(first.db, 'test.flaky-0')).status === 'done',
+      5 * SECOND,
+    )
 
     expect(await rowOf(first.db, 'test.flaky-0')).toMatchObject({ failures: 0, expiries: 1 })
+    slow.release()
+  })
+
+  it('launches nothing a claim answered once the stop began, leaving those jobs to their leases', async () => {
+    const runs: string[] = []
+    const gate = { open: (): void => undefined }
+    const opened = new Promise<void>((resolve) => {
+      gate.open = resolve
+    })
+    const held = { claims: 0 }
+    const slowClaims = (store: JobStore): JobStore => ({
+      claim: (input) => {
+        held.claims += 1
+
+        return new ResultAsync(opened.then(() => store.claim(input)))
+      },
+      expired: (input) => store.expired(input),
+      end: (ending) => store.end(ending),
+      seed: (drafts) => store.seed(drafts),
+      purge: (input) => store.purge(input),
+      tablePresent: () => store.tablePresent(),
+    })
+    const counting = {
+      ...quick('test.quick'),
+      run: (...args: Parameters<ReturnType<typeof quick>['run']>) => {
+        runs.push('ran')
+
+        return quick('test.quick').run(...args)
+      },
+    }
+    const { db, clock, loop } = await harness(
+      new JobHandlers().add(counting),
+      undefined,
+      undefined,
+      slowClaims,
+    )
+
+    await insertJobs(db, due('test.quick'))
+    loop.start()
+    await until(clock, () => held.claims === 1)
+
+    const stopped = loop.stop()
+
+    gate.open()
+    await until(clock, async () => (await rowOf(db, 'test.quick-0')).status === 'running')
+    await clock.advance(10 * SECOND)
+    await stopped
+
+    expect(runs).toEqual([])
+    expect(loop.running()).toBe(0)
+  })
+
+  it('writes no timeout for an attempt whose cut would fall during the stop', async () => {
+    const slow = stuck('test.stuck')
+    const { db, clock, loop } = await harness(new JobHandlers().add(slow.handler))
+
+    await insertJobs(db, due('test.stuck'))
+    loop.start()
+    await until(clock, () => loop.running() === 1)
+    await clock.advance(55 * SECOND)
+
+    const stopped = loop.stop()
+
+    await clock.advance(10 * SECOND)
+    await stopped
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    expect(await rowOf(db, 'test.stuck-0')).toMatchObject({ status: 'running', failures: 0 })
+    slow.release()
+  })
+
+  it('never holds more than four abandoned attempts: a hung one keeps its slot until there is room', async () => {
+    const slow = stuck('test.stuck')
+    const { db, clock, loop } = await harness(new JobHandlers().add(slow.handler))
+    const early = new Date(NOW.getTime() - 2 * MINUTE)
+
+    await insertJobs(db, due('test.stuck', 3))
+    loop.start()
+    await until(clock, () => loop.running() === 3)
+    await clock.advance(MINUTE)
+    await clock.advance(2 * MINUTE)
+    await until(clock, () => loop.abandoned() === 3)
+    await insertJobs(
+      db,
+      ['b0', 'b1', 'b2', 'b3'].map((key) => ({
+        id: jobIdFromKey(key),
+        kind: 'test.stuck',
+        run_at: early,
+      })),
+    )
+    await clock.advance(5 * SECOND)
+    await until(clock, () => loop.running() === 4)
+    await clock.advance(MINUTE)
+    await clock.advance(2 * MINUTE)
+    await until(clock, () => loop.abandoned() === 4 && loop.running() === 3)
+
+    slow.release(1)
+    await until(clock, () => loop.abandoned() === 4 && loop.running() === 2)
     slow.release()
   })
 })

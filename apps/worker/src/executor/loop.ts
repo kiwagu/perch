@@ -24,6 +24,11 @@ interface Attempt {
   cut: boolean
   /** It stayed unsettled two minutes past its cut: its slot was freed. */
   abandoned: boolean
+  /**
+   * It stayed unsettled two minutes past its cut while four abandoned attempts were outstanding:
+   * it keeps its slot until one of them settles and it can be abandoned in its place.
+   */
+  overdue: boolean
   /** Cancels its pending timer: the cut, then the bound past the cut. */
   cancelTimer: () => void
 }
@@ -46,6 +51,8 @@ export class ExecutorLoop {
   readonly #clock: Clock
   readonly #log: Logger
   readonly #attempts = new Set<Attempt>()
+  /** Overdue attempts waiting for room among the abandoned ones, the earliest first. */
+  readonly #overdue: Attempt[] = []
   /** Attempts and endings under way, which a stop waits for. */
   readonly #inFlight = new Set<Promise<void>>()
   #running = 0
@@ -89,19 +96,20 @@ export class ExecutorLoop {
     this.#stopping = true
     this.#cancelPoll?.()
 
+    // Every running attempt is aborted at once and its cut disarmed: what it answers now is the
+    // stop's doing, and a cut falling during the wait would charge the job a failure.
+    for (const attempt of this.#attempts) {
+      attempt.cancelTimer()
+      attempt.controller.abort(SHUTDOWN)
+    }
+
     let cancelDeadline = (): void => undefined
     const deadline = new Promise<void>((resolve) => {
       cancelDeadline = this.#clock.schedule(JOB_LIMITS.shutdownWaitMs, resolve)
     })
 
-    // A poll under way may still launch the attempts it claimed; they are aborted with the rest.
-    await Promise.race([this.#poll, deadline])
-
-    for (const attempt of this.#attempts) {
-      attempt.controller.abort(SHUTDOWN)
-    }
-
-    await Promise.race([Promise.allSettled([...this.#inFlight]), deadline])
+    // A poll under way launches nothing more (`#pollOnce`); the jobs it claimed keep their lease.
+    await Promise.race([Promise.allSettled([this.#poll, ...this.#inFlight]), deadline])
     this.#dropEndings = true
     cancelDeadline()
   }
@@ -140,6 +148,10 @@ export class ExecutorLoop {
       this.#log.error({ code: recovered.error.code }, 'could not take back lost jobs')
     }
 
+    if (this.#stopping) {
+      return
+    }
+
     if (this.#abandoned >= JOB_LIMITS.abandoned) {
       this.#log.warn({ code: JOB_CODES.stalled, abandoned: this.#abandoned }, 'claiming nothing')
 
@@ -150,6 +162,13 @@ export class ExecutorLoop {
 
     if (claimed.isErr()) {
       this.#log.error({ code: claimed.error.code }, 'could not claim jobs')
+
+      return
+    }
+
+    if (this.#stopping) {
+      // The stop began while the claim was under way: the jobs it took are left to their leases.
+      this.#log.info({ jobs: claimed.value.length }, 'claimed jobs left to their leases')
 
       return
     }
@@ -166,6 +185,7 @@ export class ExecutorLoop {
       settled: false,
       cut: false,
       abandoned: false,
+      overdue: false,
       cancelTimer: () => undefined,
     }
 
@@ -181,7 +201,7 @@ export class ExecutorLoop {
 
   /** The attempt ran a minute: its signal aborts and its outcome is written as a timeout. */
   #cut(attempt: Attempt): void {
-    if (attempt.settled) {
+    if (attempt.settled || this.#stopping) {
       return
     }
 
@@ -194,12 +214,23 @@ export class ExecutorLoop {
     attempt.cancelTimer = this.#clock.schedule(JOB_LIMITS.hungMs, () => this.#abandon(attempt))
   }
 
-  /** The attempt is still unsettled two minutes past its cut: its slot is freed. */
+  /**
+   * The attempt is still unsettled two minutes past its cut: its slot is freed, unless four
+   * abandoned attempts are outstanding already, when it keeps its slot until one of them settles.
+   */
   #abandon(attempt: Attempt): void {
     if (attempt.settled) {
       return
     }
 
+    if (this.#abandoned >= JOB_LIMITS.abandoned) {
+      attempt.overdue = true
+      this.#overdue.push(attempt)
+
+      return
+    }
+
+    attempt.overdue = false
     attempt.abandoned = true
     this.#running -= 1
     this.#abandoned += 1
@@ -217,9 +248,21 @@ export class ExecutorLoop {
 
     if (attempt.abandoned) {
       this.#abandoned -= 1
+
+      // Room among the abandoned: the earliest overdue attempt takes it and frees its slot.
+      const next = this.#overdue.shift()
+
+      if (next !== undefined) {
+        this.#abandon(next)
+      }
+
       this.#pollNow()
 
       return
+    }
+
+    if (attempt.overdue) {
+      this.#overdue.splice(this.#overdue.indexOf(attempt), 1)
     }
 
     this.#running -= 1
