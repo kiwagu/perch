@@ -6,6 +6,7 @@ import type { DataError, LocalDb } from '@workspace/data'
 import { type IdentityId, verificationIdFactory } from '@workspace/ids'
 import type { Clock } from '@workspace/replica'
 
+import type { MailJobRow } from '../../mail'
 import { writing } from '../device-session-rows'
 import emailChangeAskStatement from '../surql/email-change-ask.surql'
 import emailChangeCancelStatement from '../surql/email-change-cancel.surql'
@@ -138,13 +139,19 @@ export class EmailChanges {
    * Makes `to` the email of `identity` when its email is still `from`, marks it verified (its
    * confirmation link was opened from its mailbox, so an account whose own email never was signs
    * in with the new one), and ends every reset link of the identity with it, in one transaction:
-   * the links went to the old email. True once it is, false, nothing changed, when the identity is
-   * gone or its email changed meanwhile.
+   * the links went to the old email; `notice`, the job of the notice to the old email, is queued
+   * with it. True once it is, false, nothing changed, when the identity is gone or its email
+   * changed meanwhile.
    */
-  move(identity: IdentityId, from: string, to: string): ResultAsync<boolean, DataError> {
+  move(
+    identity: IdentityId,
+    from: string,
+    to: string,
+    notice?: MailJobRow,
+  ): ResultAsync<boolean, DataError> {
     return writing(
       this.#directory.db
-        .query<unknown[]>(identityEmailMoveStatement, { identity, from, to })
+        .query<unknown[]>(identityEmailMoveStatement, { identity, from, to, job: notice })
         .retry(),
       `the email of ${identity} could not be changed`,
     ).map((results) => typeof results.at(-2) === 'string')

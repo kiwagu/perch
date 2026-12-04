@@ -6,6 +6,7 @@ import type { Clock } from '@workspace/replica'
 import { z } from '@workspace/zod'
 
 import { writing } from '../auth/device-session-rows'
+import type { MailJobRow } from '../mail'
 
 import accountTwoFactorResetStatement from './surql/account-two-factor-reset.surql'
 
@@ -37,7 +38,8 @@ function outcomeOf(results: readonly unknown[]): Result<ResetOutcome, DataError>
  * The resets of accounts' second factors the platform's operators make, written in the directory
  * as the namespace user, each in one transaction: the check that the factor is the one the
  * operator's card showed, and everything the reset removes and ends, in the same step. Closing the
- * account's open sockets and the notice are its caller's, after the reset committed. Nothing here
+ * account's open sockets are its caller's, after the reset committed; the notice's job commits
+ * with the reset. Nothing here
  * takes an account's turn: the caller does.
  */
 export class AccountTwoFactors {
@@ -53,15 +55,21 @@ export class AccountTwoFactors {
    * Turns the second factor of `identity` off, while it is on and its two-factor row has the key
    * `factor` (a text of another form names none):
    * its key and backup codes, every passkey and pending registration of one, its pending
-   * two-factor challenges, and every session not ended already, ended now as revoked.
+   * two-factor challenges, and every session not ended already, ended now as revoked; `notice`,
+   * the job of the notice of the reset, is queued with it.
    */
-  reset(identity: IdentityId, factor: string): ResultAsync<ResetOutcome, DataError> {
+  reset(
+    identity: IdentityId,
+    factor: string,
+    notice?: MailJobRow,
+  ): ResultAsync<ResetOutcome, DataError> {
     return writing(
       this.#directory.db
         .query<unknown[]>(accountTwoFactorResetStatement, {
           identity,
           factor,
           now: new Date(this.#clock.now()),
+          job: notice,
         })
         .retry(),
       `the second factor of ${identity} could not be reset`,

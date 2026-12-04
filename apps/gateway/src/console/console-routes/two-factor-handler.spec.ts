@@ -341,7 +341,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect(mounted.consoleFailures[0]?.message).toContain('could not be reset')
   })
 
-  it('closes the sockets only once the reset committed, and starts the notice after the close', async () => {
+  it('closes the sockets only once the reset committed, its notice queued with the reset', async () => {
     const atClose: unknown[] = []
     let readAt: ((identity: string) => Promise<unknown>) | undefined
     const mounted = await consoleOnMount({
@@ -366,7 +366,12 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
 
     expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
     expect(atClose).toEqual([{ state: { enabled: false, rows: [] }, passkeys: [] }])
-    expect(mounted.steps).toEqual([`sockets closed ${CLOSE.revoked}`, 'two-factor-removed notice'])
+    expect(mounted.steps).toEqual(['two-factor-removed notice', `sockets closed ${CLOSE.revoked}`])
+    expect(
+      (await mounted.outbox.queued()).filter(
+        (queued) => queued.mail.template === 'two-factor-removed',
+      ),
+    ).toEqual([expect.objectContaining({ identity: bob.identity })])
   })
 
   it("answers 409 own-account to the operator's own account before its turn, changing nothing", async () => {

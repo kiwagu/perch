@@ -226,8 +226,8 @@ export const noAccounts: Pick<
   teardown: { addressee: notHere, remove: notHere },
   mails: {
     confirmEmail: () => undefined,
-    passwordChanged: () => undefined,
-    emailChanged: () => undefined,
+    passwordChangedJob: () => Promise.resolve(undefined),
+    emailChangedJob: () => Promise.resolve(undefined),
     deleteAccount: () => undefined,
     accountDeleted: () => undefined,
   },

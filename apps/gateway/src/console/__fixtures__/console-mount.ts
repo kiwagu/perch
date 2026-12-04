@@ -107,9 +107,10 @@ export async function consoleOnMount(options: ConsoleMountOptions = {}) {
     mails: {
       confirmEmail: (identity, email, token) => deps.mails.confirmEmail(identity, email, token),
       accountDeleted: (to) => deps.mails.accountDeleted(to),
-      twoFactorRemoved: (identity) => {
+      twoFactorRemovedJob: (identity) => {
         mounted.steps.push('two-factor-removed notice')
-        notices.twoFactorRemoved(identity)
+
+        return notices.twoFactorRemovedJob(identity)
       },
     },
     limits: deps.limits,

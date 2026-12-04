@@ -380,8 +380,9 @@ not yet (only that mailbox got the link; Better Auth's `emailVerified` is what a
 the account signs in from then on, its first sign-in carrying `start`), deletes its pending
 change of email and ends its pending two-factor challenges: all of them or none, so a failure (500 `internal`) leaves the password, the link, the
 sessions and the pending change as they were. Once it committed, the account's sockets close with
-4002 (`CLOSE.passwordChanged`, `signed out because the password changed`) and the notice of a
-changed password starts (`afterPasswordChange`): 200 `{ signedOut }`, and nothing is signed in.
+4002 (`CLOSE.passwordChanged`, `signed out because the password changed`) (`afterPasswordChange`);
+the notice of a changed password (`AccountMails.passwordChangedJob`) was queued for the worker in
+the reset's transaction, so it goes out with the reset or not at all: 200 `{ signedOut }`, and nothing is signed in.
 `signedOut` is true when the session the request carries (its token and `X-Perch-Device`, read as
 the device routes read them, in the turn and before the reset ends it) was the account's, and
 false for another account's, a dead one or none, so a device signed in to the account signs out
@@ -608,7 +609,8 @@ was checked, and sets the new password, ends every other session of the account,
 the pending change of its email and its pending two-factor challenges: all of them or none (500
 `internal` with nothing changed).
 Once it committed, the sockets of the devices whose session it ended close with 4002, the
-caller's own session and sockets staying, and the notice starts: 204 with no body. Better Auth's
+caller's own session and sockets staying: 204 with no body. The notice of a changed password was
+queued for the worker in the change's transaction. Better Auth's
 `/change-password` is not used: it sets the password apart from the endings.
 
 A signed-in device asks to change its email with `POST /auth/change-email` `{ email, password }`,
@@ -649,9 +651,9 @@ by a newer one, or ended by a change of the password), when the account's email 
 when the new email has got an account meanwhile. The new email is verified because its link was
 opened from its mailbox: an account whose own email never was (a change an operator asked for,
 `src/console/README.md`) signs in with the new one from then on, and its first sign-in starts it.
-Once it changed, the notice of a changed email
-starts to the old email, written from the old email, the account's name and language alone
-(`AccountMails.emailChanged`), and it answers 200 `{ identity, email }`, the account whose email
+The notice of a changed email to the old email, written from the old email, the account's name and
+language alone (`AccountMails.emailChangedJob`), is queued for the worker in the move's transaction,
+so it goes out with the move or not at all; once it changed, it answers 200 `{ identity, email }`, the account whose email
 changed and its new email. Sessions stay: a session's caller reads the account's email afresh,
 so every device's next call and hello sees the new one. Every device shows the `email` of the
 profile in the identity's private region, which the devices create but never change, so the

@@ -112,10 +112,11 @@ never wait on each other in a circle.
 - A reset of the second factor (`two-factor-handler.ts`) takes the key of the two-factor row the
   card showed when its button was pressed; in the account's turn it is written in one step
   (`AccountTwoFactors.reset`), so a factor that is off or is another answers 409
-  `two-factor-changed` with nothing changed and nothing sent. Once it committed, still in the turn,
-  the account's sockets close with 4001 (`CLOSE.revoked`), as after a sign-out everywhere, and the
-  notice starts to its email in its language, linking to the screen that asks for a new password
-  (`AccountMails.twoFactorRemoved`).
+  `two-factor-changed` with nothing changed and nothing queued. The notice to its email in its
+  language, linking to the screen that asks for a new password (`AccountMails.twoFactorRemovedJob`),
+  is queued for the worker in that same step, so it goes out with the reset or not at all. Once it
+  committed, still in the turn, the account's sockets close with 4001 (`CLOSE.revoked`), as after a
+  sign-out everywhere.
 
 A ban, a sign-out, a reset of the second factor and a removal of the operator's own account are
 refused before its turn is asked for and before anything is written.

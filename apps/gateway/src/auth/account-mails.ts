@@ -1,18 +1,12 @@
 import { okAsync, type ResultAsync } from 'neverthrow'
 
 import type { LocalDb } from '@workspace/data'
-import {
-  renderAccountDeletedNotice,
-  renderDeleteAccountMail,
-  renderEmailChangedNotice,
-  renderPasswordChangedNotice,
-  renderTwoFactorRemovedNotice,
-} from '@workspace/email'
+import { renderAccountDeletedNotice, renderDeleteAccountMail } from '@workspace/email'
 import type { IdentityId } from '@workspace/ids'
 import { CONTRACT_ROUTES } from '@workspace/kernel'
 import type { SendEmailPayload } from '@workspace/notifications'
 
-import type { MailError, MailMessage, MailPort, MailQueue } from '../mail'
+import type { MailError, MailJobRow, MailMessage, MailPort, MailQueue } from '../mail'
 
 import {
   type AccountAddressee,
@@ -108,41 +102,51 @@ export class AccountMails {
     }))
   }
 
-  /** The notice to `identity`'s email that its password changed, linking to asking for a new one. */
-  passwordChanged(identity: IdentityId): void {
-    this.#start(identity, 'a password-changed notice', (account) =>
-      renderPasswordChangedNotice({
+  /**
+   * The job of the notice to `identity`'s email that its password changed, linking to asking for a
+   * new one, for the transaction of the change: none, logged by its code, when the account could not
+   * be read.
+   */
+  passwordChangedJob(identity: IdentityId): Promise<MailJobRow | undefined> {
+    return this.#job('a password-changed notice', identity, (account) => ({
+      mail: {
+        template: 'password-changed',
         to: account.email,
         name: account.name,
-        link: `${this.#options.publicUrl}${FORGOT_PASSWORD_PATH}`,
         locale: account.locale,
-      }),
-    )
+      },
+      link: `${this.#options.publicUrl}${FORGOT_PASSWORD_PATH}`,
+      identity,
+    }))
   }
 
   /**
-   * The notice to `identity`'s email that an operator turned its second factor off and removed its
-   * passkeys, linking to asking for a new password.
+   * The job of the notice to `identity`'s email that an operator turned its second factor off and
+   * removed its passkeys, linking to asking for a new password, for the reset's transaction.
    */
-  twoFactorRemoved(identity: IdentityId): void {
-    this.#start(identity, 'a two-factor-removed notice', (account) =>
-      renderTwoFactorRemovedNotice({
+  twoFactorRemovedJob(identity: IdentityId): Promise<MailJobRow | undefined> {
+    return this.#job('a two-factor-removed notice', identity, (account) => ({
+      mail: {
+        template: 'two-factor-removed',
         to: account.email,
         name: account.name,
-        link: `${this.#options.publicUrl}${FORGOT_PASSWORD_PATH}`,
         locale: account.locale,
-      }),
-    )
+      },
+      link: `${this.#options.publicUrl}${FORGOT_PASSWORD_PATH}`,
+      identity,
+    }))
   }
 
   /**
-   * The notice to `oldEmail`, the email `identity` had, that its email changed. It is written from
-   * the old email, the account's name and language alone: nothing of the new email reaches it.
+   * The job of the notice to `oldEmail`, the email `identity` has until the move, that its email
+   * changed, for the move's transaction. It is written from the old email, the account's name and
+   * language alone: nothing of the new email reaches it.
    */
-  emailChanged(identity: IdentityId, oldEmail: string): void {
-    this.#start(identity, 'an email-changed notice', (account) =>
-      renderEmailChangedNotice({ to: oldEmail, name: account.name, locale: account.locale }),
-    )
+  emailChangedJob(identity: IdentityId, oldEmail: string): Promise<MailJobRow | undefined> {
+    return this.#job('an email-changed notice', identity, (account) => ({
+      mail: { template: 'email-changed', to: oldEmail, name: account.name, locale: account.locale },
+      identity,
+    }))
   }
 
   /** The mail to `identity`'s email whose link, carrying `token`, opens the deletion screen. */
@@ -165,6 +169,29 @@ export class AccountMails {
     this.#send('an account-deleted notice', okAsync(to), (account) =>
       renderAccountDeletedNotice({ to: account.email, name: account.name, locale: account.locale }),
     )
+  }
+
+  /**
+   * Reads the account, then drafts its mail's job as `payload` writes it from the account; an
+   * account that could not be read drafts none, logged by its code.
+   */
+  async #job(
+    what: string,
+    identity: IdentityId,
+    payload: (account: AccountAddressee) => SendEmailPayload,
+  ): Promise<MailJobRow | undefined> {
+    const { directory, log, queue } = this.#options
+
+    return accountAddressee(directory, identity)
+      .mapErr(addresseeFailure)
+      .match(
+        (account) => queue.job(what, payload(account)),
+        (failure) => {
+          log.error({ code: failure.code }, `${what} was not queued`)
+
+          return undefined
+        },
+      )
   }
 
   /**
