@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { onChange } from './changes'
 import { runCommand } from './commands'
 import { nodeEngines } from './engines/node'
-import { applySchema, deleteLocalDb, openLocalDb } from './local-db'
+import { applySchema, connectLocalDb, deleteLocalDb, openLocalDb } from './local-db'
 import { ShapeRunner } from './shape-runner'
 import { readSchema } from './testing'
 import type { Command, LocalDb, Shape } from './types'
@@ -144,6 +144,30 @@ describe('local db, shape runner and commands', () => {
     })
 
     expect(opened._unsafeUnwrapErr().code).toBe('data:OPEN_FAILED')
+  })
+})
+
+describe('connecting without the schema step', () => {
+  it('leaves a fresh database without the schema', async () => {
+    const connected = (
+      await connectLocalDb({
+        engines: nodeEngines(),
+        url: 'mem://',
+        namespace: 'app',
+        database: 'app',
+      })
+    )._unsafeUnwrap()
+    const [applied] = await connected.db.query<[string | undefined]>(
+      read('./surql/applied-schema.surql'),
+    )
+    const [table] = await connected.db.query<[{ fields: Record<string, string> }]>(
+      read('./__fixtures__/identity-table.surql'),
+    )
+
+    await connected.close()
+
+    expect(applied).toBeUndefined()
+    expect(table.fields).toEqual({})
   })
 })
 
@@ -291,6 +315,41 @@ describe('a device database that is closed and opened again', () => {
     expect(asRoot.code).toBe('data:OPEN_FAILED')
     expect(String(asRoot.cause)).toMatch(/authentication/)
     expect((await asUser({ ...user, namespace: 'app' })).isOk()).toBe(true)
+  })
+
+  it('connects as a database user when the credentials name the namespace and the database', async () => {
+    const first = await reopen(full)
+
+    await first.db.query(read('./__fixtures__/database-user.surql'))
+    await closeFirst(first)
+
+    const asUser = (credentials: {
+      username: string
+      password: string
+      namespace?: string
+      database?: string
+    }) =>
+      connectLocalDb({
+        engines: nodeEngines(),
+        url: `surrealkv://${dir}`,
+        namespace: 'app',
+        database: 'app',
+        credentials,
+      }).map((db) => {
+        open.push(db)
+
+        return db
+      })
+    const user = { username: 'worker', password: 'worker-pass' }
+    // A database user is not found among the namespace's users.
+    const asNamespaceUser = (await asUser({ ...user, namespace: 'app' }))._unsafeUnwrapErr()
+    const connected = (await asUser({ ...user, namespace: 'app', database: 'app' }))._unsafeUnwrap()
+    const [table] = await connected.db.query<[{ fields: Record<string, string> }]>(
+      read('./__fixtures__/identity-table.surql'),
+    )
+
+    expect(asNamespaceUser.code).toBe('data:OPEN_FAILED')
+    expect(Object.keys(table.fields)).toContain('email')
   })
 
   it('applies a schema that changed since the last opening', async () => {

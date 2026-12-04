@@ -11,9 +11,10 @@ the application's composition root, never by this package.
 
 - `registry`: kinds `identity` (`idn`), `profile` (`prf`), `tenant` (`tnt`), `membership`
   (`mbr`), `device_session` (`dvs`), `note` (`nte`), `settings` (`stg`), `account` (`acc`),
-  `verification` (`vrf`), `invitation` (`inv`), `two_factor` (`tfa`) and `passkey` (`pkey`).
+  `verification` (`vrf`), `invitation` (`inv`), `two_factor` (`tfa`), `passkey` (`pkey`) and
+  `job` (`job`).
 - `IdentityId`, `ProfileId`, `TenantId`, `MembershipId`, `DeviceSessionId`, `NoteId`,
-  `SettingsId`, `AccountId`, `VerificationId`, `InvitationId`, `TwoFactorId`, `PasskeyId`,
+  `SettingsId`, `AccountId`, `VerificationId`, `InvitationId`, `TwoFactorId`, `PasskeyId`, `JobId`,
   `EntityKind`: branded id types.
 - `<kind>IdFactory` for every kind (`identityIdFactory`, `two_factorIdFactory`, …): `create()`,
   `is()`, `assert()`.

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /**
- * The stand operator: sets up what the gateway needs on a local SurrealDB stand, connected
- * as the stand's root user (`stand-operator.surql`: the `app` namespace, its `directory`
- * database and the gateway's namespace user). Every statement may run again, so the
- * gateway's mcproc apps run it before each start. Run it from the repository root, whose
+ * The stand operator: sets up what the gateway and the worker need on a local SurrealDB stand,
+ * connected as the stand's root user (`stand-operator.surql`: the `app` namespace, its
+ * `directory` database, the gateway's namespace user and the worker's user of the directory).
+ * Every statement may run again, so the gateway's and the worker's mcproc apps run it before
+ * each start. Run it from the repository root, whose
  * bunfig registers the `.surql` loader. It prints the endpoint it set up, never a password.
  *
  *   SURREAL_URL=http://127.0.0.1:8010 SURREAL_USER=root SURREAL_PASS=root bun scripts/stand-operator.ts
@@ -50,7 +51,7 @@ async function main(env: Readonly<Record<string, string | undefined>>): Promise<
 
   return ran.match(
     () => {
-      console.log(`stand-operator: gateway user ready on ${url}`)
+      console.log(`stand-operator: gateway and worker users ready on ${url}`)
 
       return 0
     },
