@@ -90,7 +90,7 @@ apps:
     containers: ['{{ project }}-surrealdb-e2e']
   maildev-dev:
     description: >-
-      MailDev 2.2.1, the dev stand's mailbox: the gateway sends to its SMTP on
+      MailDev 2.2.1, the dev stand's mailbox: the worker sends to its SMTP on
       127.0.0.1:{{ maildev_smtp }}, and its web UI at http://127.0.0.1:{{ maildev_web }} shows every
       mail (open a verification link from there). Mails are gone when it stops.
     kind: server
@@ -107,7 +107,7 @@ apps:
     watch_delay: 1000
   maildev-e2e:
     description: >-
-      MailDev 2.2.1, the e2e stand's mailbox: the gateway-e2e sends to its SMTP on
+      MailDev 2.2.1, the e2e stand's mailbox: the worker-e2e sends to its SMTP on
       127.0.0.1:{{ maildev_smtp_e2e }}; the e2e tests, the smoke, the load test and the seed's suite
       read the links through its REST API at http://127.0.0.1:{{ maildev_web_e2e }}. Every start
       begins with no mail.
