@@ -22,6 +22,7 @@
       "name": "@workspace/gateway",
       "version": "0.1.0",
       "dependencies": {
+        "@better-auth/core": "catalog:",
         "@better-auth/passkey": "catalog:",
         "@better-auth/utils": "catalog:",
         "@workspace/data": "workspace:*",
@@ -29,8 +30,10 @@
         "@workspace/email": "workspace:*",
         "@workspace/i18n": "workspace:*",
         "@workspace/ids": "workspace:*",
+        "@workspace/jobs": "workspace:*",
         "@workspace/kernel": "workspace:*",
         "@workspace/logger": "workspace:*",
+        "@workspace/notifications": "workspace:*",
         "@workspace/replica": "workspace:*",
         "@workspace/zod": "workspace:*",
         "better-auth": "catalog:",
@@ -503,6 +506,7 @@
   },
   "catalog": {
     "@base-ui/react": "1.9.0",
+    "@better-auth/core": "1.6.33",
     "@better-auth/passkey": "1.6.33",
     "@better-auth/utils": "0.4.2",
     "@biomejs/biome": "2.5.15",

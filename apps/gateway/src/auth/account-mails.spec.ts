@@ -43,6 +43,7 @@ async function harness(locale: 'en' | 'es' = 'en', options: HarnessOptions = {})
     : opened.local
   const mails = new AccountMails({
     mail: options.mail ?? opened.outbox,
+    queue: opened.queue,
     directory,
     publicUrl: 'https://localhost:5443',
     log: opened.log,
@@ -68,17 +69,25 @@ describe('AccountMails', () => {
 
     expect(mail.subject).toBe('Set a new password for Perch')
     expect(mail.text).toContain(`https://localhost:5443/reset-password?token=${TOKEN}`)
+    expect((await outbox.queued()).at(-1)).toMatchObject({
+      check: { link: 'reset-password', identity, token: TOKEN },
+      identity,
+    })
   })
 
   it('mails the confirmation to the new email, linking to the confirmation screen', async () => {
     const { mails, outbox, identity } = await harness()
 
-    mails.confirmEmail(identity, NEW_EMAIL, TOKEN)
+    mails.confirmEmail(identity, NEW_EMAIL, { token: TOKEN, jti: 'the-jti' })
 
     const mail = await outbox.next(NEW_EMAIL)
 
     expect(mail.to).toBe(NEW_EMAIL)
     expect(mail.text).toContain(`https://localhost:5443/confirm-email?token=${TOKEN}`)
+    expect((await outbox.queued()).at(-1)).toMatchObject({
+      check: { link: 'confirm-email', identity, jti: 'the-jti' },
+      identity,
+    })
   })
 
   it('tells the account of a changed password, linking to the request for a new one', async () => {
@@ -126,6 +135,7 @@ describe('AccountMails', () => {
     const read: string[] = []
     const mails = new AccountMails({
       mail: opened.outbox,
+      queue: opened.queue,
       directory: interceptQueries(opened.local, (text) => {
         read.push(text)
 
@@ -169,7 +179,7 @@ describe('AccountMails', () => {
         message: 'a password-changed notice did not go out',
       },
     ])
-    expect(outbox.to(ANN)).toHaveLength(1)
+    expect(await outbox.to(ANN)).toHaveLength(1)
   })
 
   it('logs a mail the mail server did not take by its code, naming no address or token', async () => {
@@ -179,12 +189,16 @@ describe('AccountMails', () => {
       },
     })
 
-    mails.resetPassword(identity, TOKEN)
+    mails.passwordChanged(identity)
 
     const lines = await loggedLine(logs)
 
     expect(lines).toEqual([
-      { level: 'error', code: 'mail:UNREACHABLE', message: 'a reset mail did not go out' },
+      {
+        level: 'error',
+        code: 'mail:UNREACHABLE',
+        message: 'a password-changed notice did not go out',
+      },
     ])
     expect(JSON.stringify(lines)).not.toContain(TOKEN)
     expect(JSON.stringify(lines)).not.toContain(ANN)

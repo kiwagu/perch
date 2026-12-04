@@ -9,7 +9,7 @@ import { CONTRACT_INVARIANTS, PASSWORD_LENGTH } from '@workspace/kernel'
 import type { Clock } from '@workspace/replica'
 import { z } from '@workspace/zod'
 
-import type { MailPort } from '../mail'
+import type { MailPort, MailQueue } from '../mail'
 
 import { ResetLinks } from './account-links'
 import { AccountMails } from './account-mails'
@@ -55,8 +55,10 @@ export interface AuthInstanceOptions {
   readonly clock: Clock
   /** The front's origin, with no trailing slash: the base of the links the mails carry. */
   readonly publicUrl: string
-  /** Where the account mails go. */
+  /** Where the account mails go that are not queued yet. */
   readonly mail: MailPort
+  /** Where the account mails are queued for the worker: the verification and the reset mail. */
+  readonly queue: MailQueue
   /** Where Better Auth's errors, and the mails that did not go out, are reported by their codes. */
   readonly log: AuthLog
 }
@@ -108,6 +110,7 @@ export function authOptions(options: AuthInstanceOptions) {
         links: new ResetLinks(options.local),
         mails: new AccountMails({
           mail: options.mail,
+          queue: options.queue,
           directory: options.local,
           publicUrl: options.publicUrl,
           log: options.log,
@@ -127,11 +130,12 @@ export function authOptions(options: AuthInstanceOptions) {
       autoSignInAfterVerification: true,
       expiresIn: VERIFICATION_LINK_LIFETIME_S,
       sendVerificationEmail: verificationMailer({
-        mail: options.mail,
+        queue: options.queue,
         directory: options.local,
         publicUrl: options.publicUrl,
         secret: options.secret,
-        log: options.log,
+        clock: options.clock,
+        lifetimeMs: VERIFICATION_LINK_LIFETIME_S * 1000,
       }),
     },
     user: {

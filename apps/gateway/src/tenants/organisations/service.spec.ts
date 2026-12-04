@@ -26,6 +26,7 @@ import {
 import { createAuthInstance } from '../../auth/auth-instance'
 import { AuthSessions } from '../../auth/auth-sessions'
 import { DIRECTORY, NAMESPACE } from '../../config'
+import { MailQueue } from '../../mail'
 import { Outbox } from '../../mail/__fixtures__/outbox'
 import directoryRows from '../__fixtures__/directory-rows.surql'
 import identityForget from '../__fixtures__/identity-forget.surql'
@@ -80,8 +81,9 @@ function refused(code: OrganisationRefusalCode) {
  * it through the mail the sign-up sent.
  */
 async function signUp(directory: LocalDb, email: string): Promise<AuthUser> {
-  const outbox = new Outbox()
+  const outbox = new Outbox(directory)
   const clock = manualClock()
+  const log = { error: () => {}, warn: () => {} }
   const auth = createAuthInstance({
     local: directory,
     secret: AUTH_SECRET,
@@ -90,7 +92,8 @@ async function signUp(directory: LocalDb, email: string): Promise<AuthUser> {
     clock,
     publicUrl: new URL(AUTH_URL).origin,
     mail: outbox,
-    log: { error: () => {}, warn: () => {} },
+    queue: new MailQueue({ directory, clock, log }),
+    log,
   })
 
   mailsOf(auth, outbox, new AuthSessions({ auth, directory, clock, secret: AUTH_SECRET }))

@@ -51,6 +51,7 @@ describe('the two-factor challenges a password step leaves unanswered', () => {
       const resetToken = await resetLinkOf(mounted, FROM)
 
       ;(await mounted.emailChanges.ask(ann.identity, ANN, 'moved@example.test'))._unsafeUnwrap()
+        .token
       await deletionLinkOf(mounted, ann.on('laptop'), FROM)
 
       const { challenges: abandoned, others } = await rowsOf(mounted)

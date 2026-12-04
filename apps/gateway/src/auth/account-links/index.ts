@@ -11,6 +11,7 @@ export {
 export type { ChangeClaims } from './change-token'
 export type { DeletionClaims } from './deletion-token'
 export {
+  type ChangeLink,
   type ChangeRead,
   CONFIRMATION_LINK_LIFETIME_MS,
   EmailChanges,

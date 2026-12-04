@@ -1,4 +1,3 @@
-import { ResultAsync } from 'neverthrow'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { openTestDb, readSchema } from '@workspace/data/testing'
@@ -11,6 +10,7 @@ import { z } from '@workspace/zod'
 import type { GatewayRoot } from '../../composition/root'
 import { DIRECTORY, NAMESPACE } from '../../config'
 import { RequestLimits } from '../../limits/request-limits'
+import { MailQueue } from '../../mail'
 import { specInvitations } from '../__fixtures__/invitations'
 import {
   ADDRESS,
@@ -290,13 +290,12 @@ describe('organisationRoutes', () => {
   })
 
   it('answers an accepted invite no sooner than the floor after it began, an email with an account and one without alike, and a mail that never settles delays it no further', async () => {
-    const { ann, routes, floor, founded, outbox } = await harness()
+    const { ann, routes, floor, founded } = await harness()
 
     await founded()
 
-    const send = vi
-      .spyOn(outbox, 'send')
-      .mockImplementation(() => new ResultAsync(new Promise(() => {})))
+    // The mails are started and never queued.
+    const enqueue = vi.spyOn(MailQueue.prototype, 'enqueue').mockImplementation(() => undefined)
     const asked = ['bob@example.test', 'dan@example.test'].map((email) => {
       const state = { settled: false }
       const answered = routes(
@@ -317,8 +316,12 @@ describe('organisationRoutes', () => {
     const answers = await Promise.all(asked.map(({ answered }) => answered))
 
     expect(answers.map((each) => each?.status)).toEqual([201, 201])
-    // Both mails were started, and neither ever settled.
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    // Both mails were started, and neither was ever queued.
+    expect(enqueue.mock.calls.map(([what]) => what)).toEqual([
+      'an invitation mail',
+      'an invitation mail',
+    ])
+    enqueue.mockRestore()
   })
 
   it('answers a refused invite without the floor: a member of the organisation is told so at once', async () => {

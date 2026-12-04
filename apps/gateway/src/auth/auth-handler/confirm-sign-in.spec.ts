@@ -337,7 +337,7 @@ describe('authHandler, a change of what a challenge stood for between the steps'
       const mounted = await mountedOnRealAuth()
       const ann = await withSecondFactor(mounted)
       const challenge = await passwordStep(mounted, 'desk', FROM)
-      const seen = mounted.outbox.to(ANN).length
+      const seen = (await mounted.outbox.to(ANN)).length
 
       expect(
         (
@@ -368,7 +368,7 @@ describe('authHandler, a change of what a challenge stood for between the steps'
       const mounted = await mountedOnRealAuth()
       const ann = await withSecondFactor(mounted)
       const challenge = await passwordStep(mounted, 'desk', FROM)
-      const token = (await mounted.emailChanges.ask(ann.identity, ANN, MOVED))._unsafeUnwrap()
+      const token = (await mounted.emailChanges.ask(ann.identity, ANN, MOVED))._unsafeUnwrap().token
 
       expect((await mounted.route(postTo('/auth/confirm-email', { token }), FROM))?.status).toBe(
         200,

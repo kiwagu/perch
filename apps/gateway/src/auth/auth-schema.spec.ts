@@ -48,6 +48,7 @@ describe("the committed schema matches Better Auth's for our options", () => {
       trustedOrigins: [],
       clock: { now: () => 0, schedule: () => () => {} },
       publicUrl: 'http://localhost',
+      queue: {} as never,
       mail: { send: () => okAsync(undefined) },
       log: { error: () => {}, warn: () => {} },
     }),

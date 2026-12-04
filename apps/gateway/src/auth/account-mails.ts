@@ -3,17 +3,16 @@ import { okAsync, type ResultAsync } from 'neverthrow'
 import type { LocalDb } from '@workspace/data'
 import {
   renderAccountDeletedNotice,
-  renderConfirmEmailMail,
   renderDeleteAccountMail,
   renderEmailChangedNotice,
   renderPasswordChangedNotice,
-  renderResetPasswordMail,
   renderTwoFactorRemovedNotice,
 } from '@workspace/email'
 import type { IdentityId } from '@workspace/ids'
 import { CONTRACT_ROUTES } from '@workspace/kernel'
+import type { SendEmailPayload } from '@workspace/notifications'
 
-import type { MailError, MailMessage, MailPort } from '../mail'
+import type { MailError, MailMessage, MailPort, MailQueue } from '../mail'
 
 import {
   type AccountAddressee,
@@ -21,6 +20,7 @@ import {
   addresseeFailure,
   type MailFailure,
 } from './account-addressee'
+import type { ChangeLink } from './account-links'
 import type { DeletedAccount } from './account-teardown'
 import type { AuthLog } from './auth-log'
 
@@ -47,7 +47,10 @@ export const tokenLink = (publicUrl: string, path: FrontRoute, token: string): s
   `${publicUrl}${path}?${new URLSearchParams({ token }).toString()}`
 
 export interface AccountMailsOptions {
+  /** Where the notices go that are not queued yet. */
   readonly mail: MailPort
+  /** Where the mails with a link are queued for the worker. */
+  readonly queue: MailQueue
   /** The directory: the account's email, name and language, and its settings' language. */
   readonly directory: LocalDb
   /** The front's origin, with no trailing slash: the base of every link. */
@@ -59,8 +62,9 @@ export interface AccountMailsOptions {
 /**
  * The mails about an account that the gateway sends itself: the reset mail, the confirmation of a
  * new email, the deletion mail, and the notices of a changed password, of a second factor an
- * operator reset, of a changed email and of a deleted account. Each starts at once and returns, so the request that asked for it never waits
- * for it. Each speaks the account's language: the one its settings name once it has settings, the
+ * operator reset, of a changed email and of a deleted account. The reset mail and the confirmation
+ * are queued for the worker (`MailQueue`), the others sent. Each starts at once and returns, so the
+ * request that asked for it never waits for it. Each speaks the account's language: the one its settings name once it has settings, the
  * one it signed up in before; settings that could not be read send nothing
  * (`mail:LOCALE_UNREADABLE`), never a mail in a guessed language. The notice of a deleted account
  * is written from what was read before the account went, and reads nothing. A mail that could not
@@ -73,28 +77,35 @@ export class AccountMails {
     this.#options = options
   }
 
-  /** The mail with the reset link carrying `token`, to `identity`'s email. */
+  /**
+   * Queues the mail with the reset link carrying `token`, to `identity`'s email; the worker checks
+   * the link is still the account's newest when it sends it.
+   */
   resetPassword(identity: IdentityId, token: string): void {
-    this.#start(identity, 'a reset mail', (account) =>
-      renderResetPasswordMail({
+    this.#queue('a reset mail', identity, (account) => ({
+      mail: {
+        template: 'reset-password',
         to: account.email,
         name: account.name,
-        link: tokenLink(this.#options.publicUrl, RESET_PASSWORD_PATH, token),
         locale: account.locale,
-      }),
-    )
+      },
+      link: tokenLink(this.#options.publicUrl, RESET_PASSWORD_PATH, token),
+      check: { link: 'reset-password', identity, token },
+      identity,
+    }))
   }
 
-  /** The mail to `newEmail` whose link, carrying `token`, makes it `identity`'s email. */
-  confirmEmail(identity: IdentityId, newEmail: string, token: string): void {
-    this.#start(identity, 'a confirmation mail', (account) =>
-      renderConfirmEmailMail({
-        to: newEmail,
-        name: account.name,
-        link: tokenLink(this.#options.publicUrl, CONFIRM_EMAIL_PATH, token),
-        locale: account.locale,
-      }),
-    )
+  /**
+   * Queues the mail to `newEmail` whose link, carrying the token of `link`, makes it `identity`'s
+   * email; the worker checks the change is still pending when it sends it.
+   */
+  confirmEmail(identity: IdentityId, newEmail: string, link: ChangeLink): void {
+    this.#queue('a confirmation mail', identity, (account) => ({
+      mail: { template: 'confirm-email', to: newEmail, name: account.name, locale: account.locale },
+      link: tokenLink(this.#options.publicUrl, CONFIRM_EMAIL_PATH, link.token),
+      check: { link: 'confirm-email', identity, jti: link.jti },
+      identity,
+    }))
   }
 
   /** The notice to `identity`'s email that its password changed, linking to asking for a new one. */
@@ -153,6 +164,22 @@ export class AccountMails {
   accountDeleted(to: DeletedAccount): void {
     this.#send('an account-deleted notice', okAsync(to), (account) =>
       renderAccountDeletedNotice({ to: account.email, name: account.name, locale: account.locale }),
+    )
+  }
+
+  /**
+   * Reads the account, then queues its mail as `payload` writes it from the account, both after the
+   * caller returned (`MailQueue.enqueue`).
+   */
+  #queue(
+    what: string,
+    identity: IdentityId,
+    payload: (account: AccountAddressee) => SendEmailPayload,
+  ): void {
+    const { directory, queue } = this.#options
+
+    queue.enqueue(what, () =>
+      accountAddressee(directory, identity).mapErr(addresseeFailure).map(payload),
     )
   }
 

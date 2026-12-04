@@ -343,8 +343,8 @@ describe('authHandler, the resend of the verification mail', () => {
 
     // Ann's link once from her sign-up and once from this resend; Bob's from his sign-up alone.
     await outbox.next(ANN, 1)
-    expect(outbox.to('bob@example.test')).toHaveLength(1)
-    expect(outbox.to(GHOST)).toHaveLength(0)
+    expect(await outbox.to('bob@example.test')).toHaveLength(1)
+    expect(await outbox.to(GHOST)).toHaveLength(0)
   })
 
   it("answers an email's fourth resend within 15 minutes 429, the first three 202", async () => {
@@ -572,7 +572,7 @@ describe('authHandler, a verification link and the account it was mailed to', ()
 
     // Ann moves to another email, which frees hers (the notice of the change goes to it), and Bob
     // signs up with it.
-    const change = (await mounted.emailChanges.ask(ann, ANN, MOVED))._unsafeUnwrap()
+    const change = (await mounted.emailChanges.ask(ann, ANN, MOVED))._unsafeUnwrap().token
 
     expect(
       (await mounted.route(postTo('/auth/confirm-email', { token: change }), FROM))?.status,
@@ -650,7 +650,7 @@ describe('authHandler, a verification link after a reset verified the email', ()
     const ann = await mounted.annsId()
     // The reset link is asked for first: its request takes the email's turn, which the
     // verification holds.
-    const seen = mounted.outbox.to(ANN).length
+    const seen = (await mounted.outbox.to(ANN)).length
     const asked = await pastFloor(
       mounted.clock,
       mounted.route(postTo('/auth/request-password-reset', { email: ANN }), FROM),
@@ -688,7 +688,7 @@ describe('authHandler, a verification link after a reset verified the email', ()
     const mounted = await mountedOnRealAuth({ directory: queries.directory })
     const token = await annsLink(mounted.outbox)
     const ann = await mounted.annsId()
-    const seen = mounted.outbox.to(ANN).length
+    const seen = (await mounted.outbox.to(ANN)).length
     const asked = await pastFloor(
       mounted.clock,
       mounted.route(postTo('/auth/request-password-reset', { email: ANN }), FROM),
@@ -715,7 +715,7 @@ describe('authHandler, a verification link after a reset verified the email', ()
 
     const change = (
       await mounted.emailChanges.ask(ann, ANN, 'ann.moved@example.test')
-    )._unsafeUnwrap()
+    )._unsafeUnwrap().token
 
     expect(
       (await mounted.route(postTo('/auth/confirm-email', { token: change }), FROM))?.status,

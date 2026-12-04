@@ -174,8 +174,8 @@ async function pastFloors<T>(floor: ManualClock, answered: Promise<T>): Promise<
  * `invitations` (the organisation routes and the invitation routes) leave it to the test.
  */
 export async function harness() {
-  const outbox = new Outbox()
   const time = manualClock()
+  const outbox = new Outbox(() => root.local)
   const root = await openRoot(outbox, time)
   const clock = manualClock(1_000)
   const floor = manualClock(1_000)

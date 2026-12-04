@@ -278,6 +278,7 @@ describe('authHandler, a change of a password and what runs beside it', () => {
       const link = linkToken(await mounted.outbox.next(ANN, 1))
 
       ;(await mounted.emailChanges.ask(ann.identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+        .token
       await mounted.local.db.query(cancelRefuseStatement)
 
       const failed = await mounted.route(change(ann.on('laptop'), PASSWORD), FROM)

@@ -530,7 +530,7 @@ export async function annsLink(outbox: Outbox, email = ANN): Promise<string> {
     throw new Error('the outbox is not of a mount the fixture opened')
   }
 
-  const seen = outbox.to(email).length
+  const seen = (await outbox.to(email)).length
 
   await auth.api.signUpEmail({
     body: { name: 'Ann', email, password: PASSWORD, locale: 'en' },

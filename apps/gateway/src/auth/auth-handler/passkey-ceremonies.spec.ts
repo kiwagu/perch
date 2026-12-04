@@ -44,6 +44,7 @@ describe('the passkey ceremonies a device leaves unfinished', () => {
       await passwordStep(mounted, 'desk', FROM)
       await resetLinkOf(mounted, FROM)
       ;(await mounted.emailChanges.ask(ann.identity, ANN, 'moved@example.test'))._unsafeUnwrap()
+        .token
       await deletionLinkOf(mounted, ann.on('laptop'), FROM)
 
       const others = await identifiersOf(mounted, 'other')

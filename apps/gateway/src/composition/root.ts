@@ -42,7 +42,7 @@ import { DIRECTORY, FRONT_PREFIX, NAMESPACE } from '../config'
 import { AccountBans, AccountDirectory, AccountTwoFactors, ProfileNames } from '../console'
 import { KeyedTurns } from '../keyed-turns'
 import { RequestLimits } from '../limits/request-limits'
-import type { MailPort } from '../mail'
+import { type MailPort, MailQueue } from '../mail'
 import { ConnectionRegistry } from '../sync/connections'
 import { AccountDeparture } from '../tenants/account-departure'
 import { InvitationMails, invitationLink, PendingInvitations } from '../tenants/invitations'
@@ -223,12 +223,13 @@ export function createGatewayRoot(
     // once a telling that failed is left to the re-tells (on the gateway's clock, logged as the
     // organisations' own). An invitation's link and its mail carry the same address of the front.
     const invitationLinkTo = (token: string) => invitationLink(options.publicUrl, token)
+    // The mails with a link are queued for the worker as `send.email` jobs of the directory.
+    const mailQueue = new MailQueue({ directory: local, clock: options.clock, log: authLog })
     const invitationMails = new InvitationMails({
-      mail: options.mail,
+      queue: mailQueue,
       directory: local,
       organisationLocale: (key) => organisationLocale(databases, key),
       link: invitationLinkTo,
-      log: organisationsLog,
     })
     const organisations = new Organisations({
       directory: local,
@@ -266,6 +267,7 @@ export function createGatewayRoot(
       clock: options.clock,
       publicUrl: options.publicUrl,
       mail: options.mail,
+      queue: mailQueue,
       log: authLog,
     })
 
@@ -302,6 +304,7 @@ export function createGatewayRoot(
       teardown: new AccountTeardown(local),
       mails: new AccountMails({
         mail: options.mail,
+        queue: mailQueue,
         directory: local,
         publicUrl: options.publicUrl,
         log: authLog,
@@ -330,10 +333,10 @@ export function createGatewayRoot(
       clock: options.clock,
       close: async () => {
         // The re-tells stop first, the one running awaited, before anything they read or tell
-        // through closes; then an invitation mail reads its recipient's language from the
-        // directory before it closes.
+        // through closes; then every mail started is read and queued in the directory before it
+        // closes.
         await organisations.close()
-        await invitationMails.languagesRead()
+        await mailQueue.drained()
         await hub.close()
         await databases.close()
         await local.close()

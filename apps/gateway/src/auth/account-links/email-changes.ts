@@ -23,6 +23,12 @@ export type ChangeRead =
   | { readonly kind: 'expired' }
   | { readonly kind: 'invalid' }
 
+/** A confirmation link as a change asked it: its token, and the `jti` of the change it spends. */
+export interface ChangeLink {
+  readonly token: string
+  readonly jti: string
+}
+
 export interface EmailChangesOptions {
   /** The directory, where an identity's pending change and its email live. */
   readonly directory: LocalDb
@@ -55,9 +61,10 @@ export class EmailChanges {
 
   /**
    * Keeps a change of `identity`'s email from `email` to `newEmail` (both in lower case) as its
-   * pending one, replacing any earlier one, and answers the token of its link.
+   * pending one, replacing any earlier one, and answers its link: the token, and the `jti` of the
+   * pending change it spends.
    */
-  ask(identity: IdentityId, email: string, newEmail: string): ResultAsync<string, DataError> {
+  ask(identity: IdentityId, email: string, newEmail: string): ResultAsync<ChangeLink, DataError> {
     const at = this.#clock.now()
     const claims: ChangeClaims = {
       purpose: 'change-email',
@@ -78,7 +85,9 @@ export class EmailChanges {
         })
         .retry(),
       `the change of the email of ${identity} could not be kept`,
-    ).andThen(() => ResultAsync.fromSafePromise(signChangeToken(claims, this.#key)))
+    )
+      .andThen(() => ResultAsync.fromSafePromise(signChangeToken(claims, this.#key)))
+      .map((token): ChangeLink => ({ token, jti: claims.jti }))
   }
 
   /** Ends the pending change of `identity`'s email, if any: its link changes nothing any more. */

@@ -252,8 +252,12 @@ again.
 
 Better Auth signs its verification token with the auth secret (an HS256 token naming the email
 alone) and hands it, with the account, to `verificationMailer` (`verification-mail.ts`), its
-`sendVerificationEmail`, which starts the mail and returns at once: the request that asked for a
-mail never waits for it. The mail links to the front's own screen,
+`sendVerificationEmail`, which queues the mail for the worker (`MailQueue`) and returns at once:
+the request that asked for a mail never waits for it. A sign-up calls it inside Better Auth's
+transaction, so the mail is queued from the hook Better Auth runs once that transaction ended
+(`queueAfterTransactionHook`), never before the account it goes to committed; the worker sends it
+only while its link is unexpired (`VERIFICATION_LINK_LIFETIME_S` from when it was queued) and the
+account still has the email, unverified. The mail links to the front's own screen,
 `user.verify-email` at `<GATEWAY_PUBLIC_URL>` with `?token=…` (`verificationLink`, `VERIFY_EMAIL_PATH`), never to
 Better Auth's own verifying URL. The link's token is the gateway's own
 (`account-links/verification-token.ts`): it names the account the mail goes to beside Better
@@ -355,8 +359,9 @@ is spent), then, in the account's turn by the email in lower case, asks Better A
 (`AccountPasswords.requestReset`): for an email that has an account, it keeps a link in
 `verification` (`reset-password:<token>`, the identity's key as its value, an hour of life,
 `RESET_LINK_LIFETIME_S`) and calls `resetMailer` (`reset-mail.ts`), which ends the account's
-earlier links first, so only the newest works, then starts the reset mail to the front's
-`user.reset-password` with `?token=…` (`AccountMails.resetPassword`). Every request it took answers 202 with
+earlier links first, so only the newest works, then queues the reset mail to the front's
+`user.reset-password` with `?token=…` (`AccountMails.resetPassword`), which the worker sends only
+while that link is still kept and unexpired. Every request it took answers 202 with
 no body, no sooner than `RESET_REQUEST_FLOOR_MS` (800 ms) after it began, alike for any email; one
 whose email is not an email answers 400. `POST /auth/reset-password` `{ token, password }` takes
 one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first, refused or not (429), then answers 400
@@ -620,8 +625,9 @@ being checked, and a right one giving its place back and forgetting none of the 
 earlier pending change then ends; when no account has the
 new email (the account's own counts as taken), a new change
 is kept (`EmailChanges.ask`: one row per identity in `verification`, `change-email:<identity
-key>`, a random `jti` as its value) and the mail to the new email starts, its link the front's
-`user.confirm-email` with `?token=…` (`AccountMails.confirmEmail`). The token is a JWT naming the identity,
+key>`, a random `jti` as its value) and the mail to the new email is queued, its link the front's
+`user.confirm-email` with `?token=…` (`AccountMails.confirmEmail`), which the worker sends only
+while that change is still pending under its `jti`, unexpired. The token is a JWT naming the identity,
 its email and the new one, the `jti` and when it was asked, signed with a key derived from the
 auth secret (`account-links/change-token.ts`), so Better Auth's verification never takes it for
 one of its own, nor the gateway one of Better Auth's for it. Both answer 202 with no body, no

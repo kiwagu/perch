@@ -1,12 +1,14 @@
-import { errAsync } from 'neverthrow'
+import { runWithTransaction } from '@better-auth/core/context'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { LocalDb } from '@workspace/data'
 import { interceptQueries, openTestDb } from '@workspace/data/testing'
 import { identityIdFactory } from '@workspace/ids'
+import { manualClock } from '@workspace/replica/testing'
 
 import { DIRECTORY, NAMESPACE } from '../config'
-import type { MailPort } from '../mail'
+import { MailQueue } from '../mail'
+import { isMailEnqueue } from '../mail/__fixtures__/mail-enqueue'
 import { linkToken, Outbox } from '../mail/__fixtures__/outbox'
 
 import { AUTH_SECRET } from './__fixtures__/auth-instance'
@@ -28,19 +30,19 @@ afterEach(async () => {
 /** A recognisable address and token: neither may reach a log line. */
 const ADDRESS = 'ann@example.test'
 const TOKEN = 'tok_MARKER_0123'
+const NOW = Date.UTC(2026, 11, 4, 10)
+const LIFETIME_MS = 24 * 60 * 60 * 1000
 
 interface MailerOptions {
   /** The read of the account's settings fails. */
   readonly settingsFail?: boolean
-  /** The mail port, an outbox unless named. */
-  readonly mail?: MailPort
-  /** The front's origin, `https://localhost:5443` unless named. */
-  readonly publicUrl?: string
+  /** The directory refuses to queue the mail. */
+  readonly queueFails?: boolean
 }
 
 async function mailer(options: MailerOptions = {}) {
   const local = (await openTestDb({ namespace: NAMESPACE, database: DIRECTORY }))._unsafeUnwrap()
-  const outbox = new Outbox()
+  const outbox = new Outbox(local)
   const lines: Array<{ code: string; message: string }> = []
   const log: AuthLog = {
     error: ({ code }, message) => lines.push({ code, message }),
@@ -53,19 +55,33 @@ async function mailer(options: MailerOptions = {}) {
         }
       })
     : local
+  const clock = manualClock(NOW)
+  const queue = new MailQueue({
+    directory: options.queueFails
+      ? interceptQueries(local, (text) => {
+          if (isMailEnqueue(text)) {
+            throw new Error(`the directory refused ${ADDRESS} ${TOKEN}`)
+          }
+        })
+      : local,
+    clock,
+    log,
+  })
 
   opened.push(local)
 
   return {
     local,
     outbox,
+    queue,
     lines,
     send: verificationMailer({
-      mail: options.mail ?? outbox,
+      queue,
       directory,
-      publicUrl: options.publicUrl ?? 'https://localhost:5443',
+      publicUrl: 'https://localhost:5443',
       secret: AUTH_SECRET,
-      log,
+      clock,
+      lifetimeMs: LIFETIME_MS,
     }),
   }
 }
@@ -93,7 +109,7 @@ describe('verificationMailer', () => {
 
     await send({ user: user('en'), token: 'a.b.c' })
 
-    expect(outbox.sent).toEqual([])
+    expect(await outbox.sent()).toEqual([])
 
     const mail = await outbox.next(ADDRESS)
 
@@ -160,7 +176,7 @@ describe('verificationMailer', () => {
       },
     ])
 
-    expect(outbox.sent).toEqual([])
+    expect(await outbox.sent()).toEqual([])
     expect(JSON.stringify(lines)).not.toMatch(/MARKER|ann@example\.test/)
   })
 
@@ -172,7 +188,7 @@ describe('verificationMailer', () => {
       { code: 'mail:SEND_FAILED', message: 'the account of a verification mail could not be read' },
     ])
 
-    expect(outbox.sent).toEqual([])
+    expect(await outbox.sent()).toEqual([])
   })
 
   // An account written before the column had a default reads with no language: it gets no mail
@@ -193,35 +209,50 @@ describe('verificationMailer', () => {
         },
       ])
 
-      expect(outbox.sent).toEqual([])
+      expect(await outbox.sent()).toEqual([])
     },
   )
 
-  it('reports a mail the server did not take by its code, nothing of its address or token', async () => {
-    const refusing: MailPort = {
-      send: () =>
-        errAsync({ code: 'mail:SEND_FAILED', message: `the server refused ${ADDRESS} ${TOKEN}` }),
-    }
-    const { lines, send } = await mailer({ mail: refusing })
+  it('reports a mail the directory did not queue by its code, nothing of its address or token', async () => {
+    const { lines, send } = await mailer({ queueFails: true })
 
     await send({ user: user('en'), token: TOKEN })
     await reported(lines, [
-      { code: 'mail:SEND_FAILED', message: 'a verification mail did not go out' },
+      { code: 'data:WRITE_FAILED', message: 'a verification mail could not be queued' },
     ])
 
     expect(JSON.stringify(lines)).not.toMatch(/MARKER|ann@example\.test/)
   })
 
-  it('reports a mail it cannot write by its code, and sends nothing', async () => {
-    const { outbox, lines, send } = await mailer({ publicUrl: 'ftp://localhost:5443' })
+  it('queues the check of its link: the account, and when the link expires', async () => {
+    const { outbox, queue, send } = await mailer()
+    const account = user('en')
 
-    await send({ user: user('en'), token: TOKEN })
-    await reported(lines, [
-      { code: 'mail:LINK_INVALID', message: 'a verification mail did not go out' },
+    await send({ user: account, token: TOKEN })
+    await queue.drained()
+
+    expect(await outbox.queued()).toEqual([
+      expect.objectContaining({
+        check: { link: 'verification', identity: account.id, expiresAt: NOW + LIFETIME_MS },
+        identity: account.id,
+      }),
     ])
+  })
 
-    expect(outbox.sent).toEqual([])
-    expect(JSON.stringify(lines)).not.toMatch(/MARKER|ann@example\.test/)
+  it("queues a mail sent inside Better Auth's transaction only once the transaction ended", async () => {
+    const { outbox, queue, send } = await mailer()
+    const adapter = { transaction: <T>(run: (trx: unknown) => Promise<T>) => run({}) }
+
+    await runWithTransaction(adapter as never, async () => {
+      await send({ user: user('en'), token: TOKEN })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      await queue.drained()
+
+      expect(await outbox.queued()).toEqual([])
+    })
+    await queue.drained()
+
+    expect(await outbox.queued()).toHaveLength(1)
   })
 
   it('puts the token into the link as a search parameter', () => {
