@@ -39,6 +39,9 @@ builds one over its own connection.
   key's row exists), the lost jobs (`job_status_lease_until`), the seed, the purge
   (`job_status_finished_at`) and the check that the table holds every field it uses.
 
+- `./testing`: `insertJobs(db, rows)`, `readJob(db, id)` and `jobKeys(db, kind)`, the `job` rows
+  specs of the jobs and of their workers write and read directly.
+
 ## Commands
 
 - `bun run test`, `bun run typecheck`, `bun run lint`: the specs run the store on an embedded

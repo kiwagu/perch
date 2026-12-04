@@ -11,6 +11,10 @@
     "./adapters": {
       "types": "./src/adapters/index.ts",
       "import": "./src/adapters/index.ts"
+    },
+    "./testing": {
+      "types": "./src/testing/index.ts",
+      "import": "./src/testing/index.ts"
     }
   },
   "scripts": {
