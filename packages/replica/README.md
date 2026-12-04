@@ -174,11 +174,13 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   `writeRecord(region, write)` makes a change of the server's own to one record of a region and
   resolves to its number in the log. A `RecordWrite` names the record's `table` and `id` and the
   fields to `set`, each to a `FieldValue`: a plain field's value, a `Date` for a datetime, the id
-  of the record a reference names, or a text field's whole text. It is checked against the
+  of the record a reference names, or a text field's whole text, and optionally the fields to
+  `unset` (each one of the table's that the write does not also set; removing one the record
+  lacks is no change). It is checked against the
   replica schema first: the table belongs to the region's kind, the region holds the record,
   each field is one of the table's own (a name every object inherits is none), a list or a
   counter is refused (only its own operations change it), a date names a time, and in a private
-  region an identity reference names the region's owner. The fields are then set on a fork of
+  region an identity reference names the region's owner. The fields are then set and removed on a fork of
   the region's document that writes as `SERVER_PEER`, and the
   change is logged with its projection, imported and sent to every subscriber as `updates`, in
   the region's queue like a device's batch and never between the steps of one; a device that
@@ -324,7 +326,7 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
 ## Commands
 
 - `bun run test`: unit tests of the write path, the schema, the protocol, the region
-  references, the batch validator, the batch writer, the server's record writes,
+  references, the batch validator, the batch writer, the server's record writes (set, unset, upsert and delete),
   the transport, the cadence, the outbox drain, the leader, the hints and the manual clock, and
   functional tests of the projector, persistence, the server log, the batch intake, the region
   hub, region sync
