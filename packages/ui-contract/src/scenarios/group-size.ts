@@ -7,7 +7,8 @@
  * from X to before the group and the group itself. In a cast A, B, C, D+, `A and C onward` counts A
  * and C before the group, so the group holds the count less two: the number is written nowhere,
  * neither in the step nor in a test, and follows the contract's value. The check refuses a list it
- * cannot read and a size below one; the e2e tests take the size from `groupSizeOf`.
+ * cannot read and a size below one; an e2e test can take the size from `groupSizeOf` in place of a
+ * count of its own. A sizing step with no counted list, the form before it, gives no size.
  */
 
 import { countClauseOf, groupOf, letterOf, sizingStepsOf } from './cast'

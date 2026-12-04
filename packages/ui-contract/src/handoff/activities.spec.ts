@@ -246,6 +246,28 @@ describe('activityCoverage', () => {
 
     expect(walkedIn(contract)).toEqual([1])
   })
+  it('walks no device the cast lacks, nor one a sentence after the subject names', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On devices D onward, open [/other]',
+      'On device A, wait',
+      'On devices B onward, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+
+    scenario.devices = { A: 'member', B: 'member' }
+    scenario.steps = [
+      'On device B, open [/other]',
+      "On device A, B's page stays open, open [/sample/$key]",
+      'On device B, follow [sample.home-link]',
+    ]
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(
       walkedIn(

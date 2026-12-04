@@ -33,6 +33,10 @@ describe('countClauseOf', () => {
       list: ' every one of them',
     })
     expect(countClauseOf(`${BEFORE}:`)).toEqual({ count: LIMIT, list: '' })
+    expect(countClauseOf(`${BEFORE}: [screen:user.profile]`)).toEqual({
+      count: LIMIT,
+      list: ' [screen:user.profile]',
+    })
     expect(countClauseOf(`${BEFORE}:A and C onward`)).toEqual({
       count: LIMIT,
       list: 'A and C onward',

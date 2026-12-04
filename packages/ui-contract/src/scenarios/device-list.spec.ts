@@ -43,6 +43,14 @@ describe('namedAloneIn', () => {
     expect(namedAloneIn('Take devices D-onward offline', 'D')).toEqual(['D'])
     expect(namedAloneIn('Take device D1 offline', 'D')).toEqual([])
   })
+  it('reads a range written with a dash, never a hyphened word', () => {
+    expect(namedAloneIn('Take devices C–K offline', 'D')).toEqual(['D to K'])
+    expect(namedAloneIn('Take devices C—K offline', 'D')).toEqual(['D to K'])
+    expect(namedAloneIn('Take devices C-K offline', 'D')).toEqual(['D to K'])
+    expect(namedAloneIn('Take devices C – K offline', 'D')).toEqual(['D to K'])
+    expect(namedAloneIn('Take devices A–C offline', 'D')).toEqual([])
+    expect(namedAloneIn('Check that device D-specific notifications are gone', 'D')).toEqual(['D'])
+  })
   it("judges each item's onward by its own noun", () => {
     expect(namedAloneIn('On device A and devices D onward, reload the page', 'D')).toEqual([])
     expect(namedAloneIn('On devices A and device D onward, reload the page', 'D')).toEqual(['D'])
@@ -71,6 +79,13 @@ describe('devicesOpenedBy', () => {
     expect(devicesOpenedBy('On devices C onward in turn, sign in', CAST)).toEqual(['C', 'D'])
     expect(devicesOpenedBy('On devices A and C onward, wait', CAST)).toEqual(['A', 'C', 'D'])
     expect(devicesOpenedBy('On devices B to C onward, wait', CAST)).toEqual(['B', 'C'])
+  })
+  it('ends a subject at the comma of its clause, and counts onward only from a letter of the cast', () => {
+    expect(devicesOpenedBy("On device A, B's session is checked", CAST)).toEqual(['A'])
+    expect(devicesOpenedBy('On devices A, B and C, click it', CAST)).toEqual(['A', 'B', 'C'])
+    expect(devicesOpenedBy('On devices A, B, click it', CAST)).toEqual(['A'])
+    expect(devicesOpenedBy('On devices B onward, click it', ['A', 'C', 'D'])).toEqual([])
+    expect(devicesOpenedBy('On devices C onward, click it', ['A', 'C', 'D'])).toEqual(['C', 'D'])
   })
   it('reads no opening that is not a whole subject', () => {
     expect(devicesOpenedBy('On devices A and every other device, click it', CAST)).toBeUndefined()

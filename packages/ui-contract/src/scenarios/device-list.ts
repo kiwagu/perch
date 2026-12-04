@@ -27,16 +27,17 @@ interface Item {
 const NOUN = /(?:[Dd]evice|[Bb]rowser)(s?) /y
 
 /**
- * An item at a position: a letter, or a range of two, each a word of its own, which punctuation
- * may end (`D-specific`, `D--`, `E's`, `F:`) but no letter or digit (`D1`).
+ * An item at a position: a letter, or a range of two (`C to K`, `C through K`, `C–K`, `C—K`,
+ * `C-K`, `C – K`), each a word of its own, which punctuation may end (`D-specific`, `D--`, `E's`,
+ * `F:`) but no letter or digit (`D1`).
  */
-const ITEM = /([A-Z])(?: (?:to|through) ([A-Z]))?(?!\w)/y
+const ITEM = /([A-Z])(?:(?: (?:to|through) | ?[–—-] ?)([A-Z]))?(?!\w)/y
 
 /** `onward` at a position, as a word. */
 const ONWARD = / onward(?!\w)/y
 
-/** A join at a position. */
-const JOIN = /,? and |,? or |, /y
+/** A join at a position: a comma alone (captured), or ` and ` or ` or `, maybe after a comma. */
+const JOIN = /,? and |,? or |(, )/y
 
 /** A subject that goes on past its list, at a position: ` and `, ` or `, maybe after a comma. */
 const GOES_ON = /,? (?:and|or) /y
@@ -77,35 +78,56 @@ function itemOf(groups: RegExpExecArray, plural: boolean, onward: boolean): Item
   }
 }
 
+/** A list read: its items, where each ends, and whether each join after one is a comma alone. */
+interface List {
+  readonly items: Item[]
+  readonly ends: number[]
+  readonly commas: boolean[]
+}
+
 /**
  * The list of devices that starts at `index` of `text`, right after a noun (plural when `plural`):
- * its items, and where it ends. None when no item stands at `index`.
+ * its items, where each ends (its `onward` included), and the joins between them. None when no
+ * item stands at `index`.
  */
-function listAt(
-  text: string,
-  index: number,
-  plural: boolean,
-): { items: Item[]; end: number } | undefined {
-  const items: Item[] = []
-  let position = index
+function listAt(text: string, index: number, plural: boolean): List | undefined {
+  const list: List = { items: [], ends: [], commas: [] }
   let isPlural = plural
-  let item = matchAt(ITEM, text, position)
+  let item = matchAt(ITEM, text, index)
 
   while (item !== undefined) {
     const onward = matchAt(ONWARD, text, item.end)
+    const end = onward?.end ?? item.end
 
-    items.push(itemOf(item.groups, isPlural, onward !== undefined))
-    position = onward?.end ?? item.end
+    list.items.push(itemOf(item.groups, isPlural, onward !== undefined))
+    list.ends.push(end)
 
-    const join = matchAt(JOIN, text, position)
+    const join = matchAt(JOIN, text, end)
     const noun = join === undefined ? undefined : matchAt(NOUN, text, join.end)
     const next = join === undefined ? undefined : matchAt(ITEM, text, noun?.end ?? join.end)
+
+    if (next !== undefined) {
+      list.commas.push(join?.groups[1] !== undefined)
+    }
 
     isPlural = noun === undefined ? isPlural : noun.groups[1] === 's'
     item = next
   }
 
-  return items.length === 0 ? undefined : { items, end: position }
+  return list.items.length === 0 ? undefined : list
+}
+
+/**
+ * The part of a list that is a subject: up to the first comma alone that no ` and ` or ` or `
+ * follows, since that comma ends the subject's clause (`On device A, B's session ...` is A), while
+ * `A, B and C` is one list.
+ */
+function subjectOf(list: List): { items: Item[]; end: number } {
+  const conjunction = list.commas.lastIndexOf(false)
+  const cut = list.commas.findIndex((comma, index) => comma && index > conjunction)
+  const count = cut === -1 ? list.items.length : cut + 1
+
+  return { items: list.items.slice(0, count), end: list.ends[count - 1] ?? 0 }
 }
 
 /** Of the devices `from` to `to`, the part inside the group `group`: `D to K`, `D`, or none. */
@@ -147,7 +169,7 @@ export function namedAloneIn(text: string, group: string): string[] {
     const list = noun.index < read ? undefined : listAt(text, start, noun[1] === 's')
 
     if (list !== undefined) {
-      read = list.end
+      read = list.ends.at(-1) ?? read
       named.push(...list.items.flatMap((item) => aloneIn(item, group)))
     }
   }
@@ -159,10 +181,11 @@ export function namedAloneIn(text: string, group: string): string[] {
  * The letters of `letters` (a cast's, a group by its letter) a text opens with as its whole
  * subject: `On device A` gives A, `Device B:` B, `On devices B and C` or `On browsers B and C` B
  * and C, `On devices A to C` A, B and C, `On devices C onward` C and every letter after it,
- * `On devices A and C onward` A, C and every letter after C. Undefined when the text opens
- * otherwise, or with a subject that goes on past what this reads (`On devices A and every other
- * device`, `On devices C onward and on device A`), or with a heading that is no subject
- * (`Device B is signed out:`).
+ * `On devices A and C onward` A, C and every letter after C, an onward from a letter the cast
+ * lacks none. A comma alone that no ` and ` or ` or ` follows ends the subject (`On device A, B's
+ * session ...` is A). Undefined when the text opens otherwise, or with a subject that goes on past
+ * what this reads (`On devices A and every other device`, `On devices C onward and on device A`),
+ * or with a heading that is no subject (`Device B is signed out:`).
  */
 export function devicesOpenedBy(text: string, letters: readonly string[]): string[] | undefined {
   const on = ON.exec(text)
@@ -173,15 +196,17 @@ export function devicesOpenedBy(text: string, letters: readonly string[]): strin
     return undefined
   }
 
+  const subject = subjectOf(list)
   const whole =
-    on === null ? text[list.end] === ':' : matchAt(GOES_ON, text, list.end) === undefined
+    on === null ? text[subject.end] === ':' : matchAt(GOES_ON, text, subject.end) === undefined
+  /** An onward counts from a letter of the cast only (`On devices B onward` with no B is none). */
+  const onwardFrom = (item: Item, letter: string): boolean =>
+    item.onward && !item.range && letters.includes(item.from) && letter >= item.from
 
   return whole
     ? letters.filter((letter) =>
-        list.items.some(
-          (item) =>
-            (letter >= item.from && letter <= item.to) ||
-            (item.onward && !item.range && letter >= item.from),
+        subject.items.some(
+          (item) => (letter >= item.from && letter <= item.to) || onwardFrom(item, letter),
         ),
       )
     : undefined

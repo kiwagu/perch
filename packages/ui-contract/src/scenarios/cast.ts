@@ -6,8 +6,7 @@
  * count (`..., until <words> [invariant:<name>.<value>] <words>`), followed by the devices that
  * count covers (`: A and C onward`), so the group holds the count less the devices counted before
  * it (`./group-size`). How a text names devices, alone or together, is `./device-list`'s. The
- * check, the schema, the coverage's walk, the scaffold and the e2e tests read the cast through
- * these.
+ * check, the schema, the coverage's walk and the scaffold read the cast through these.
  */
 
 import { type Reference, referencesIn } from './references'
@@ -35,7 +34,7 @@ const CLAUSE_WORDS = String.raw`(?:(?!\b(?:and|or|then)\b)[^[\],;.:])*`
 
 /** A count clause: `, until`, its words, the count, its words, then `:` and what follows it. */
 const COUNT_CLAUSE = new RegExp(
-  String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}(?::([^[\]]*))?$`,
+  String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}(?::(.*))?$`,
 )
 
 /**
@@ -44,8 +43,9 @@ const COUNT_CLAUSE = new RegExp(
  * devices counted up to the text's end (`, until the account is signed in on
  * [invariant:device-limit.limit] devices: A and C onward`). A bracket, a `,`, a `;`, a `.`, a `:`,
  * an `and`, an `or` or a `then` on either side of the count ends the clause before it. The list is
- * undefined when the text ends at the clause, the form before the list, and otherwise what follows
- * the colon as written, its space included (` A and C onward`), for `countedIn` to read.
+ * undefined when the text ends at the clause, the form before the list, and otherwise whatever
+ * follows the colon as written, its space and any bracket included (` A and C onward`), for
+ * `countedIn` to read or refuse.
  */
 export function countClauseOf(
   text: string,

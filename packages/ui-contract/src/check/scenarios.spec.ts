@@ -421,6 +421,18 @@ describe('scenariosProblems', () => {
       `${FILE}:1: steps[0]: ends its count with ": every other device", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D`,
     ])
 
+    scenario.steps = [sizing(': [screen:sample]')]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: ends its count with ": [screen:sample]", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D`,
+    ])
+
+    scenario.steps = [sizing(': A and C onward'), sizing(': [screen:sample]')]
+
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: devices["D+"]: the group D+ is sized by one step, and steps[0] and steps[1] both size it`,
+    ])
+
     scenario.steps = [sizing(': A, E and C onward')]
 
     expect(printed(contract)).toEqual([

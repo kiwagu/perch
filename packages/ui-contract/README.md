@@ -145,8 +145,9 @@ links to as `contract/REFERENCE.md#<slug>`.
     walk; and the group's size
     (`scenarios/group-size.ts`): `countedIn(list)`, `sizingOf(devices, step, value)` (the size or
     why there is none), `countValueOf(count, invariants)` and `groupSizeOf(scenario, invariants)`,
-    which the check and the e2e tests read, so the size is computed once and written nowhere
-    (`contract/REFERENCE.md#rule-scenario-format`).
+    which the check reads and an e2e test can read in place of a count of its own, so the size is
+    computed once and written nowhere; a sizing step with no counted list, the form before it,
+    gives no size (`contract/REFERENCE.md#rule-scenario-format`).
   - The contract check: `checkContract(root)` loads the contract files, the activities and the
     scenarios (stopping at their own problems), then runs the cross-checks, `schemaDrift`,
     `referenceDrift` and `referenceLinkProblems`, sorted by file and line; `loadContract(root)`
