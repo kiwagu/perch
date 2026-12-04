@@ -236,6 +236,15 @@ describe('activityCoverage', () => {
     sized(contract)
 
     expect(walkedIn(contract)).toEqual([1])
+
+    scenarioIn(contract).steps = [
+      'On devices D onward, open [/other]',
+      'On devices C onward, wait',
+      'On devices C onward and on device A, follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
   })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(

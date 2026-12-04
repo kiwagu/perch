@@ -1,14 +1,13 @@
 export {
   countClauseOf,
-  devicesOpenedBy,
   GROUP_MARK,
   groupOf,
   letterOf,
-  namedAloneIn,
   onwardFrom,
   sizingStepsOf,
   stopCountOf,
 } from './cast'
+export { devicesOpenedBy, namedAloneIn } from './device-list'
 export { formatScenario } from './format'
 export {
   type Counted,
