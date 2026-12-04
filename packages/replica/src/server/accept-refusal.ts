@@ -24,6 +24,9 @@ const OWNERSHIP_REFUSAL = /^An error occurred: ownership:(.+)$/
 /** What the accept transaction throws for a batch under a peer another identity writes as, `peer:<peer>`. */
 const PEER_REFUSAL = /^An error occurred: peer:(.+)$/
 
+/** What it throws for a write of the server's own into a private region whose identity is gone. */
+const OWNER_REFUSAL = /^An error occurred: owner-gone:(.+)$/
+
 function breaksSchemaRule(cause: unknown): boolean {
   const message = messageOf(cause)
 
@@ -32,9 +35,19 @@ function breaksSchemaRule(cause: unknown): boolean {
 
 /**
  * The error a failed accept transaction of `region` stands for: a record of another region, a
- * peer another identity writes as, a schema rule, or a failure.
+ * peer another identity writes as, an identity that is gone, a schema rule, or a failure.
  */
 export function acceptRefusal(region: string, cause: unknown): DataError {
+  const gone = OWNER_REFUSAL.exec(messageOf(cause))?.[1]
+
+  if (gone) {
+    return dataError(
+      'data:WRITE_REJECTED',
+      `identity: ${gone} is gone, so ${region} takes no write of the server`,
+      cause,
+    )
+  }
+
   const peer = PEER_REFUSAL.exec(messageOf(cause))?.[1]
 
   if (peer) {

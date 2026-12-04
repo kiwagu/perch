@@ -22,6 +22,13 @@ export const SQUASHED = 'Squashed-from'
  */
 export const COLON_TRAILERS: readonly string[] = ['-c', 'trailer.separators=:']
 
+/**
+ * `value` without the blanks git trims around a trailer's value, ASCII spaces and tabs, and
+ * nothing else: a branch git lets begin or end with a no-break space keeps it, so a trailer names
+ * the branch git has, never another one a wider trim would make of it.
+ */
+export const gitTrimmed = (value: string): string => value.replace(/^[ \t]+|[ \t]+$/g, '')
+
 export const LAYER = `${DOMAIN_DIR}/, ${VOCABULARY_FILE}, ${SCENARIOS_DIR}/`
 
 export const TAKEN_FORM = `${TAKEN}: ${TRUNK} <first>^..<last> <card>`

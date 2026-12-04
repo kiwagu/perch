@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest'
 
 import { OWNER_ABILITY } from '@workspace/kernel'
 
-import type { RegionRef } from '../region-doc'
-import type { ReplicaSchema } from '../schema'
+import type { RegionRef } from '../../region-doc'
+import type { ReplicaSchema } from '../../schema'
+import { validateBatch } from '../batch-validator'
+import { batchWriter } from '../batch-writer'
+import { SERVER_PEER } from '../server-peer'
 
-import { validateBatch } from './batch-validator'
-import { batchWriter } from './batch-writer'
-import { planRecordWrite, type RecordWrite } from './record-write'
-import { SERVER_PEER } from './server-peer'
+import { planRecordWrite, type RecordWrite } from './set'
 
 const owner = 'identity:idn_a'
 
@@ -289,5 +289,80 @@ describe('a write of the server to a record', () => {
     expect(
       plan(doc, { table: 'profile', id: 'prf_1', set: { identity: 'idn_a' } })._unsafeUnwrap(),
     ).toBeUndefined()
+  })
+})
+
+describe("the server's removal of a record's fields", () => {
+  it('removes a field the record holds, beside the fields it sets or alone', () => {
+    const doc = regionWithProfile()
+    const planned = plan(doc, {
+      table: 'profile',
+      id: 'prf_1',
+      set: { email: newEmail },
+      unset: ['name'],
+    })._unsafeUnwrap()
+    const device = copyOf(doc)
+
+    device.import(planned?.bytes ?? new Uint8Array())
+
+    expect(recordIn(device, 'profile/prf_1')).toEqual({
+      identity: owner,
+      email: newEmail,
+      bio: 'Hello',
+    })
+    expect(planned?.upserts[0]?.data).not.toHaveProperty('name')
+    expect(
+      plan(doc, { table: 'profile', id: 'prf_1', set: {}, unset: ['name'] })._unsafeUnwrap()
+        ?.upserts[0]?.data,
+    ).not.toHaveProperty('name')
+  })
+
+  it("writes the removal of a field the record lacks, which wins over a device's concurrent set of it", () => {
+    const doc = regionWithNote()
+    const device = copyOf(doc)
+    const from = device.version()
+
+    ;(device.getMap('records').get('note/nte_1') as LoroMap).set(
+      'created_at',
+      '2026-11-02T10:00:00.000Z',
+    )
+    device.commit()
+
+    const planned = plan(
+      doc,
+      { table: 'note', id: 'nte_1', set: {}, unset: ['created_at'] },
+      acme,
+    )._unsafeUnwrap()
+    const set = device.export({ mode: 'update', from })
+
+    expect(planned).toBeDefined()
+    doc.import(planned?.bytes ?? new Uint8Array())
+    doc.import(set)
+    device.import(planned?.bytes ?? new Uint8Array())
+
+    expect(recordIn(doc, 'note/nte_1')).not.toHaveProperty('created_at')
+    expect(recordIn(device, 'note/nte_1')).toEqual(recordIn(doc, 'note/nte_1'))
+  })
+
+  it.each<[string, RecordWrite, string]>([
+    [
+      'a field outside the table',
+      { table: 'profile', id: 'prf_1', set: {}, unset: ['nickname'] },
+      'nickname is not a field of profile',
+    ],
+    [
+      'a field it also sets',
+      { table: 'profile', id: 'prf_1', set: { name: 'Ana' }, unset: ['name'] },
+      'profile.name is both set and removed',
+    ],
+  ])('refuses removing %s, changing nothing', (_, write, message) => {
+    const doc = regionWithProfile()
+    const before = doc.version()
+
+    expect(plan(doc, write)._unsafeUnwrapErr()).toMatchObject({
+      code: 'data:WRITE_REJECTED',
+      message,
+    })
+    expect(doc.version().compare(before)).toBe(0)
   })
 })

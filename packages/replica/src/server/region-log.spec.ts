@@ -1,3 +1,4 @@
+import { LoroDoc } from 'loro-crdt'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { LocalDb } from '@workspace/data'
@@ -7,6 +8,8 @@ import {
   acceptEdits,
   boundIdentity,
   countRows,
+  createIdentity,
+  deleteIdentity,
   deletionOf,
   forgedHistory,
   nameIn,
@@ -416,6 +419,7 @@ describe('peer bindings', () => {
   })
 
   it("numbers the server's own change like a batch and binds its peer to no identity", async () => {
+    await createIdentity(local, 'idn_a')
     const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
 
     expect((await log.accept(planFor('Ann'), ann))._unsafeUnwrap()).toBe(1)
@@ -423,6 +427,25 @@ describe('peer bindings', () => {
     expect((await storedProfile(local, 'prf_1'))?.name).toBe('Ana')
     expect(await boundIdentity(local, region, SERVER_PEER)).toBeUndefined()
     expect(await countRows(local, '_replica_peer')).toBe(1)
+  })
+
+  it("refuses the server's own change into a private region whose identity is gone, logging nothing", async () => {
+    await createIdentity(local, 'idn_a')
+    const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
+
+    expect((await log.accept(planFor('Ann'), 'server'))._unsafeUnwrap()).toBe(1)
+
+    await deleteIdentity(local, 'idn_a')
+
+    const refused = (await log.accept(planFor('Ana'), 'server'))._unsafeUnwrapErr()
+
+    expect(refused.code).toBe('data:WRITE_REJECTED')
+    expect(refused.message).toBe(
+      'identity: identity:idn_a is gone, so identity:idn_a takes no write of the server',
+    )
+    expect(await countRows(local, '_replica_update')).toBe(1)
+    expect(log.head()).toBe(1)
+    expect((await log.accept(planFor('Ana'), ann))._unsafeUnwrap()).toBe(2)
   })
 
   it('a binding made through one log holds for another log of the same region', async () => {
@@ -434,5 +457,38 @@ describe('peer bindings', () => {
     const refused = await two.accept(planFor('Bob'), { identity: 'idn_b', peers: ['42'] })
 
     expect(refused._unsafeUnwrapErr().code).toBe('data:WRITE_REJECTED')
+  })
+})
+
+describe('a compaction the server asks for itself', () => {
+  it('replaces the rows up to the head with its own snapshot, and resolves to the row it covers', async () => {
+    const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
+    const doc = new LoroDoc()
+
+    await acceptEdits(log, doc, ['Ann', 'Ana', 'Anna'])
+
+    expect((await log.compactHead(() => doc.export({ mode: 'snapshot' })))._unsafeUnwrap()).toBe(3)
+    expect(log.covers()).toBe(3)
+    expect(await countRows(local, '_replica_update')).toBe(0)
+    expect(nameIn((await RegionLog.load(local, region))._unsafeUnwrap().doc)).toBe('Anna')
+  })
+
+  it('changes nothing with no row past the snapshot, never exporting one', async () => {
+    const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
+    const doc = new LoroDoc()
+    const exported: number[] = []
+    const snapshotOf = () => {
+      exported.push(log.head())
+
+      return doc.export({ mode: 'snapshot' })
+    }
+
+    expect((await log.compactHead(snapshotOf))._unsafeUnwrap()).toBe(0)
+
+    await acceptEdits(log, doc, ['Ann'])
+
+    expect((await log.compactHead(snapshotOf))._unsafeUnwrap()).toBe(1)
+    expect((await log.compactHead(snapshotOf))._unsafeUnwrap()).toBe(1)
+    expect(exported).toEqual([1])
   })
 })

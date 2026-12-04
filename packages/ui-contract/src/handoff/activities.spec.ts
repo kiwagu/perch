@@ -172,6 +172,111 @@ describe('activityCoverage', () => {
 
     expect(walkedIn(contract)).toEqual([2])
   })
+  it('keeps the devices named together for a text that names no device', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On device C, open [/sample/$key]',
+      'On devices D onward, open [/other]',
+      'On devices C onward in turn, wait',
+      'Follow [sample.home-link]',
+    ])
+
+    scenarioIn(contract).devices = { A: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
+  it('gives a text that names devices by a list or a range to those devices alone', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On devices D onward, open [/other]',
+      'On devices B onward, wait',
+      'On devices B and C, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', B: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+
+    scenario.steps = [
+      'On devices D onward, open [/other]',
+      'On devices B onward, wait',
+      'On devices A to C, wait',
+      'Follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+
+    scenario.steps = [
+      'On devices D onward, open [/other]',
+      'On devices A and C onward, follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+
+    scenario.steps = [
+      'On devices D onward, open [/other]',
+      'On devices B onward, wait',
+      'On browsers B and C, follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+  })
+  it('keeps the devices it spoke for when a text opens with a subject it cannot read whole', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On devices D onward, open [/other]',
+      'On devices A onward, wait',
+      'On devices A and every other device, follow [sample.home-link]',
+    ])
+
+    scenarioIn(contract).devices = { A: 'member', B: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+
+    scenarioIn(contract).steps = [
+      'On devices D onward, open [/other]',
+      'On devices C onward, wait',
+      'On devices C onward and on device A, follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
+  it('walks no device the cast lacks, nor one a sentence after the subject names', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On devices D onward, open [/other]',
+      'On device A, wait',
+      'On devices B onward, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+
+    scenario.devices = { A: 'member', B: 'member' }
+    scenario.steps = [
+      'On device B, open [/other]',
+      "On device A, B's page stays open, open [/sample/$key]",
+      'On device B, follow [sample.home-link]',
+    ]
+
+    expect(walkedIn(contract)).toEqual([1])
+
+    scenario.devices = { A: 'member', B: 'member', C: 'member' }
+    scenario.steps = [
+      'On device B, open [/other]',
+      'On device A, B and C stay signed in while A opens [/sample/$key]',
+      'On device B, follow [sample.home-link]',
+    ]
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(
       walkedIn(

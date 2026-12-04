@@ -3,9 +3,10 @@
  * the ones after it, each another browser. None of the group's devices, the first included, is
  * named alone: a step names them together, opening with `On devices <X> onward`, from the group's
  * letter or one before it. One such step sizes the group: the one that ends at an invariant's
- * count (`..., until <words> [invariant:<name>.<value>] <words>`), so the group holds the devices
- * it needs past the letters before it. The check, the schema, the coverage's walk and the scaffold read the cast
- * through these.
+ * count (`..., until <words> [invariant:<name>.<value>] <words>`), followed by the devices that
+ * count covers (`: A and C onward`), so the group holds the count less the devices counted before
+ * it (`./group-size`). How a text names devices, alone or together, is `./device-list`'s. The
+ * check, the schema, the coverage's walk and the scaffold read the cast through these.
  */
 
 import { type Reference, referencesIn } from './references'
@@ -25,22 +26,47 @@ export const groupOf = (devices: Readonly<Record<string, string>>): string | und
 export const onwardFrom = (text: string): string | undefined =>
   /^On devices ([A-Z]) onward\b/.exec(text)?.[1]
 
-/** Words of one clause: no bracket, no `,`, `;` or `.`, and no `and`, `or` or `then` that joins another. */
-const CLAUSE_WORDS = String.raw`(?:(?!\b(?:and|or|then)\b)[^[\],;.])*`
+/**
+ * Words of one clause: no bracket, no `,`, `;`, `.` or `:`, and no `and`, `or` or `then` that joins
+ * another.
+ */
+const CLAUSE_WORDS = String.raw`(?:(?!\b(?:and|or|then)\b)[^[\],;.:])*`
+
+/** A count clause: `, until`, its words, the count, its words, then `:` and what follows it. */
+const COUNT_CLAUSE = new RegExp(
+  String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}(?::(.*))?$`,
+  'y',
+)
+
+/** Where a text's last clause that opens with `, until` starts. */
+const UNTIL = ', until '
 
 /**
- * The invariant's count a text ends at: its last clause opens with `, until`, then words of that
- * clause, the count, and words of that clause up to its end (`, until the account is signed in on
- * [invariant:device-limit.limit] devices`); a bracket, a `,`, a `;`, a `.`, an `and`, an `or` or a
- * `then` on either side of the count ends the clause before it.
+ * The invariant's count a text ends at, and the devices that count covers: its last clause that
+ * opens with `, until` (an earlier one, whatever follows its colon, is no count clause), then
+ * words of that clause, the count, and words of that clause, then `:` and the devices counted up to
+ * the text's end (`, until the account is signed in on
+ * [invariant:device-limit.limit] devices: A and C onward`). A bracket, a `,`, a `;`, a `.`, a `:`,
+ * an `and`, an `or` or a `then` on either side of the count ends the clause before it. The list is
+ * undefined when the text ends at the clause, the form before the list, and otherwise whatever
+ * follows the colon as written, its space and any bracket included (` A and C onward`), for
+ * `countedIn` to read or refuse.
  */
-export function stopCountOf(text: string): Reference | undefined {
-  const clause = new RegExp(
-    String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}$`,
-  ).exec(text)
+export function countClauseOf(
+  text: string,
+): { count: Reference; list: string | undefined } | undefined {
+  const last = text.lastIndexOf(UNTIL)
 
-  return clause?.[1] === undefined ? undefined : referencesIn(clause[1]).references[0]
+  COUNT_CLAUSE.lastIndex = last
+
+  const clause = last === -1 ? null : COUNT_CLAUSE.exec(text)
+  const count = clause?.[1] === undefined ? undefined : referencesIn(clause[1]).references[0]
+
+  return count === undefined ? undefined : { count, list: clause?.[2] }
 }
+
+/** The invariant's count a text ends at (`countClauseOf`), the devices it counts aside. */
+export const stopCountOf = (text: string): Reference | undefined => countClauseOf(text)?.count
 
 /**
  * The indexes of the steps that size the cast's group: each opens with `On devices <X> onward`, X
@@ -66,22 +92,4 @@ export function sizingStepsOf(scenario: {
           ? [index]
           : []
       })
-}
-
-/**
- * The letters of the group's devices, at and after `group`, that a text names alone, once, in
- * order: `device D`, `Device E:`, `browser E`, `devices E` and `devices E onward` past the
- * group's own letter; only `devices <group> onward` and an onward phrase from before it name them
- * together.
- */
-export function namedAloneIn(text: string, group: string): string[] {
-  const named = [
-    ...text.matchAll(/\b(?:([Dd]evice|[Bb]rowser)|[Dd]evices|[Bb]rowsers) ([A-Z])\b( onward\b)?/g),
-  ].flatMap(([, singular, letter = '', onward]) =>
-    letter > group || (letter === group && (singular !== undefined || onward === undefined))
-      ? [letter]
-      : [],
-  )
-
-  return [...new Set(named)]
 }
