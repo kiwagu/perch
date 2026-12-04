@@ -12,6 +12,7 @@ const manifest = z
       z.string(),
       z.object({
         run: z.string(),
+        pm2: z.object({ kill_timeout: z.number().optional() }).optional(),
         depends_on: z
           .array(z.union([z.string(), z.object({ app: z.string() })]))
           .optional()
@@ -100,6 +101,13 @@ describe("the manifest's worker apps", () => {
   it.each(WORKER_APPS)("join the %s stand's profile", (stand, app) => {
     expect(manifest.profiles[stand]).toContain(app)
   })
+
+  it.each(WORKER_APPS)(
+    "give the %s stand's worker more than its ten-second stop before pm2 kills it",
+    (_stand, app) => {
+      expect(manifest.apps[app]?.pm2?.kill_timeout).toBeGreaterThanOrEqual(15_000)
+    },
+  )
 })
 
 describe('the services profile', () => {

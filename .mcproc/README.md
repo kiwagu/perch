@@ -53,8 +53,9 @@ The profiles:
   an empty database it logs `jobs:SCHEMA_PENDING` every five seconds until the gateway has applied
   the schema, then `worker ready`; the e2e launcher waits for that line, so a stand's worker logs
   JSON at `info` whatever the environment says (`LOG_FORMAT`, `LOG_LEVEL`). pm2 restarts it on a
-  change of its sources or of a workspace package it imports, as it does the gateway. Root
-  `bun run dev` runs no worker.
+  change of its sources or of a workspace package it imports, as it does the gateway, and gives a
+  stopping worker 15 s before it kills it (`kill_timeout`): the worker waits up to 10 s for its
+  attempts and their endings. Root `bun run dev` runs no worker.
 
 - `web` (profile `dev`, kind `build`): the web application's build watcher, `vite build
   --watch` in development mode. It listens on no port: every source change rewrites

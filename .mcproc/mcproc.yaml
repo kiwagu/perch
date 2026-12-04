@@ -227,7 +227,9 @@ apps:
       - packages/zod/src
     ignore_watch: *gateway-ignored
     watch_delay: 1000
-    pm2: *gateway-pm2
+    # pm2 restarts it with a growing delay, as the gateway, and waits 15 s before it kills a
+    # stopping worker: the worker waits up to 10 s for its attempts and their endings
+    pm2: &worker-pm2 { exp_backoff_restart_delay: 200, kill_timeout: 15000 }
     # it does not wait for the gateway: it waits for the schema itself
     depends_on:
       - { app: surrealdb-dev, condition: ready, timeout: 120 }
@@ -243,7 +245,7 @@ apps:
     watch: *worker-sources
     ignore_watch: *gateway-ignored
     watch_delay: 1000
-    pm2: *gateway-pm2
+    pm2: *worker-pm2
     depends_on:
       - { app: surrealdb-e2e, condition: ready, timeout: 120 }
   caddy-dev:
