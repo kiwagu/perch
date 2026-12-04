@@ -9,6 +9,8 @@ import {
   identityIdFactory,
   idSchemas,
   invitationIdFactory,
+  type JobId,
+  jobIdFactory,
   type MembershipId,
   membershipIdFactory,
   type NoteId,
@@ -61,6 +63,14 @@ describe('the entity id registry', () => {
     expect(invitation).toMatch(/^inv_[0-9a-z]{16}\.[0-9a-z]{10}$/)
     expect(registry.kindOf(invitation)).toBe('invitation')
     expect(identityIdFactory.is(invitation)).toBe(false)
+  })
+
+  it('mints the ids of the background jobs', () => {
+    const job: JobId = jobIdFactory.create()
+
+    expect(registry.prefixes.job).toBe('job')
+    expect(job).toMatch(/^job_[0-9a-z]{16}\.[0-9a-z]{10}$/)
+    expect(registry.kindOf(job)).toBe('job')
   })
 
   it('tells kinds apart', () => {

@@ -214,6 +214,7 @@ describe('loadSchemaModel', () => {
       'device_session',
       'identity',
       'invitation',
+      'job',
       'membership',
       'passkey',
       'profile',
