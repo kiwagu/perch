@@ -32,9 +32,9 @@ export const onwardFrom = (text: string): string | undefined =>
  */
 const CLAUSE_WORDS = String.raw`(?:(?!\b(?:and|or|then)\b)[^[\],;.:])*`
 
-/** A count clause: `, until`, its words, the count, its words, then `:` and the devices it counts. */
+/** A count clause: `, until`, its words, the count, its words, then `:` and what follows it. */
 const COUNT_CLAUSE = new RegExp(
-  String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}(?:: ?([^[\]]*))?$`,
+  String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}(?::([^[\]]*))?$`,
 )
 
 /**
@@ -43,8 +43,8 @@ const COUNT_CLAUSE = new RegExp(
  * devices counted up to the text's end (`, until the account is signed in on
  * [invariant:device-limit.limit] devices: A and C onward`). A bracket, a `,`, a `;`, a `.`, a `:`,
  * an `and`, an `or` or a `then` on either side of the count ends the clause before it. The list is
- * undefined when the text ends at the clause, the form before the list, and kept as written
- * otherwise, for `countedIn` to read.
+ * undefined when the text ends at the clause, the form before the list, and otherwise what follows
+ * the colon as written, its space included (` A and C onward`), for `countedIn` to read.
  */
 export function countClauseOf(
   text: string,
@@ -84,9 +84,28 @@ export function sizingStepsOf(scenario: {
       })
 }
 
-/** A device named alone, or devices named as a range, by the letters of the phrase. */
-const NAMED =
-  /\b(?:(?:[Dd]evice|[Bb]rowser) ([A-Z])|(?:[Dd]evices|[Bb]rowsers) ([A-Z](?: to [A-Z]|(?:, [A-Z])* and [A-Z])?)( onward)?)\b/g
+/** One item of a list of devices: a letter, or a range of letters (`C to K`). */
+const ITEM = String.raw`[A-Z](?: to [A-Z])?`
+
+/** A list of devices: items joined by `, ` and ` and ` (`A, C to K and E`). */
+const ITEMS = String.raw`${ITEM}(?:(?:, | and )${ITEM})*`
+
+/** A device named alone (`device D`, `browser E`), or devices named by a list (`devices B and E`). */
+const NAMED = new RegExp(
+  String.raw`\b(?:(?:[Dd]evice|[Bb]rowser) ([A-Z])|(?:[Dd]evices|[Bb]rowsers) (${ITEMS})( onward)?)\b`,
+  'g',
+)
+
+/** A text that opens by naming devices together: `On devices B and C`, `On devices C onward`. */
+const OPENING = new RegExp(String.raw`^On devices (${ITEMS})( onward)?\b`)
+
+/** A list's items, each the range of letters it names, low end first (`K to C` is C to K). */
+const itemsOf = (list: string): Array<{ from: string; to: string }> =>
+  list.split(/, | and /).map((item) => {
+    const [first = '', last = first] = item.split(' to ')
+
+    return first <= last ? { from: first, to: last } : { from: last, to: first }
+  })
 
 /** Of the devices `from` to `to`, the part inside the group `group`: `D to K`, `D`, or none. */
 function rangeInside(from: string, to: string, group: string): string[] {
@@ -95,19 +114,14 @@ function rangeInside(from: string, to: string, group: string): string[] {
   return to < first ? [] : [first === to ? to : `${first} to ${to}`]
 }
 
-/** Of a list's letters (`B, D and F onward`), those inside the group `group` named alone. */
-const listInside = (letters: readonly string[], onward: boolean, group: string): string[] =>
-  letters.filter((letter, index) =>
-    onward && index === letters.length - 1 ? letter > group : letter >= group,
-  )
-
 /**
  * The devices of the group, at and after `group`, that a text names alone, once each, in order:
  * a letter (`device D`, `Device E:`, `browser E`, `devices E`, `devices E onward` past the group's
- * own letter) or the part of a range inside the group (`D to K` of `devices C to K`). A range and
- * a list (`devices B and E`, `devices A, D and F`) are read whole, each of their letters judged;
- * only `devices <group> onward` and an onward phrase from before it name the group's devices
- * together, the last letter of a list included (`devices A and D onward`).
+ * own letter) or the part of a range inside the group (`D to K` of `devices C to K`, or of
+ * `devices K to C`, a range read low end first). A list (`devices B and E`, `devices A and C to K`)
+ * is read whole, each of its letters and ranges judged; only `devices <group> onward` and an onward
+ * phrase from before it name the group's devices together, a list's last letter included
+ * (`devices A and D onward`).
  */
 export function namedAloneIn(text: string, group: string): string[] {
   const named = [...text.matchAll(NAMED)].flatMap(([, singular, plural = '', onward]) => {
@@ -115,12 +129,42 @@ export function namedAloneIn(text: string, group: string): string[] {
       return singular >= group ? [singular] : []
     }
 
-    const [from = '', to] = plural.split(' to ')
+    const items = itemsOf(plural)
 
-    return to === undefined
-      ? listInside(plural.split(/, | and /), onward !== undefined, group)
-      : rangeInside(from, to, group)
+    return items.flatMap(({ from, to }, index) => {
+      if (from !== to) {
+        return rangeInside(from, to, group)
+      }
+
+      const together = onward !== undefined && index === items.length - 1
+
+      return (together ? from > group : from >= group) ? [from] : []
+    })
   })
 
   return [...new Set(named)]
+}
+
+/**
+ * The letters of `letters` (a cast's, a group by its letter) a text opens by naming together:
+ * `On devices B and C` gives B and C, `On devices A to C` A, B and C, `On devices C onward` C and
+ * every letter after it, `On devices A and C onward` A, C and every letter after C. Undefined when
+ * the text opens otherwise.
+ */
+export function devicesOpenedBy(text: string, letters: readonly string[]): string[] | undefined {
+  const [, list, onward] = OPENING.exec(text) ?? []
+
+  if (list === undefined) {
+    return undefined
+  }
+
+  const items = itemsOf(list)
+  const last = items.at(-1)
+  const from = onward !== undefined && last?.from === last?.to ? last?.to : undefined
+
+  return letters.filter(
+    (letter) =>
+      items.some((item) => letter >= item.from && letter <= item.to) ||
+      (from !== undefined && letter >= from),
+  )
 }

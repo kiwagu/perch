@@ -1,5 +1,6 @@
 export {
   countClauseOf,
+  devicesOpenedBy,
   GROUP_MARK,
   groupOf,
   letterOf,

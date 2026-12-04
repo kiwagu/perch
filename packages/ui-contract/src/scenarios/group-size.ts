@@ -24,12 +24,16 @@ export type CountedInvariants = Readonly<
   Record<string, { readonly values?: Readonly<Record<string, unknown>> | undefined }>
 >
 
-/** A list of counted devices: letters joined by `, ` and ` and `, the last maybe `<X> onward`. */
-const LIST = /^(?:([A-Z](?:, [A-Z])*) and )?([A-Z])( onward)?$/
+/**
+ * A list of counted devices, as it follows the colon: one space, then letters joined by `, ` and
+ * ` and `, the last maybe `<X> onward`.
+ */
+const LIST = /^ (?:([A-Z](?:, [A-Z])*) and )?([A-Z])( onward)?$/
 
 /**
- * The devices a list counts (`A and C onward`, `A, B and D onward`, `C onward`), or undefined when
- * the list is of no such form. A list with no `onward` reads too, for the check to refuse.
+ * The devices a list counts, as it follows the colon (` A and C onward`, ` A, B and D onward`,
+ * ` C onward`), or undefined when the list is of no such form, a missing or doubled space after the
+ * colon included. A list with no `onward` reads too, for the check to refuse.
  */
 export function countedIn(list: string): Counted | undefined {
   const [, head, last, onward] = LIST.exec(list) ?? []
@@ -137,7 +141,7 @@ export function sizingOf(
     return {
       size: undefined,
       problems: [
-        `ends its count at "${clause.list}", no list of the devices it counts: letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before ${group}`,
+        `ends its count with ":${clause.list}", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before ${group}`,
       ],
     }
   }

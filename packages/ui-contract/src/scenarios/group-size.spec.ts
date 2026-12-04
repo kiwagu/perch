@@ -13,19 +13,22 @@ const INVARIANTS = { 'device-limit': { rule: 'At most {limit}.', values: { limit
 
 describe('countedIn', () => {
   it('reads the letters a list counts alone and the letter it counts onward from', () => {
-    expect(countedIn('A and C onward')).toEqual({ letters: ['A'], onward: 'C' })
-    expect(countedIn('A, B and D onward')).toEqual({ letters: ['A', 'B'], onward: 'D' })
-    expect(countedIn('C onward')).toEqual({ letters: [], onward: 'C' })
-    expect(countedIn('A and C')).toEqual({ letters: ['A', 'C'], onward: undefined })
+    expect(countedIn(' A and C onward')).toEqual({ letters: ['A'], onward: 'C' })
+    expect(countedIn(' A, B and D onward')).toEqual({ letters: ['A', 'B'], onward: 'D' })
+    expect(countedIn(' C onward')).toEqual({ letters: [], onward: 'C' })
+    expect(countedIn(' A and C')).toEqual({ letters: ['A', 'C'], onward: undefined })
   })
-  it('reads no other form', () => {
+  it('reads no other form, and none that does not open with one space after the colon', () => {
     for (const list of [
       '',
-      'A, C onward',
-      'A and B and C onward',
-      'A to C onward',
-      'a and c',
-      'C onward and A',
+      ' ',
+      'A and C onward',
+      '  A and C onward',
+      ' A, C onward',
+      ' A and B and C onward',
+      ' A to C onward',
+      ' a and c',
+      ' C onward and A',
     ]) {
       expect(countedIn(list)).toBeUndefined()
     }
@@ -59,9 +62,12 @@ describe('sizingOf', () => {
     expect(sizingOf(CAST, step(': every other device'), 10)).toEqual({
       size: undefined,
       problems: [
-        'ends its count at "every other device", no list of the devices it counts: letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D',
+        'ends its count with ": every other device", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D',
       ],
     })
+    expect(sizingOf(CAST, step(':A and C onward'), 10).problems).toEqual([
+      'ends its count with ":A and C onward", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D',
+    ])
   })
   it('names each letter the list counts wrongly', () => {
     const problems = (list: string) => sizingOf(CAST, step(`: ${list}`), 10).problems

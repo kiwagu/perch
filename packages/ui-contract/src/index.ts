@@ -250,6 +250,7 @@ export {
   countClauseOf,
   countedIn,
   countValueOf,
+  devicesOpenedBy,
   formatScenario,
   GROUP_MARK,
   groupOf,

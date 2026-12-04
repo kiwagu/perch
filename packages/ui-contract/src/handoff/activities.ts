@@ -4,11 +4,11 @@
  * scenarios walk. A scenario is read in the order of its file, by the lines the loader keeps
  * (`where`, the steps and the expected results, each text's references left to right), with
  * an address per device: a text that opens with `On device X` or `Device X:` speaks for device
- * X, any other for the only device, or else for the devices last named (`A` at first); a group
- * (`D+`) walks by its letter, and a text that opens with `On devices X onward` (`onwardFrom`)
- * speaks for X and every device after it, each from its own address, since a group's devices,
- * its first included, are named only together, and so does the next text that names no device.
- * A place
+ * X, any other for the only device, or else for the devices the last text that named any spoke
+ * for (`A` at first); a group (`D+`) walks by its letter, and a text that opens by naming devices
+ * together (`devicesOpenedBy`) speaks for each of them, each from its own address: `On devices X
+ * onward` for X and every device after it, since a group's devices, its first included, are named
+ * only together, `On devices B and C` or `On devices A to C` for those alone. A place
  * moves its device to its address: a route to its path, a screen named as a place to the path of
  * its first binding (`screenPlaces`); an anchor named in a step walks the transition on it from
  * every state at its device's address, or from the initial state while that device has named
@@ -19,7 +19,7 @@ import type { Contract } from '../check'
 import { own, screenPlaces, textsOf } from '../check'
 import type { Activity } from '../files'
 import { type Lines, lineAt } from '../files'
-import { letterOf, onwardFrom, referencesIn, type Scenario } from '../scenarios'
+import { devicesOpenedBy, letterOf, referencesIn, type Scenario } from '../scenarios'
 
 export interface ActivityCoverage {
   id: string
@@ -76,12 +76,11 @@ function walkedBy(
   let walkers = [devices.includes('A') ? 'A' : (devices[0] ?? '')]
 
   for (const { text, at } of textsInOrder(scenario, lines)) {
-    const onward = onwardFrom(text)
-    const from = onward !== undefined && devices.includes(onward) ? onward : undefined
+    const opened = devicesOpenedBy(text, devices) ?? []
     const named = deviceOf(text, devices)
 
-    if (devices.length > 1 && from !== undefined) {
-      walkers = devices.filter((other) => other >= from)
+    if (devices.length > 1 && opened.length > 0) {
+      walkers = opened
     } else if (devices.length > 1 && named !== undefined) {
       walkers = [named]
     }

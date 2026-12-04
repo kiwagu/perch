@@ -185,6 +185,37 @@ describe('activityCoverage', () => {
 
     expect(walkedIn(contract)).toEqual([1])
   })
+  it('gives a text that names devices by a list or a range to those devices alone', () => {
+    const contract = walking('[/sample/$key] on device A', [
+      'On devices D onward, open [/other]',
+      'On devices B onward, wait',
+      'On devices B and C, follow [sample.home-link]',
+    ])
+    const scenario = scenarioIn(contract)
+
+    scenario.devices = { A: 'member', B: 'member', C: 'member', 'D+': 'member' }
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+
+    scenario.steps = [
+      'On devices D onward, open [/other]',
+      'On devices B onward, wait',
+      'On devices A to C, wait',
+      'Follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([0])
+
+    scenario.steps = [
+      'On devices D onward, open [/other]',
+      'On devices A and C onward, follow [sample.home-link]',
+    ]
+    sized(contract)
+
+    expect(walkedIn(contract)).toEqual([1])
+  })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(
       walkedIn(

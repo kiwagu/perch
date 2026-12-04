@@ -418,7 +418,7 @@ describe('scenariosProblems', () => {
     scenario.steps = [sizing(': every other device')]
 
     expect(printed(contract)).toEqual([
-      `${FILE}:1: steps[0]: ends its count at "every other device", no list of the devices it counts: letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D`,
+      `${FILE}:1: steps[0]: ends its count with ": every other device", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D`,
     ])
 
     scenario.steps = [sizing(': A, E and C onward')]
@@ -455,11 +455,15 @@ describe('scenariosProblems', () => {
       'Take devices A and B offline',
       'Take devices A to B offline',
       'Bring devices B and E back online',
+      'Take devices K to A offline',
+      'Take devices B and C to E offline',
     ]
 
     expect(printed(contract)).toEqual([
       `${FILE}:1: steps[1]: names devices C to K alone, inside the group C+: its devices are named only together, as "devices C onward"`,
       `${FILE}:1: steps[4]: names device E alone, inside the group C+: its devices are named only together, as "devices C onward"`,
+      `${FILE}:1: steps[5]: names devices C to K alone, inside the group C+: its devices are named only together, as "devices C onward"`,
+      `${FILE}:1: steps[6]: names devices C to E alone, inside the group C+: its devices are named only together, as "devices C onward"`,
     ])
   })
   it('resolves a place named by a screen that has a binding', () => {

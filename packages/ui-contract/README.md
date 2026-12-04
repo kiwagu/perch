@@ -136,10 +136,11 @@ links to as `contract/REFERENCE.md#<slug>`.
     writes them (`contract/REFERENCE.md#rule-scenario-brackets`).
   - A scenario's cast and its group (`D+`): `GROUP_MARK`, `letterOf(key)`, `groupOf(devices)`,
     `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`),
-    `countClauseOf(text)` and `stopCountOf(text)` (the invariant's count its `until` clause ends
-    at, and the devices it counts after its `:`), `sizingStepsOf(scenario)` and
-    `namedAloneIn(text, group)` (a range or a list of letters read whole), shared by the check,
-    the parser, the coverage's walk and the scaffold; and the group's size
+    `devicesOpenedBy(text, letters)` (the devices a text opens by naming together, a list or a
+    range included), `countClauseOf(text)` and `stopCountOf(text)` (the invariant's count its
+    `until` clause ends at, and what follows its `:`), `sizingStepsOf(scenario)` and
+    `namedAloneIn(text, group)` (a list or a range of letters read whole, either end first),
+    shared by the check, the parser, the coverage's walk and the scaffold; and the group's size
     (`scenarios/group-size.ts`): `countedIn(list)`, `sizingOf(devices, step, value)` (the size or
     why there is none), `countValueOf(count, invariants)` and `groupSizeOf(scenario, invariants)`,
     which the check and the e2e tests read, so the size is computed once and written nowhere
