@@ -1,22 +1,23 @@
 /**
  * How many browsers a scenario's sizing step signs in, as the engine reads it at the contract's
- * values: each device the step opens with (`On devices C onward`: C and every letter of the cast
- * after it, `devicesOpenedBy`), its group (`D+`) counting as many as the engine sizes it
- * (`groupSizeOf`: the step's count less the devices it counts before the group). A test signs that
- * many browsers in for the step, wherever the cast splits the group from the letters it names
- * alone, and writes no number of its own.
+ * values: the step opens with `On devices <X> onward` (`onwardFrom`, as the engine's
+ * `sizingStepsOf` requires), so it signs in every letter of the cast from X to before the group,
+ * one browser each, and the group (`D+`) as many as the engine sizes it (`groupSizeOf`: the step's
+ * count less the devices it counts before the group). A test signs that many browsers in for the
+ * step, wherever the cast splits the group from the letters it names alone and however the rest of
+ * the step's subject reads, and writes no number of its own.
  */
 
 import { fileURLToPath } from 'node:url'
 
 import {
   type CountedInvariants,
-  devicesOpenedBy,
   groupOf,
   groupSizeOf,
   letterOf,
   loadScenarios,
   loadScreens,
+  onwardFrom,
   type Scenario,
   sizingStepsOf,
 } from '@workspace/ui-contract'
@@ -60,13 +61,16 @@ export function sizingBrowsersIn(id: string, source: CastSource = repositorySour
   const size = groupSizeOf(scenario, source.invariants)
   const key = groupOf(scenario.devices)
   const [index] = sizingStepsOf(scenario)
-  const step = index === undefined ? undefined : scenario.steps[index]
+  const from = index === undefined ? undefined : onwardFrom(scenario.steps[index] ?? '')
 
-  if (size === undefined || key === undefined || step === undefined) {
+  if (size === undefined || key === undefined || from === undefined) {
     throw new Error(`the engine reads no size of the group of ${id}: run bun run contract:check`)
   }
 
-  const opened = devicesOpenedBy(step, Object.keys(scenario.devices).map(letterOf)) ?? []
+  const group = letterOf(key)
+  const before = Object.keys(scenario.devices)
+    .map(letterOf)
+    .filter((letter) => letter >= from && letter < group)
 
-  return opened.reduce((count, letter) => count + (letter === letterOf(key) ? size : 1), 0)
+  return before.length + size
 }

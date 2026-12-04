@@ -5,7 +5,11 @@ import type { Scenario } from '@workspace/ui-contract'
 import { sizingBrowsersIn } from './cast-group'
 
 /** A scenario of the cast `devices` whose one step, opening on C onward, ends its count with `list`. */
-const scenario = (devices: Scenario['devices'], list: string): Scenario => ({
+const scenario = (
+  devices: Scenario['devices'],
+  list: string,
+  opening = 'On devices C onward in turn, sign in',
+): Scenario => ({
   id: 'sample/flows/seats',
   title: 'Seats',
   tags: ['full'],
@@ -13,13 +17,13 @@ const scenario = (devices: Scenario['devices'], list: string): Scenario => ({
   where: '[screen:sample]',
   data: {},
   scenario: 'Every seat is taken.',
-  steps: [`On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are${list}`],
+  steps: [`${opening}, until [invariant:seat-limit.limit] are${list}`],
   expected: ['Every seat is taken'],
 })
 
 const INVARIANTS = { 'seat-limit': { values: { limit: 5 } } }
-const source = (devices: Scenario['devices'], list = ': A and C onward') => ({
-  scenarios: [scenario(devices, list)],
+const source = (devices: Scenario['devices'], list = ': A and C onward', opening?: string) => ({
+  scenarios: [scenario(devices, list, opening)],
   invariants: INVARIANTS,
 })
 
@@ -33,6 +37,20 @@ describe('sizingBrowsersIn', () => {
     const split = { A: 'member', C: 'member', D: 'member', 'E+': 'member' }
 
     expect(sizingBrowsersIn('sample/flows/seats', source(split))).toBe(4)
+  })
+  it('counts from the letter the sizing step opens onward from, however the rest of its subject reads', () => {
+    const cast = { A: 'member', C: 'member', 'D+': 'member' }
+
+    expect(
+      sizingBrowsersIn(
+        'sample/flows/seats',
+        source(
+          cast,
+          ': A and C onward',
+          'On devices C onward and with the same account, sign in in turn',
+        ),
+      ),
+    ).toBe(4)
   })
   it('fails at setup for a scenario it lacks or whose group the engine sizes not', () => {
     expect(() =>
