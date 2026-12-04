@@ -42,6 +42,13 @@ describe('countClauseOf', () => {
       list: 'A and C onward',
     })
   })
+  it('reads the last count clause of a text, whatever follows the colon of an earlier one', () => {
+    expect(
+      countClauseOf(
+        'On devices C onward in turn, sign in, until [invariant:device-limit.limit] devices are shown: [screen:device], then sign in again, until the account is signed in on [invariant:device-limit.limit] devices: A and C onward',
+      ),
+    ).toEqual({ count: LIMIT, list: ' A and C onward' })
+  })
   it('reads no count past a colon that ends the clause before it', () => {
     expect(
       countClauseOf(

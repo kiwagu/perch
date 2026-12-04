@@ -267,6 +267,15 @@ describe('activityCoverage', () => {
     ]
 
     expect(walkedIn(contract)).toEqual([1])
+
+    scenario.devices = { A: 'member', B: 'member', C: 'member' }
+    scenario.steps = [
+      'On device B, open [/other]',
+      'On device A, B and C stay signed in while A opens [/sample/$key]',
+      'On device B, follow [sample.home-link]',
+    ]
+
+    expect(walkedIn(contract)).toEqual([1])
   })
   it('gives every text to the one device of a scenario that has one', () => {
     expect(

@@ -82,7 +82,10 @@ function itemOf(groups: RegExpExecArray, plural: boolean, onward: boolean): Item
 interface List {
   readonly items: Item[]
   readonly ends: number[]
+  /** Per join, whether it is a comma alone (no ` and ` or ` or `). */
   readonly commas: boolean[]
+  /** Per join, whether the item after it brings a noun of its own (`and device C`). */
+  readonly nouns: boolean[]
 }
 
 /**
@@ -91,7 +94,7 @@ interface List {
  * item stands at `index`.
  */
 function listAt(text: string, index: number, plural: boolean): List | undefined {
-  const list: List = { items: [], ends: [], commas: [] }
+  const list: List = { items: [], ends: [], commas: [], nouns: [] }
   let isPlural = plural
   let item = matchAt(ITEM, text, index)
 
@@ -108,6 +111,7 @@ function listAt(text: string, index: number, plural: boolean): List | undefined 
 
     if (next !== undefined) {
       list.commas.push(join?.groups[1] !== undefined)
+      list.nouns.push(noun !== undefined)
     }
 
     isPlural = noun === undefined ? isPlural : noun.groups[1] === 's'
@@ -118,13 +122,20 @@ function listAt(text: string, index: number, plural: boolean): List | undefined 
 }
 
 /**
- * The part of a list that is a subject: up to the first comma alone that no ` and ` or ` or `
- * follows, since that comma ends the subject's clause (`On device A, B's session ...` is A), while
- * `A, B and C` is one list.
+ * The part of a list that is a step's subject, cut at the first join that ends the subject's clause
+ * instead: after a singular noun, any join whose item brings no noun of its own (`On device A, B
+ * and C remain ...` is A, `On device A and device C` both); and a comma alone that comes after a
+ * ` and ` or ` or `, or that none follows, since a list's commas come before its one conjunction
+ * (`On devices A, B and C` is one list, `On devices A and B, C remains ...` is A and B,
+ * `On device A, B's session ...` is A).
  */
 function subjectOf(list: List): { items: Item[]; end: number } {
-  const conjunction = list.commas.lastIndexOf(false)
-  const cut = list.commas.findIndex((comma, index) => comma && index > conjunction)
+  const conjunctions = list.commas.flatMap((comma, index) => (comma ? [] : [index]))
+  const ends = (index: number): boolean =>
+    (!list.nouns[index] && list.items[index]?.plural !== true) ||
+    (list.commas[index] === true &&
+      (conjunctions.some((at) => at < index) || !conjunctions.some((at) => at > index)))
+  const cut = list.commas.findIndex((_, index) => ends(index))
   const count = cut === -1 ? list.items.length : cut + 1
 
   return { items: list.items.slice(0, count), end: list.ends[count - 1] ?? 0 }
@@ -182,8 +193,9 @@ export function namedAloneIn(text: string, group: string): string[] {
  * subject: `On device A` gives A, `Device B:` B, `On devices B and C` or `On browsers B and C` B
  * and C, `On devices A to C` A, B and C, `On devices C onward` C and every letter after it,
  * `On devices A and C onward` A, C and every letter after C, an onward from a letter the cast
- * lacks none. A comma alone that no ` and ` or ` or ` follows ends the subject (`On device A, B's
- * session ...` is A). Undefined when the text opens otherwise, or with a subject that goes on past
+ * lacks none. A step's subject ends where its clause does (`subjectOf`: `On device A, B and C
+ * remain ...` is A); a heading's list runs to its colon (`Devices A, B:`). Undefined when the text
+ * opens otherwise, or with a subject that goes on past
  * what this reads (`On devices A and every other device`, `On devices C onward and on device A`),
  * or with a heading that is no subject (`Device B is signed out:`).
  */
@@ -196,7 +208,8 @@ export function devicesOpenedBy(text: string, letters: readonly string[]): strin
     return undefined
   }
 
-  const subject = subjectOf(list)
+  // A heading's list runs to its colon; a step's subject ends where its clause does.
+  const subject = on === null ? { items: list.items, end: list.ends.at(-1) ?? 0 } : subjectOf(list)
   const whole =
     on === null ? text[subject.end] === ':' : matchAt(GOES_ON, text, subject.end) === undefined
   /** An onward counts from a letter of the cast only (`On devices B onward` with no B is none). */

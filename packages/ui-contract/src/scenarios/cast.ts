@@ -35,12 +35,17 @@ const CLAUSE_WORDS = String.raw`(?:(?!\b(?:and|or|then)\b)[^[\],;.:])*`
 /** A count clause: `, until`, its words, the count, its words, then `:` and what follows it. */
 const COUNT_CLAUSE = new RegExp(
   String.raw`, until ${CLAUSE_WORDS}(\[invariant:[^\]]*\])${CLAUSE_WORDS}(?::(.*))?$`,
+  'y',
 )
 
+/** Where a text's last clause that opens with `, until` starts. */
+const UNTIL = ', until '
+
 /**
- * The invariant's count a text ends at, and the devices that count covers: its last clause opens
- * with `, until`, then words of that clause, the count, and words of that clause, then `:` and the
- * devices counted up to the text's end (`, until the account is signed in on
+ * The invariant's count a text ends at, and the devices that count covers: its last clause that
+ * opens with `, until` (an earlier one, whatever follows its colon, is no count clause), then
+ * words of that clause, the count, and words of that clause, then `:` and the devices counted up to
+ * the text's end (`, until the account is signed in on
  * [invariant:device-limit.limit] devices: A and C onward`). A bracket, a `,`, a `;`, a `.`, a `:`,
  * an `and`, an `or` or a `then` on either side of the count ends the clause before it. The list is
  * undefined when the text ends at the clause, the form before the list, and otherwise whatever
@@ -50,7 +55,11 @@ const COUNT_CLAUSE = new RegExp(
 export function countClauseOf(
   text: string,
 ): { count: Reference; list: string | undefined } | undefined {
-  const clause = COUNT_CLAUSE.exec(text)
+  const last = text.lastIndexOf(UNTIL)
+
+  COUNT_CLAUSE.lastIndex = last
+
+  const clause = last === -1 ? null : COUNT_CLAUSE.exec(text)
   const count = clause?.[1] === undefined ? undefined : referencesIn(clause[1]).references[0]
 
   return count === undefined ? undefined : { count, list: clause?.[2] }
