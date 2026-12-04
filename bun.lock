@@ -208,6 +208,7 @@
         "@react-email/text": "catalog:",
         "@workspace/i18n": "workspace:*",
         "@workspace/kernel": "workspace:*",
+        "@workspace/zod": "workspace:*",
         "neverthrow": "catalog:",
         "parse5": "catalog:",
         "react": "catalog:",
