@@ -63,7 +63,7 @@ function loop(open: (signal: AbortSignal) => Promise<Device>, options: Partial<R
   const failed: unknown[] = []
   const done = reconnect(open, {
     signal: controller.signal,
-    until: Number.POSITIVE_INFINITY,
+    until: () => Number.POSITIVE_INFINITY,
     onFailed: (cause) => failed.push(cause),
     delay: () => 1,
     ...options,
@@ -111,7 +111,7 @@ describe('reconnect', () => {
     const { open, calls } = opens([new Error('refused')])
     const done = reconnect(open, {
       signal: new AbortController().signal,
-      until: Number.POSITIVE_INFINITY,
+      until: () => Number.POSITIVE_INFINITY,
       onFailed: () => undefined,
     })
 
@@ -210,7 +210,7 @@ describe('reconnect', () => {
       let clock = 0
       const welcome = deferred<Device>()
       const late = device()
-      const { failed, done } = loop(() => welcome.promise, { until: 100, now: () => clock })
+      const { failed, done } = loop(() => welcome.promise, { until: () => 100, now: () => clock })
 
       await vi.advanceTimersByTimeAsync(1)
       clock = 101
@@ -225,7 +225,7 @@ describe('reconnect', () => {
       let clock = 0
       const welcome = deferred<Device>()
       const onTime = device()
-      const { done } = loop(() => welcome.promise, { until: 100, now: () => clock })
+      const { done } = loop(() => welcome.promise, { until: () => 100, now: () => clock })
 
       await vi.advanceTimersByTimeAsync(1)
       clock = 100
@@ -233,6 +233,22 @@ describe('reconnect', () => {
 
       expect(await done).toEqual({ kind: 'welcomed', value: onTime, at: 100 })
       expect(onTime.close).not.toHaveBeenCalled()
+    })
+
+    it('reads the deadline when the welcome comes, so one set after the loop started holds', async () => {
+      let clock = 0
+      let deadline = Number.POSITIVE_INFINITY
+      const welcome = deferred<Device>()
+      const late = device()
+      const { done } = loop(() => welcome.promise, { until: () => deadline, now: () => clock })
+
+      await vi.advanceTimersByTimeAsync(1)
+      deadline = 100
+      clock = 101
+      welcome.resolve(late)
+
+      expect(await done).toEqual({ kind: 'stopped' })
+      expect(late.close).toHaveBeenCalledTimes(1)
     })
 
     it('closes a welcome of an open that did not hear the abort, and stops', async () => {

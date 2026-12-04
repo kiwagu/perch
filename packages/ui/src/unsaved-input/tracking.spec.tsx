@@ -219,6 +219,123 @@ describe('useTracksInput state', () => {
   })
 })
 
+/**
+ * A field the page holds, starting empty, which the page's flow empties too: each clear sets its
+ * value back to empty and is counted, in one render, as a screen's flow does.
+ */
+function ClearedField(props: { readonly clears: number }) {
+  const [value, setValue] = useState('')
+  const [clearedAt, setClearedAt] = useState(props.clears)
+
+  if (props.clears !== clearedAt) {
+    setClearedAt(props.clears)
+    setValue('')
+  }
+
+  const { typed, state } = useTracksInput({
+    holdsInput: true,
+    anchor: STORED,
+    value,
+    defaultValue: '',
+    clears: props.clears,
+  })
+
+  return (
+    <>
+      <input
+        aria-label="name"
+        value={value}
+        onChange={(event) => {
+          typed(event.target.value)
+          setValue(event.target.value)
+        }}
+      />
+      <output data-testid="state">{state ?? 'none'}</output>
+    </>
+  )
+}
+
+/** A page whose save waits until the test settles it, the field inside its form. */
+function ClearingPage(props: {
+  readonly clears: number
+  readonly onSubmit: () => Promise<boolean>
+}) {
+  return (
+    <UnsavedInputScope stores={storesName}>
+      <Form onSubmit={props.onSubmit}>
+        <ClearedField clears={props.clears} />
+        <button type="submit">save</button>
+      </Form>
+    </UnsavedInputScope>
+  )
+}
+
+describe('useTracksInput state, a field its flow empties', () => {
+  /** Types into the field, saves it, and erases it while the save runs. */
+  async function saveThenErase() {
+    const user = userEvent.setup()
+    const settles: Array<(saved: boolean) => void> = []
+    const onSubmit = () =>
+      new Promise<boolean>((settle) => {
+        settles.push(settle)
+      })
+    const { rerender } = render(<ClearingPage clears={0} onSubmit={onSubmit} />)
+
+    await user.type(name(), 'Secret-ann1')
+    await user.click(screen.getByText('save'))
+    await user.clear(name())
+    expect(state()).toBe('none')
+
+    return {
+      user,
+      /** Lands the save, inside the caller's act. */
+      land: () => settles[0]?.(true),
+      clear: (clears: number) => rerender(<ClearingPage clears={clears} onSubmit={onSubmit} />),
+    }
+  }
+
+  it('holds no input once the save it outlived lands and then the flow empties it', async () => {
+    const page = await saveThenErase()
+
+    await act(async () => page.land())
+    page.clear(1)
+
+    expect(state()).toBe('none')
+  })
+
+  it('holds no input once the flow empties it and then the save it outlived lands', async () => {
+    const page = await saveThenErase()
+
+    page.clear(1)
+    await act(async () => page.land())
+
+    expect(state()).toBe('none')
+  })
+
+  it('holds no input once the flow empties it together with the save it outlived', async () => {
+    const page = await saveThenErase()
+
+    await act(async () => {
+      page.land()
+      page.clear(1)
+    })
+
+    expect(state()).toBe('none')
+  })
+
+  it('takes the emptied value as the one to differ from: a save begun before the clear marks nothing', async () => {
+    const page = await saveThenErase()
+
+    page.clear(1)
+    await page.user.type(name(), 'x')
+    await act(async () => page.land())
+    expect(state()).toBe('unsaved')
+
+    await page.user.clear(name())
+    expect(state()).toBe('none')
+  })
+})
+
 describe('useTracksInput state across the fields of one form', () => {
   it('after a save, only the fields that were unsaved turn saved', async () => {
     const user = userEvent.setup()

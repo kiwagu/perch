@@ -26,7 +26,8 @@ const ERROR_TEST_ID = 'user.settings.two-factor.error'
 
 /**
  * A press that takes the password the form holds: it goes ahead only once the form's fields are
- * valid, as a submit does (the password is `required`), and the browser says which is not.
+ * valid, as a submit does (the contract says the password must be filled, so the kit makes it
+ * `required` from its field facts), and the browser says which is not.
  */
 const pressWhenValid = (press: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
   if (event.currentTarget.form?.reportValidity()) {
@@ -61,8 +62,10 @@ export interface TwoFactorSectionViewProps {
   /** The password typed, which the page holds: the flow's `clear` empties it. */
   readonly password: string
   /**
-   * How many times the flow's `clear` has emptied the password: the field starts over, hidden, at
-   * each one, and keeps what it holds, its focus and its eye through anything else, a read too.
+   * How many times the flow's `clear` has emptied the password: at each one that leaves the
+   * password step on screen the field hides what it holds again, keeping its focus (a start or a
+   * renewal that succeeds moves on, and the field goes with the step); anything else, a read too,
+   * leaves it shown or hidden as it is.
    */
   readonly passwordClears: number
   /** The code typed for the key shown, which the page holds the same way. */
@@ -107,13 +110,11 @@ export function TwoFactorSectionView(props: TwoFactorSectionViewProps) {
     <Field data-invalid={concerns === 'password' ? true : undefined}>
       <FieldLabel htmlFor={ids.password}>{t('user.settings.two-factor.password')}</FieldLabel>
       <PasswordInput
-        // A field emptied by the flow is a new one, hidden whether or not it was emptied already.
-        key={props.passwordClears}
         id={ids.password}
+        clears={props.passwordClears}
         value={props.password}
         onChange={(event) => props.onPassword(event.target.value)}
         autoComplete="current-password"
-        required
         aria-invalid={concerns === 'password' ? true : undefined}
         aria-describedby={concerns === 'password' ? ids.error : undefined}
         showLabel={t('user.password.show')}

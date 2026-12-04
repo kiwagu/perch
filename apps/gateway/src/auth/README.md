@@ -165,11 +165,11 @@ Auth serves its routes only under its public URL, `<GATEWAY_PUBLIC_URL>/backend/
 requests from that origin only; the front strips its `/backend` prefix, so the mount puts it back
 before it hands a request over. In front of Better Auth, the mount applies the gateway's own
 limits (see `src/limits/README.md`): every sign-up, sign-in and verification takes one of its
-client address's 20 credential checks in 10 s, a sign-in must find a place among its email's 10
-failed sign-ins in 15 minutes (a 403 `EMAIL_NOT_VERIFIED` or `account-banned`, the password right,
+client address's credential checks (`CREDENTIAL_CHECKS`), a sign-in must find a place among its
+email's failed sign-ins (`FAILED_SIGN_INS`; both the contract's numbers) (a 403 `EMAIL_NOT_VERIFIED` or `account-banned`, the password right,
 clears them as a success does; any other 403, Better Auth's refusal of the request's origin, its
 Fetch Metadata or its callback, comes before the password is checked and counts nothing), a
-sign-up takes one of its address's 200 verification mails in 15 minutes, whatever its email, and a
+sign-up takes one of its address's mails (`ADDRESS_MAILS`), whatever its email, and a
 resend takes one of those and one of its email's 3 resends in 15 minutes. A refusal answers 429
 `rate-limited` with `Retry-After` before any password is checked; Better Auth's own limiter is off.
 A sign-in whose body is not JSON naming an email of at most the `email` value's length and a
@@ -254,7 +254,7 @@ Better Auth signs its verification token with the auth secret (an HS256 token na
 alone) and hands it, with the account, to `verificationMailer` (`verification-mail.ts`), its
 `sendVerificationEmail`, which starts the mail and returns at once: the request that asked for a
 mail never waits for it. The mail links to the front's own screen,
-`<GATEWAY_PUBLIC_URL>/verify-email?token=…` (`verificationLink`, `VERIFY_EMAIL_PATH`), never to
+`user.verify-email` at `<GATEWAY_PUBLIC_URL>` with `?token=…` (`verificationLink`, `VERIFY_EMAIL_PATH`), never to
 Better Auth's own verifying URL. The link's token is the gateway's own
 (`account-links/verification-token.ts`): it names the account the mail goes to beside Better
 Auth's token, signed with a key derived from the auth secret (`verificationKey`), so Better Auth
@@ -349,17 +349,17 @@ email, and mails only the unverified one. The mount answers every resend it lets
 no body, the same headers whatever the email.
 
 A password is recovered through a reset link. `POST /auth/request-password-reset` `{ email }`
-takes one of its client address's 200 mails in 15 minutes (the budget sign-ups and resends
+takes one of its client address's mails (`ADDRESS_MAILS`, the budget sign-ups and resends
 share) and one of the email's 3 reset mails in 15 minutes, whatever the email (429 when either
 is spent), then, in the account's turn by the email in lower case, asks Better Auth
 (`AccountPasswords.requestReset`): for an email that has an account, it keeps a link in
 `verification` (`reset-password:<token>`, the identity's key as its value, an hour of life,
 `RESET_LINK_LIFETIME_S`) and calls `resetMailer` (`reset-mail.ts`), which ends the account's
 earlier links first, so only the newest works, then starts the reset mail to the front's
-`/reset-password?token=…` (`AccountMails.resetPassword`). Every request it took answers 202 with
+`user.reset-password` with `?token=…` (`AccountMails.resetPassword`). Every request it took answers 202 with
 no body, no sooner than `RESET_REQUEST_FLOOR_MS` (800 ms) after it began, alike for any email; one
 whose email is not an email answers 400. `POST /auth/reset-password` `{ token, password }` takes
-one of its address's 20 attempts in 10 minutes first, refused or not (429), then answers 400
+one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first, refused or not (429), then answers 400
 `password-rejected` for a password that breaks the rules of a new password, the link kept; 401
 `link-invalid` for a token no link holds (unknown, used, or replaced by a newer link), 401
 `link-expired` for a link past its hour on the gateway's clock. Better Auth's own reset is not
@@ -397,8 +397,8 @@ always that of the account it
 stands for. Since a reset's or a change's transaction ends every session
 present at its commit, a session written before it is ended by it and one written after is ended
 by the sign-in itself: no session outlives the password it was opened with. A sign-in that
-stands is then admitted against the account's limit of devices, `DEVICE_LIMIT` (10, beside
-`SESSION_LIFETIME_MS` in `auth-instance.ts`), in one transaction (`AuthSessions.admit`,
+stands is then admitted against the account's limit of devices, `DEVICE_LIMIT` (the contract's
+`device-limit`, beside `SESSION_LIFETIME_MS` in `auth-instance.ts`), in one transaction (`AuthSessions.admit`,
 `surql/device-sessions-admit.surql`), one admission of an account at a time in the gateway's
 process: the account's devices with a live admitted session are counted, the new session's
 device included and a device with several sessions once (`fn::devices_signed_in_with` of the
@@ -479,8 +479,8 @@ challenge and the code, a dead challenge included). The challenge's account is r
 row (`challengeOwner`), and the account the email names must be that one (else 401
 `code-expired`: a client that sends another email only spends that email's places). In that
 account's turn (`AuthMountDeps.accounts`, by its identity's key, the turn a change or a reset of
-the password, the confirmation of a new email, a ban, a deletion and the second factor's settings
-take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
+the password, the confirmation of a new email, a ban, a deletion, the second factor's settings
+and an operator's reset of the second factor take), the challenge's row is read again (gone: 401 `code-expired`) and the account's second
 factor (`TwoFactorRows.read`): one that is off, or whose key no code confirmed, ends the challenge
 and answers 401 `code-expired` before either verifier runs, since Better Auth's verifier of
 backup codes takes the codes of an unconfirmed key too. The step is then judged before its code
@@ -527,12 +527,13 @@ right code, forgets the email's failed sign-ins. A ban cannot fall in that inter
 console, whose ban takes the account's turn the code step holds; only a writer outside that turn
 could make it. The margin refuses a challenge within `CODE_CHECK_MARGIN_MS` of its deadline
 before any code is checked, so the code step ends at about ten minutes. A change of what a challenge stood for ends it in its own transaction: a change
-or a reset of the password, the confirmation of a new email, the second factor turned off and the
-account's deletion each end the identity's pending challenges with the rows counting their codes
+or a reset of the password, the confirmation of a new email, the account's own turning off of the
+second factor, an operator's reset of the second factor and the account's deletion each end the
+identity's pending challenges with the rows counting their codes
 (`fn::two_factor_challenges_end`), so a code step that waited for their turn answers 401
 `code-expired`, and one whose turn came first signs in and is then ended as any other session of
-the account by a change or a reset of the password (left by the confirmation of an email and by the
-factor turned off). Two code steps of one account, a backup code spent twice or beside a renewal of
+the account by a change or a reset of the password and by an operator's reset of the second factor
+(left by the confirmation of an email and by the account's own turning off). Two code steps of one account, a backup code spent twice or beside a renewal of
 the codes, run one after the other: one signs in, the other is a wrong code.
 
 A device signs in by passkey in two halves, with its headers and no token
@@ -590,7 +591,7 @@ password }`, its token and `X-Perch-Device` (400 `bad-request` without a valid d
 `unauthorized` for a token that holds no live session of it). It takes one of the address's
 credential checks, answers 400 `bad-request` for a body without a current password, 400
 `password-rejected` for a new password that breaks the rules,
-and must find a place among the account's 10 failed sign-ins in 15 minutes, as a sign-in does
+and must find a place among the account's failed sign-ins (`FAILED_SIGN_INS`), as a sign-in does
 (429 when they are spent): a wrong current password keeps its place there and answers 400
 `invalid-credentials`, as one of a length no account's password has does without being checked;
 a right one gives its place back and forgets none of the failures (only a sign-in's last step
@@ -609,7 +610,7 @@ A signed-in device asks to change its email with `POST /auth/change-email` `{ em
 its token and `X-Perch-Device`. After a credential check of its address, a body without a
 password answers 400 `bad-request` and a new email that is not
 an email (empty, longer than the `email` value's length, or of any other shape) answers 400
-`email-invalid`; then one of the address's mails and one of the account's 3 changes in 15 minutes are taken
+`email-invalid`; then one of the address's mails and one of the account's changes (`IDENTITY_EMAIL_CHANGES`) are taken
 (429). Everything after runs in the account's turn, so no reset or change of the password runs in
 between: the caller's session is read again (401 `unauthorized` when it ended while the request
 waited), with the account's email as it is then, and the password must find a place among that
@@ -620,7 +621,7 @@ earlier pending change then ends; when no account has the
 new email (the account's own counts as taken), a new change
 is kept (`EmailChanges.ask`: one row per identity in `verification`, `change-email:<identity
 key>`, a random `jti` as its value) and the mail to the new email starts, its link the front's
-`/confirm-email?token=…` (`AccountMails.confirmEmail`). The token is a JWT naming the identity,
+`user.confirm-email` with `?token=…` (`AccountMails.confirmEmail`). The token is a JWT naming the identity,
 its email and the new one, the `jti` and when it was asked, signed with a key derived from the
 auth secret (`account-links/change-token.ts`), so Better Auth's verification never takes it for
 one of its own, nor the gateway one of Better Auth's for it. Both answer 202 with no body, no
@@ -628,7 +629,7 @@ sooner than `CHANGE_EMAIL_FLOOR_MS` (800 ms) after the request began, so neither
 its time tells whether the new email has an account; a taken email gets no mail. Better Auth's own
 `/change-email` is switched off: it mails through the verification mail and signs the device that
 confirms it in. `POST /auth/confirm-email` `{ token }`, with no session needed and none signed
-in, takes one of its address's 20 attempts in 10 minutes first (429), then answers 401
+in, takes one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first (429), then answers 401
 `link-invalid` for a token the gateway did not sign as a confirmation, 401 `link-expired` for one
 asked a day ago or more on the gateway's clock (`CONFIRMATION_LINK_LIFETIME_MS`). In the turn of
 the account and then of the new email (so no sign-up of the new email runs meanwhile), the token
@@ -659,7 +660,8 @@ for, and queues the write when they differ (`reconcile`). After a restart every 
 again, so the first one brings the profile in step with no other confirmation; a profile a device
 created with an email the account no longer has is brought in step the same way, at the next hello
 of any of its devices. The profile is found by its identity in the
-directory, where the region hub projects the region's rows, so a profile under any id is found;
+directory, where the region hub projects the region's rows, so a profile under any id is found,
+and through the profile's identity index, since every hello reads it;
 the write is the hub's own change (`RegionHub.writeRecord`), logged, projected and sent to every
 subscribed device like a device's batch, and a device that was offline gets it at its next pull.
 A write that changes nothing logs nothing. An account with no profile in the directory yet (no
@@ -674,7 +676,7 @@ written by `@workspace/email`) start at once and never hold the request, and spe
 language, as the verification mail does: its settings' once it has settings, its sign-up's
 before; settings that could not be read send nothing (`mail:LOCALE_UNREADABLE`), and a mail that
 could not be read, written or sent is logged by its code, never with its address, its name or its
-link. A notice of a changed password links to the front's `/forgot-password`; the notices of a
+link. A notice of a changed password links to the front's `user.forgot-password`; the notices of a
 changed email and of a deleted account carry no link. Every mail about an account reads whom it
 goes to in one place (`accountAddressee`, `account-addressee.ts`): the account's email, its own
 name and that language. The notice of a deleted account is the one exception: it is written from
@@ -691,11 +693,11 @@ failures). An account that is the only admin of a ready
 organisation with other members answers 409 `last-admin` and gets no mail. Any other keeps its
 deletion as the pending one (`AccountDeletions.ask`: one row per identity in `verification`,
 `delete-account:<identity key>`, replacing an earlier one), and the mail to the account's own
-email starts in its language, its link the front's `/delete-account?token=…`
+email starts in its language, its link the front's `user.delete-account` with `?token=…`
 (`AccountMails.deleteAccount`): 202 with no body. The request has no floor: it concerns the
 caller's own account, and its answer tells nothing of others. The link only opens a page; the
 account goes on the press of that page's button, `POST /auth/delete-account` `{ token }`, with no
-session needed. It takes one of its address's 20 attempts in 10 minutes first (429), then answers
+session needed. It takes one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first (429), then answers
 401 `link-invalid` for a token the gateway did not sign as a deletion (the token is a JWT signed
 with a key derived from the auth secret, `account-links/deletion-token.ts`, so neither Better
 Auth's verification nor the confirmation of an email takes it, nor it one of theirs) and 401
@@ -842,9 +844,11 @@ The routes of the signed-in account's passkeys (`passkey.routes.ts`, `PASSKEY_PA
 handlers in `passkey-handlers.ts`) come after those of the second factor and act for the same
 Bearer caller. A registration's two calls and a removal each run in the account's turn, the
 caller's session read again inside it (401 `unauthorized` when it ended while the request
-waited), so a deletion of the account, a ban or a reset commits wholly before them (nothing
-written) or after them (a deletion takes the passkeys and the pending registrations with the
-account; a ban or a reset leaves them, the ban refusing the account's sign-ins). A sign-out or a
+waited), so a deletion of the account, a ban, a reset of the password or an operator's reset of
+the second factor commits wholly before them (nothing written) or after them (a deletion takes the
+passkeys and the pending registrations with the account, and an operator's reset of the second
+factor takes them and ends the caller's session; a ban or a reset of the password leaves them, the
+ban refusing the account's sign-ins). A sign-out or a
 revocation takes no turn: the plugin's own read of the session is their boundary, so one before
 it answers 401 and one after it lets the call finish, as one made just before it would. The
 registration's calls reach the passkey plugin by the gateway's own calls with the caller's token,
@@ -1055,7 +1059,7 @@ its challenge cookie carried by the device as `challenge`.
   a new code of the key, signing out the device seen least recently and closing its socket; 429
   still first; a ban between the dialog's confirmation and its code answered 403 with the backup
   code kept and taken once the ban is lifted; a challenge past its ten minutes, or after five wrong
-  codes, answered 401 before the limit; within the limit, a tenth device and one signed in already,
+  codes, answered 401 before the limit; within the limit, the device taking the last place and one signed in already,
   a wrong code counted and the right one forgetting) and
   `auth-handler/confirm-sign-in-races.spec.ts` (each of those changes committed in the account's
   turn before a code step and after it, both orders forced by the turn and by a held query, a ban in the turn before the
@@ -1153,7 +1157,8 @@ its challenge cookie carried by the device as `challenge`.
   `account-links/deletion-token.spec.ts`, `account-mails.spec.ts`, `account-passwords.spec.ts`,
   `account-teardown.spec.ts` (every row of an account removed in one transaction and none of
   another's, its second factor, passkeys and pending challenges included, a second removal changing nothing, a membership refusing it, the addressee),
-  `reset-mail.spec.ts`, `profile-emails.spec.ts`, `auth-instance.spec.ts`, `auth-log.spec.ts`,
+  `reset-mail.spec.ts`, `profile-emails.spec.ts` (the profile read through its identity index, as
+  `EXPLAIN` shows), `auth-instance.spec.ts`, `auth-log.spec.ts`,
   `auth-models.spec.ts`, `auth-schema.spec.ts`, `auth-sessions/sessions.spec.ts` (the admissions
   of a sign-in and of a verification against a ban, by a session written live after it or ended by
   it, `admitted` keeping the device's newest session, `gone` for a session ended meanwhile, and a

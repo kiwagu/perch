@@ -15,6 +15,7 @@ import type {
   ListCode,
   ReadCode,
   RemoveCode,
+  RemoveTwoFactorCode,
   RenameCode,
   ResendVerificationCode,
   RevokeSessionsCode,
@@ -63,6 +64,14 @@ export class AccountsService {
   /** Signs every device of the account out. */
   revokeSessions(id: IdentityId): Acted<RevokeSessionsCode> {
     return this.accounts.revokeSessions(id)
+  }
+
+  /**
+   * Turns the account's second factor off and removes its passkeys, signing its devices out, while
+   * the factor is still `factor`, the one the card showed.
+   */
+  removeTwoFactor(id: IdentityId, factor: string): Acted<RemoveTwoFactorCode> {
+    return this.accounts.removeTwoFactor(id, factor)
   }
 
   /** Mails the account the link that sets a new password. */

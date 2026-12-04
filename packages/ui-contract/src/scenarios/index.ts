@@ -1,3 +1,12 @@
+export {
+  GROUP_MARK,
+  groupOf,
+  letterOf,
+  namedAloneIn,
+  onwardFrom,
+  sizingStepsOf,
+  stopCountOf,
+} from './cast'
 export { formatScenario } from './format'
 export { type ScenarioHeader, scenarioHeaderSchema } from './header'
 export { parseScenario, type ScenarioProblem } from './parse'

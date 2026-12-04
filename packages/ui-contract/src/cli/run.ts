@@ -37,13 +37,14 @@
  *     activities with the transitions changed in each: the hand-over block of a change, or the
  *     changes as JSON.
  *   ui-contract inflight
- *     loads the contract of `contract/trunk` and of every local branch named `feat/*`, `fix/*`,
- *     `chore/*` or `refactor/*` with this engine, reading the refs only, and prints each branch
- *     as OK or with the problems the rules find in it (a contract that does not load is its
- *     problem; a branch without `contract/` has none to break); exits 1 when any branch has
- *     one. A contract older than this engine passes while the engine reads that version. A
- *     branch with nothing unlanded (its tree is that of its one merge base with `main`) is
- *     left out, printed as such and not counted as checked.
+ *     loads the contract of `contract/trunk` and of every local area branch, named `<kind>/<area>`,
+ *     a kind of work (feat, feature, fix, chore, docs, refactor, perf, test, build, ci) and one
+ *     area joined by one slash, whatever the area, with this engine, reading the refs only, and
+ *     prints each branch as OK or with the problems the rules find in it (a contract that does not
+ *     load is its problem; a branch without `contract/` has none to break); exits 1 when any branch
+ *     has one. A contract older than this engine passes while the engine reads that version. A
+ *     branch with nothing unlanded (its tree is that of its one merge base with `main`) is left
+ *     out, printed as such and not counted as checked.
  *   ui-contract coverage [--write | --check] [--json] [--unmarked] [--descriptions]
  *     prints the coverage block (the fields and actions of the model bound by anchors, the
  *     transitions of each activity its scenarios walk, the controls marked per module,
@@ -62,7 +63,7 @@
  *     prints the routes of the screen files: the table (path, screen, guard, roles, history,
  *     params, search, file), one example link per binding (each path parameter from its
  *     `examples`, every search key at its default, written as the router writes a link:
- *     `/sample/thg_01hzx9k2`, `/org?view=read&page=1`), where each route is reached from
+ *     `/sample/thg_01hzx9k2`, `/things?view=read&page=1`), where each route is reached from
  *     (links, the flows' `navigate`, the activities' states) and the tree under `__root`;
  *     or all of it as JSON.
  */

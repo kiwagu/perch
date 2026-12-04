@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
 import { useT } from '@workspace/i18n'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 import { ConfirmDialog } from '@workspace/ui/components/platform/confirm-dialog'
 import { Button } from '@workspace/ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@workspace/ui/components/ui/card'
@@ -53,9 +54,19 @@ function errorOf(
     case 'profile:NAME_REQUIRED':
       return { code: 'name-required', text: t('user.profile.error.name-required') }
     case 'profile:NAME_TOO_LONG':
-      return { code: 'name-too-long', text: t('user.profile.error.name-too-long') }
+      return {
+        code: 'name-too-long',
+        text: t('user.profile.error.name-too-long', {
+          maxLength: CONTRACT_VALUES['profile.name'].maxLength,
+        }),
+      }
     case 'profile:BIO_TOO_LONG':
-      return { code: 'bio-too-long', text: t('user.profile.error.bio-too-long') }
+      return {
+        code: 'bio-too-long',
+        text: t('user.profile.error.bio-too-long', {
+          maxLength: CONTRACT_VALUES['profile.bio'].maxLength,
+        }),
+      }
     default:
       return { code: 'failed', text: t('user.profile.error.failed') }
   }

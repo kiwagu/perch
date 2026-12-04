@@ -208,6 +208,37 @@ describe('parseScenario', () => {
       },
     ])
   })
+  it('reads a cast that ends in a group, and refuses two groups or a group before another letter', () => {
+    const body = [
+      '# T',
+      'Where: x',
+      '## Scenario: s',
+      '### Steps',
+      '1. a',
+      '### Expected result',
+      '- b',
+    ]
+    const cast = (devices: readonly string[]) =>
+      parseScenario(ID, file(['tags: [ full ]', 'devices:', ...devices, 'data: {}'], body))
+
+    expect(cast(['  A: member', '  B+: member']).scenario?.devices).toEqual({
+      A: 'member',
+      'B+': 'member',
+    })
+    expect(cast(['  A+: member', '  B+: member']).problems.map(({ message }) => message)).toEqual([
+      'devices: one group of devices at most: A+, B+',
+    ])
+    expect(cast(['  A+: member', '  B: member']).problems.map(({ message }) => message)).toEqual([
+      'devices: the group A+ comes after every other letter of the cast: B is not before it',
+    ])
+    expect(cast(['  D: guest', '  D+: identity']).problems.map(({ message }) => message)).toEqual([
+      'devices: the group D+ comes after every other letter of the cast: D is not before it',
+    ])
+    expect(cast(['  A: member', '  Z+: member']).scenario?.devices).toEqual({
+      A: 'member',
+      'Z+': 'member',
+    })
+  })
   it('reports a device with a bad letter and a key the header does not hold, by line', () => {
     const markdown = fixture
       .replace('  A: member', '  a: member')

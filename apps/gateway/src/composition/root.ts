@@ -39,7 +39,7 @@ import type { SecondFactorPolicy } from '../auth/second-factor-policy.port'
 import { STARTING_LANGUAGE_BUDGET_MS, type StartingLanguage } from '../auth/starting-language.port'
 import { TwoFactorRows } from '../auth/two-factor-rows'
 import { DIRECTORY, FRONT_PREFIX, NAMESPACE } from '../config'
-import { AccountBans, AccountDirectory, ProfileNames } from '../console'
+import { AccountBans, AccountDirectory, AccountTwoFactors, ProfileNames } from '../console'
 import { KeyedTurns } from '../keyed-turns'
 import { RequestLimits } from '../limits/request-limits'
 import type { MailPort } from '../mail'
@@ -47,6 +47,7 @@ import { ConnectionRegistry } from '../sync/connections'
 import { AccountDeparture } from '../tenants/account-departure'
 import { InvitationMails, invitationLink, PendingInvitations } from '../tenants/invitations'
 import { InvitedLanguage } from '../tenants/invited-language'
+import { organisationLocale } from '../tenants/organisation-locale'
 import { Organisations } from '../tenants/organisations'
 import { regionDatabases } from '../tenants/region-databases'
 import { TenantDatabases } from '../tenants/tenant-databases'
@@ -102,6 +103,8 @@ export interface GatewayRoot {
   readonly accountDirectory: AccountDirectory
   /** The bans the operators' console sets, ending the account's sessions, and lifts. */
   readonly accountBans: AccountBans
+  /** The resets of accounts' second factors the operators' console makes. */
+  readonly accountTwoFactors: AccountTwoFactors
   /** The name the operators' console gives an account's profile, through its private region. */
   readonly profileNames: ProfileNames
   readonly organisations: Organisations
@@ -223,6 +226,7 @@ export function createGatewayRoot(
     const invitationMails = new InvitationMails({
       mail: options.mail,
       directory: local,
+      organisationLocale: (key) => organisationLocale(databases, key),
       link: invitationLinkTo,
       log: organisationsLog,
     })
@@ -305,6 +309,7 @@ export function createGatewayRoot(
       profiles: new ProfileEmails({ directory: local, hub, log: authLog, turns: accountTurns }),
       accountDirectory: new AccountDirectory(local),
       accountBans: new AccountBans({ directory: local, clock: options.clock }),
+      accountTwoFactors: new AccountTwoFactors({ directory: local, clock: options.clock }),
       profileNames: new ProfileNames({ directory: local, hub }),
       organisations,
       databases,

@@ -121,6 +121,7 @@ export {
   invariantActions,
   isBusinessFile,
   jsonSchemaProblems,
+  languageSources,
   loadActivities,
   loadModel,
   loadResolvedModel,
@@ -139,6 +140,7 @@ export {
   type ModelEntity,
   type ModelField,
   migrate,
+  ORGANISATION,
   outcomesOf,
   type ParamValue,
   PLATFORM_FILE,
@@ -154,6 +156,8 @@ export {
   REFERENCE_FILE,
   type ResolvedValue,
   readDescriptions,
+  renderedRule,
+  renderedValue,
   resolveValue,
   routeKeyOf,
   SCENARIOS_DIR,
@@ -179,6 +183,7 @@ export {
 } from './files'
 export {
   type ActivityCoverage,
+  AREA_KINDS,
   activityCoverage,
   type BoundMember,
   CONTROL_TAGS,
@@ -241,6 +246,11 @@ export {
 } from './routes'
 export {
   formatScenario,
+  GROUP_MARK,
+  groupOf,
+  letterOf,
+  namedAloneIn,
+  onwardFrom,
   parseScenario,
   type Reference,
   referencesIn,
@@ -250,6 +260,8 @@ export {
   type ScenarioProblem,
   scenarioHeaderSchema,
   scenarioSchema,
+  sizingStepsOf,
+  stopCountOf,
 } from './scenarios'
 export {
   actionParamsSchema,

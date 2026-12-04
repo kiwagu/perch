@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
 import { useT } from '@workspace/i18n'
+import { CONTRACT_VALUES } from '@workspace/kernel'
 import { Button } from '@workspace/ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@workspace/ui/components/ui/card'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/ui/field'
@@ -70,7 +71,11 @@ export function OrganisationCreate(props: {
                 aria-describedby={hintId}
                 data-testid="organisation.create.key-input"
               />
-              <FieldDescription id={hintId}>{t('organisation.create.key-hint')}</FieldDescription>
+              <FieldDescription id={hintId}>
+                {t('organisation.create.key-hint', {
+                  maxLength: CONTRACT_VALUES['organisation-key'].maxLength,
+                })}
+              </FieldDescription>
               {concerns === 'key' ? message : null}
             </Field>
             <Field data-invalid={concerns === 'name' ? true : undefined}>

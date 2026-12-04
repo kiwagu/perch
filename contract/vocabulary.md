@@ -215,10 +215,10 @@ code tells the user; when an action answers with it is the action's condition in
 | `invalid-credentials` | `user.sign-in.error`, `user.settings.password.error`, `user.settings.email.error`, `user.settings.two-factor.error`, `user.settings.deletion.error` | the email or the password is wrong, a password longer or shorter than its value allows included |
 | `invalid-code` | `user.settings.two-factor.error`, `user.sign-in.code.error` | the code is not one the authenticator app shows now for the account's key, nor a backup code of the account not used yet |
 | `code-required` | `user.sign-in.code.dialog` | the dialog asks for a code of the account's authenticator app, or one of its backup codes, since its second factor is on: the right password alone signs nothing in |
-| `code-expired` | `user.sign-in.error` | the sign-in waited about ten minutes for its code, took five wrong ones, or the account's password or email changed meanwhile, so it starts again from the password |
+| `code-expired` | `user.sign-in.error` | the sign-in waited about ten minutes for its code, took five wrong ones, or the account's password or email changed or its second factor was turned off meanwhile, so it starts again from the password |
 | `passkey-cancelled` | `user.sign-in.error`, `user.settings.passkeys.error` | the browser's window for the passkey was closed or timed out, so nothing was signed in or added |
 | `passkey-unknown` | `user.sign-in.error` | the passkey picked is no account's here: removed from its account, or never added to one |
-| `two-factor-changed` | `user.settings.two-factor.error` | the second factor changed meanwhile from elsewhere: turned on or off, or its key replaced, so nothing changed here; the section shows it as it is now |
+| `two-factor-changed` | `user.settings.two-factor.error`, `console.account.two-factor.error` | the second factor changed meanwhile from elsewhere: turned on or off, or its key replaced, so nothing changed here; the section shows it as it is now |
 | `sign-up-rejected` | `user.sign-in.error` | no account can be created with these details: the email is not an email, or the password breaks the password rules (the page's list of rules says which) |
 | `password-rejected` | `user.reset-password.error`, `user.settings.password.error` | the new password breaks the password rules, so the password stays what it was |
 | `email-invalid` | `user.settings.email.error`, `organisation.invite.error`, `console.account.email.error` | the email typed is not an email |
@@ -233,14 +233,14 @@ code tells the user; when an action answers with it is the action's condition in
 | `name-required` | `user.sign-in.error`, `user.profile.error`, `organisation.create.error`, `console.account.name.error` | the name is empty |
 | `name-too-long` | `user.sign-in.error`, `user.profile.error`, `organisation.create.error`, `console.account.name.error` | the name is longer than its value allows |
 | `bio-too-long` | `user.profile.error` | the bio is longer than its value allows |
-| `failed` | `user.sign-in.error`, `user.sign-in.code.error`, `user.verify-email.error`, `user.forgot-password.error`, `user.reset-password.error`, `user.confirm-email.error`, `user.settings.password.error`, `user.settings.email.error`, `user.settings.two-factor.error`, `user.settings.passkeys.error`, `user.settings.deletion.error`, `user.delete-account.error`, `user.profile.error`, `organisation.create.error`, `organisation.notes.error`, `organisation.settings.error`, `organisation.invite.error`, `organisation.invitation.error`, `organisation.received.error`, `console.users.error`, `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the action failed for any other reason |
+| `failed` | `user.sign-in.error`, `user.sign-in.code.error`, `user.verify-email.error`, `user.forgot-password.error`, `user.reset-password.error`, `user.confirm-email.error`, `user.settings.password.error`, `user.settings.email.error`, `user.settings.two-factor.error`, `user.settings.passkeys.error`, `user.settings.deletion.error`, `user.delete-account.error`, `user.profile.error`, `organisation.create.error`, `organisation.notes.error`, `organisation.settings.error`, `organisation.invite.error`, `organisation.invitation.error`, `organisation.received.error`, `console.users.error`, `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.two-factor.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the action failed for any other reason |
 | `key-invalid` | `organisation.create.error` | the key is not 2 to 32 lowercase letters, digits and underscores starting with a letter |
 | `key-taken` | `organisation.create.error` | another organisation already has this key |
 | `already-member` | `organisation.invite.error`, `organisation.invitation.error`, `organisation.received.error` | the account is already a member of the organisation |
 | `not-admin` | `organisation.invite.error` | the account is not, or no longer, an admin of the organisation |
-| `not-operator` | `console.users.error`, `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the account is not, or no longer, an operator; one without the role gets not-found at the console, so the code shows only when the role went while the console was open |
-| `own-account` | `console.account.ban.error`, `console.account.sessions.error`, `console.account.removal.error` | the account is the operator's own: its own devices page signs it out everywhere and its own settings delete it |
-| `account-gone` | `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the account was removed meanwhile, or never existed, so there is nothing to show or to act on |
+| `not-operator` | `console.users.error`, `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.two-factor.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the account is not, or no longer, an operator; one without the role gets not-found at the console, so the code shows only when the role went while the console was open |
+| `own-account` | `console.account.ban.error`, `console.account.sessions.error`, `console.account.two-factor.error`, `console.account.removal.error` | the account is the operator's own: its own devices page signs it out everywhere and its own settings turn its second factor off or delete it |
+| `account-gone` | `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.two-factor.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the account was removed meanwhile, or never existed, so there is nothing to show or to act on |
 | `email-taken` | `console.account.email.error` | the new email has an account already |
 | `last-admin` | `user.settings.deletion.error`, `user.delete-account.error`, `organisation.invite.error`, `console.account.removal.error` | the account is an organisation's only admin: another member must be made one first, or, to delete or remove it, the others must leave or be removed; the organisation page shows them |
 | `forbidden` | `organisation.notes.error`, `organisation.settings.error` | only the author of a note or an admin may change it; only an admin, the organisation's settings |
@@ -307,20 +307,20 @@ screen name of its own.
 | Screen | Meaning |
 |---|---|
 | `app-shell` | the frame around every screen, with the navigation, the language, the status and the notices |
-| `user.sign-in` | the page that signs an account in or creates one (`/sign-in`) |
-| `user.verify-email` | the page the link of a verification mail opens, which verifies the email and signs the account in (`/verify-email`) |
-| `user.forgot-password` | the page that asks for a mail whose link sets a new password (`/forgot-password`) |
-| `user.reset-password` | the page the link of a password reset mail opens, which sets a new password (`/reset-password`) |
-| `user.confirm-email` | the page the link of an email confirmation mail opens, which changes the account's email (`/confirm-email`) |
-| `user.profile` | the signed-in account's own profile (`/me`) |
-| `organisation` | the organisations of the account and the invitations to it: the current one with its notes, and its members and invitations for an admin (`/org`) |
-| `device` | the devices of the signed-in account (`/devices`) |
-| `not-found` | what an address no other route takes opens (`/$`) |
-| `user.settings` | where the signed-in account sets how it looks and speaks, guards and changes how it signs in, and asks to be deleted (`/settings`) |
-| `user.delete-account` | the page the link of an account deletion mail opens, which deletes the account on a press (`/delete-account`) |
-| `organisation.invitation` | the page the link of an invitation mail opens, where the invited account accepts or declines it (`/invitation`) |
-| `console.users` | the accounts of the platform, for an operator: a page at a time, found by a part of their name or email (`/console/users`) |
-| `console.account` | one account of the platform, for an operator: what it is, its organisations, and the actions on it (`/console/account`) |
+| `user.sign-in` | the page that signs an account in or creates one |
+| `user.verify-email` | the page the link of a verification mail opens, which verifies the email and signs the account in |
+| `user.forgot-password` | the page that asks for a mail whose link sets a new password |
+| `user.reset-password` | the page the link of a password reset mail opens, which sets a new password |
+| `user.confirm-email` | the page the link of an email confirmation mail opens, which changes the account's email |
+| `user.profile` | the signed-in account's own profile |
+| `organisation` | the organisations of the account and the invitations to it: the current one with its notes, and its members and invitations for an admin |
+| `device` | the devices of the signed-in account |
+| `not-found` | what an address no other route takes opens |
+| `user.settings` | where the signed-in account sets how it looks and speaks, guards and changes how it signs in, and asks to be deleted |
+| `user.delete-account` | the page the link of an account deletion mail opens, which deletes the account on a press |
+| `organisation.invitation` | the page the link of an invitation mail opens, where the invited account accepts or declines it |
+| `console.users` | the accounts of the platform, for an operator: a page at a time, found by a part of their name or email |
+| `console.account` | one account of the platform, for an operator: what it is, its organisations, and the actions on it |
 
 ## Reserved anchors
 
@@ -333,11 +333,11 @@ included.
 | `app-shell.status` | the readiness line of the app, which carries `data-state` from "App states" and renders no derived anchor |
 | `app-shell.notice-message` | the latest notice for the user, one at a time, which carries `data-code` and renders no derived anchor |
 | `app-shell.nav` | the main navigation, whose links are the five anchors below, declared on their own and not derived |
-| `app-shell.nav.profile-link` | the link to `/me`, which renders no derived anchor |
-| `app-shell.nav.organisation-link` | the link to `/org`, which renders no derived anchor |
-| `app-shell.nav.devices-link` | the link to `/devices`, which renders no derived anchor |
-| `app-shell.nav.settings-link` | the link to `/settings`, which renders no derived anchor |
-| `app-shell.nav.console-link` | the link to `/console/users`, shown to an operator alone, which renders no derived anchor |
+| `app-shell.nav.profile-link` | the link to `user.profile`, which renders no derived anchor |
+| `app-shell.nav.organisation-link` | the link to `organisation`, which renders no derived anchor |
+| `app-shell.nav.devices-link` | the link to `device`, which renders no derived anchor |
+| `app-shell.nav.settings-link` | the link to `user.settings`, which renders no derived anchor |
+| `app-shell.nav.console-link` | the link to `console.users`, shown to an operator alone, which renders no derived anchor |
 | `app-shell.theme-select` | the theme of this device for a guest, which renders `app-shell.theme-select.option` for each theme with its value in `data-value` |
 | `app-shell.locale-select` | the language of the app, which renders `app-shell.locale-select.option` for each language with its value in `data-value` |
 | `app-shell.sign-out-here-button` | the button that signs the saved account out on this device when its data could not be opened, which renders no derived anchor |

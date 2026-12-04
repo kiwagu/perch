@@ -30,8 +30,8 @@ predate the index rule have no `index.ts` yet and are imported file by file.
   their invitations and roles, and their routes.
 - [console](src/console/README.md): the operators' console: the platform's accounts found a page at
   a time, one account's card, and what an operator does to an account: its name, its email, its
-  ban and the lift of it, its sign-out everywhere, its reset and verification mails, and its
-  removal, for operators alone.
+  ban and the lift of it, its sign-out everywhere, the reset of its second factor, its reset and
+  verification mails, and its removal, for operators alone.
 - [limits](src/limits/README.md): the request limits and the 429 they answer.
 - [mail](src/mail/README.md): the mail port and its SMTP adapter; the mails themselves are
   written by `@workspace/email`.
@@ -118,19 +118,22 @@ the update; each device's next hello is then refused with 4401.
   it finds there, which signs its first device in (every identity the smoke signs up is verified
   so), and drives two of its devices through sync and sign-out (the signed-out device's token
   then refused at hello with 4401); then the credential steps, each from a device, so a
-  simulated client address, of its own (21 sign-ins of unknown emails within 10 s, the 21st
-  answered 429 with `Retry-After` by the gateway's limit per address; 11 wrong passwords for a
-  further identity, the 11th answered 429 by its limit per email; a sign-up of a taken email
-  answered 202 with no body and the same headers as a new one's, and mailed nothing; a sign-up
-  whose password breaks the rules of a new password answered 400 `weak-password`; an
-  unverified account's sign-in answered 403 `EMAIL_NOT_VERIFIED`; a resend answered 202 for an
-  unverified, a verified and an unknown email, mailing the unverified one only; a fourth resend
-  of one email within 15 minutes answered 429 with `Retry-After`; a verification with a made-up
+  simulated client address, of its own (one sign-in of unknown emails more than an address's
+  credential checks within their window, the last answered 429 with `Retry-After` by the
+  gateway's limit per address; one wrong password more than an email's failed sign-ins for a
+  further identity, each from an address apart (`addressApart`, `198.19.x`, outside the range a
+  device's id maps to), the last answered 429 by its limit per email; both limits the
+  contract's, `CREDENTIAL_CHECKS` and `FAILED_SIGN_INS`; a sign-up of a taken email answered 202
+  with no body and the same headers as a new one's, and mailed nothing; a sign-up whose password
+  breaks the rules of a new password answered 400 `weak-password`; an unverified account's
+  sign-in answered 403 `EMAIL_NOT_VERIFIED`; a resend answered 202 for an unverified, a verified
+  and an unknown email, mailing the unverified one only; a fourth resend of one email within 15
+  minutes, each from an address apart, answered 429 with `Retry-After`; a verification with a made-up
   token answered 401 `link-invalid`, the right link opened again answered `{ token: null }`;
   and a verification naming no device answered 400, the email staying unverified, a sign-in
   refused 403, until a verification that names one); then the reset of a password on a fresh
   identity with a phone's socket open (a reset request answered 202 with no body for it and for
-  an unknown email, mailing it only; the link of its mail opening `/reset-password`, setting a
+  an unknown email, mailing it only; the link of its mail opening `user.reset-password`, setting a
   new password with 200 and `signedOut` false, as opened with no session, which closes the
   phone's socket with 4002 and closes its token's hello with 4002 too (why its session ended),
   refuses the old password, signs in with the new one and mails the notice of a changed
@@ -198,6 +201,7 @@ total. One table row is printed per step; a step's devices stay open for the nex
 | `--json <path>` | none | also writes the steps with the run id, arguments, host and start time |
 | `--stop-on-degrade` | off | stops after the first degraded step |
 | `--no-restart` | off | leaves out the restart of the gateway after the last step |
+| `--restart-down <s>` | `0` | seconds the restart keeps the gateway down before it starts the new one, as a deploy or a database failover would; from 0 to 2147483.647, the longest a timer waits |
 
 Columns:
 
@@ -225,9 +229,10 @@ Columns:
 After the last step's row, with every device still connected, the run restarts its gateway and
 measures how the devices come back (`--no-restart` leaves it out, and it does not run when a
 step failed or no device is live). No one writes meanwhile. `t0` is the moment the run stops the
-child gateway with SIGTERM, which closes every socket; as soon as that process has exited the run
-starts a new gateway on the same port and notes when its `/health` first answers 200 (polled every
-50 ms). The new gateway is the one the teardown and the signal handlers stop from then on, and one
+child gateway with SIGTERM, which closes every socket. Once that process has exited the run keeps
+the port free for `--restart-down` seconds (none by default), then starts a new gateway on the
+same port and notes when its `/health` first answers 200 (polled every 50 ms). The new gateway is
+the one the teardown and the signal handlers stop from then on, and one
 that does not start fails the run. A device whose socket closes is neither retired nor counted
 in `closes`: it reconnects as the client's `WebSocketTransport` does, with the delays drawn as the
 transport draws them (the replica's own `reconnectDelay` over `Math.random`, not a copy of its
@@ -238,9 +243,10 @@ close that `endingOf` maps to an ending (a revoked or signed-out device, for one
 device's loop for good and counts the device as `ended`. On its welcome a device subscribes its
 region again with its copy's version, as the engine's first subscription of a connection does,
 and what it receives from then on does not feed the latency figures. The step ends when every
-device live at `t0` is back or ended, or 120 s after `t0`, by a timer: a welcome after the
-deadline does not count, an open still waiting for its welcome is cancelled with its socket
-closed, and the devices still trying then count as not back. Meanwhile a sampler reads CPU time
+device live at `t0` is back or ended, or 120 s after the down time ends (after `t0` when there is
+none), by a timer: a welcome after the deadline does not count, an open still waiting for its
+welcome is cancelled with its socket closed, and the devices still trying then count as not back.
+Meanwhile a sampler reads CPU time
 every 250 ms, of the new gateway from its spawn and of the stand container from `t0` (the
 `usage_usec` of its cgroup v2 `cpu.stat`, found by the id `docker inspect` gives), and a peak is
 the largest CPU-seconds delta over wall-seconds delta between two consecutive samples, in
@@ -248,7 +254,8 @@ percent, so it may pass 100 on several cores. The step prints a blank line, its 
 one row, and `--json` gains `restart` beside `steps`:
 
 - `devices`: live at `t0`. `back s`: from `t0` to the last welcome. `down s`: from `t0` to the
-  new gateway's first 200 on `/health`. `after health s`: from that 200 to the last welcome.
+  new gateway's first 200 on `/health`, the down time included. `after health s`: from that 200
+  to the last welcome.
   `back s` and `after health s` show `-` when no device came back.
 - `failed hellos`: opens that were rejected, over all the devices.
 - `gw CPU peak %`, `surreal CPU peak %`: the peaks over the new gateway and the stand container
@@ -261,7 +268,8 @@ one row, and `--json` gains `restart` beside `steps`:
 A device has 30 s to open its socket, say hello and be welcomed, and 30 s more to get its
 snapshot; one that fails is counted as an error and dropped. The arguments are checked: devices
 positive integers that grow, members a positive integer, writers from 0 to 1, rate and hold
-above 0, the port 1-65535; a violation names the flag.
+above 0, the port 1-65535, the restart's down time from 0 to 2147483.647 s (2^31 - 1 ms, the
+longest a timer waits); a violation names the flag.
 
 The run exits 0, or 1 when the setup, a step or the restart failed; SIGINT and SIGTERM stop the
 devices and the child gateway, the latest one, and exit 130. The load accounts live on the

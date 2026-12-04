@@ -15,13 +15,12 @@ import type {
 } from '../../../application/account-machine/machine'
 
 import { AreaError, areaErrorText } from './area-error.view'
+import { TOUCH_TARGET } from './touch-target'
+import { TwoFactorResetView } from './two-factor-reset.view'
 
 /** The anchors of the errors drawn above their form or under the field their code concerns. */
 const NAME_ERROR_TEST_ID = 'console.account.name.error'
 const EMAIL_ERROR_TEST_ID = 'console.account.email.error'
-
-/** What makes a control of the card a touch target: 44 by 44 CSS px at least. */
-export const TOUCH_TARGET = 'min-h-11 min-w-11'
 
 export interface AccountAreasProps {
   readonly account: AccountCard
@@ -210,12 +209,14 @@ function BanArea(props: AccountAreasProps) {
 
 /**
  * The areas of the card that act on the account, each with its own error: its name (while it
- * has a profile), its email, its ban, its devices signed out everywhere, a password reset, its
- * verification mail again (while its email is not verified), and its removal.
+ * has a profile), its email, its ban, its devices signed out everywhere, its second factor reset
+ * (while it has one), a password reset, its verification mail again (while its email is not
+ * verified), and its removal.
  */
 export function AccountAreasView(props: AccountAreasProps) {
   const t = useT()
   const { errors } = props
+  const { twoFactor } = props.account
   const revoke = { type: 'console.account.sessions.revoke-button' } as const
   const reset = { type: 'console.account.reset.send-button' } as const
   const resend = { type: 'console.account.verification.resend-button' } as const
@@ -229,6 +230,9 @@ export function AccountAreasView(props: AccountAreasProps) {
       <div className="flex flex-col gap-2">
         {errors.sessions === undefined ? null : (
           <AreaError testId="console.account.sessions.error" code={errors.sessions} />
+        )}
+        {errors.twoFactor === undefined ? null : (
+          <AreaError testId="console.account.two-factor.error" code={errors.twoFactor} />
         )}
         {errors.reset === undefined ? null : (
           <AreaError testId="console.account.reset.error" code={errors.reset} />
@@ -247,6 +251,9 @@ export function AccountAreasView(props: AccountAreasProps) {
           >
             {t('console.account.sessions.revoke')}
           </Button>
+          {twoFactor === undefined ? null : (
+            <TwoFactorResetView factor={twoFactor} can={props.can} onAct={props.onAct} />
+          )}
           <Button
             type="button"
             variant="outline"

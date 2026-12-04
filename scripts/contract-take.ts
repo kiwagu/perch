@@ -33,7 +33,8 @@
  * rules as git recorded it, so a recorded commit that breaks them stops the squash even when its
  * own hook was skipped. The trunk and experiments never land, and the engine's branch is bound
  * by the trailer like any branch but its round is not judged. `--round [<branch>]` prints that
- * verdict for a branch (the checked-out one by default) without writing anything. The check sees
+ * verdict for a branch (the checked-out one by default) without writing anything, refusing first
+ * a branch whose name is no area branch's, as its landing would. The check sees
  * only a commit that runs the commit-msg hook: a change of `main` that runs none (a
  * fast-forward, a plain cherry-pick or revert, a rebase, `--no-verify`) goes unseen.
  *
@@ -47,6 +48,7 @@ import {
   branchTip,
   commitCommand,
   landingRefusal,
+  nameAtLanding,
   readMessage,
   roundOf,
   roundRefusal,
@@ -114,6 +116,14 @@ function round(branch: string | undefined): number {
 
   if (oid === undefined) {
     console.error(`contract take: git knows no branch ${name} in this clone.`)
+
+    return 1
+  }
+
+  const misnamed = nameAtLanding(name)
+
+  if (misnamed !== undefined) {
+    console.error(`contract take: ${misnamed}`)
 
     return 1
   }

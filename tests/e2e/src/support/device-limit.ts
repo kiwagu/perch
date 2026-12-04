@@ -1,33 +1,44 @@
 /**
  * An account at its limit of devices, and what a sign-in past it shows. The gateway keeps an
- * account signed in on ten devices at once, so a test signs device A up and devices C to K in, in
- * turn, before device B signs in past the limit. The devices page lists the devices the earliest
- * signed in first: device A, then C to K, then B.
+ * account signed in on as many devices at once as the contract's `device-limit` says, so a test
+ * signs device A up and devices C onward in, in turn, before device B signs in past the limit. The
+ * devices page lists the devices the earliest signed in first: device A, then C onward, then B.
  */
 
 import type { Locator, Page } from '@playwright/test'
 
-import { CONTRACT_ROUTES } from '@workspace/kernel'
+import { CONTRACT_INVARIANTS, CONTRACT_ROUTES } from '@workspace/kernel'
 import type { SeedAccount } from '@workspace/seed/catalog'
 
 import { appReady, expect, type FreshDevices, signIn, syncSays } from './fixtures'
 import { SyncNetwork } from './network'
 
-/** Devices C to K: with device A, the ten devices an account may be signed in on at once. */
-const DEVICES_C_TO_K = 9
+/** The most devices one account may be signed in on at once, as the contract states it. */
+export const DEVICE_LIMIT = CONTRACT_INVARIANTS['device-limit'].limit
 
-/** Device C, the first of devices C to K, and its network, which the test may take offline. */
+/** Devices C onward: with device A, as many devices as an account may be signed in on at once. */
+const DEVICES_C_ONWARD = DEVICE_LIMIT - 1
+
+/**
+ * The budget of a test that signs in one device more than the limit, each waiting for its sync
+ * channel before the next: Playwright's default 30 seconds for the steps around them, and 6
+ * seconds per device (about 1.6 seconds each alone on the dev host when last measured; other runs
+ * load it), so the budget follows the contract's limit.
+ */
+export const DEVICE_LIMIT_TIMEOUT_MS = 30_000 + (DEVICE_LIMIT + 1) * 6_000
+
+/** Device C, the first of devices C onward, and its network, which the test may take offline. */
 export interface DeviceC {
   readonly page: Page
   readonly network: SyncNetwork
 }
 
 /**
- * Signs `account` in on devices C to K in turn, each through the sign-in page and synced on `/me`
- * before the next, so that, with device A, the account is signed in on ten devices. Device C's
- * sync socket goes through the test from the start, so the test can take it offline.
+ * Signs `account` in on devices C onward in turn, each through the sign-in page and synced on
+ * `user.profile` before the next, until, with device A, the account is at its limit of devices.
+ * Device C's sync socket goes through the test from the start, so the test can take it offline.
  */
-export async function signInDevicesCToK(
+export async function signInDevicesCOnward(
   devices: FreshDevices,
   account: SeedAccount,
 ): Promise<DeviceC> {
@@ -37,7 +48,7 @@ export async function signInDevicesCToK(
   await signIn(page, account)
   await syncSays(page)
 
-  for (let signedIn = 1; signedIn < DEVICES_C_TO_K; signedIn += 1) {
+  for (let signedIn = 1; signedIn < DEVICES_C_ONWARD; signedIn += 1) {
     const device = await devices.open()
 
     await signIn(device, account)
@@ -61,17 +72,17 @@ export const deviceLimitDialog = (page: Page): Locator =>
   page.locator('[data-testid="user.sign-in.device-limit-dialog"][data-code="device-limit"]')
 
 /**
- * Holds device B's list of devices once its sign-in past the limit went through: eleven items,
- * device A's first, then C's to K's, then B's in `current`; device C's alone is in `revoked`, and
- * device A's and the eight others' are in neither state.
+ * Holds device B's list of devices once its sign-in past the limit went through: one item more
+ * than the limit, device A's first, then those of devices C onward, then B's in `current`; device
+ * C's alone is in `revoked`, and device A's and every other device's are in neither state.
  */
 export async function expectDeviceCSignedOut(page: Page): Promise<void> {
   const items = page.getByTestId('device.list').getByTestId('device.list.session-item')
 
-  await expect(items).toHaveCount(11)
-  await expect(items.nth(10)).toHaveAttribute('data-state', 'current')
+  await expect(items).toHaveCount(DEVICE_LIMIT + 1)
+  await expect(items.nth(DEVICE_LIMIT)).toHaveAttribute('data-state', 'current')
   await expect(items.nth(1)).toHaveAttribute('data-state', 'revoked')
   await expect(
     page.locator('[data-testid="device.list.session-item"]:not([data-state])'),
-  ).toHaveCount(9)
+  ).toHaveCount(DEVICE_LIMIT - 1)
 }

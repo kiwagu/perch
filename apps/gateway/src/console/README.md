@@ -4,8 +4,8 @@
 
 The gateway's console for the platform's operators: the accounts of the platform, found by a part
 of their email or name a page at a time, one account's card, and what an operator does to an
-account: its name, its email, a ban, the lift of a ban, a sign-out everywhere, its reset and
-verification mails, its removal. Only an operator reaches it: every request is answered through
+account: its name, its email, a ban, the lift of a ban, a sign-out everywhere, the reset of its
+second factor, its reset and verification mails, its removal. Only an operator reaches it: every request is answered through
 the Bearer caller of the auth module (a valid device header, a live session of that device that
 is no sign-in still waiting for its admission) and then the operator check (`operatorCaller`,
 `console-routes/operator-caller.ts`): `operator` must be among the account's platform roles, which
@@ -27,8 +27,10 @@ answers no ban's reason, no password and no token. The card (`surql/account-read
 account by its identity: its email, whether it is verified, when it was made, whether it has a
 profile, its shown name, when one of its devices was last seen among its session rows still kept
 (ended ones included, a sign-in still waiting for its admission not; none for an account never
-signed in), its operator mark, whether it is banned and the reason given, and its organisations
-(ready ones, by key) with its role in each; each of its reads takes an index.
+signed in), its operator mark, whether it is banned and the reason given, the key of its second
+factor's row while the factor is on (its flag on and the row confirmed: a key still waiting for its
+code is no factor), and its organisations (ready ones, by key) with its role in each; each of its
+reads takes an index.
 
 `AccountBans` (`account-bans.ts`) writes the ban, each in one transaction of the directory. A ban
 (`surql/account-ban.surql`) marks the account banned with the reason given, trimmed (none when
@@ -41,6 +43,16 @@ none of them done. An account banned already keeps its ban with the reason given
 (`surql/account-unban.surql`) clears the mark, the reason and the lapse, and ends nothing: the
 devices the ban signed out stay signed out. Both answer `gone`, changing nothing, for an identity
 no account has.
+
+`AccountTwoFactors` (`account-two-factors.ts`) writes the reset of an account's second factor
+(`surql/account-two-factor-reset.surql`) in one transaction of the directory: only while the
+account's flag is on and its confirmed two-factor row is the one the operator's card showed, it
+turns the flag off, deletes the account's two-factor rows (its key and its backup codes), its
+passkeys and the pending registrations of one, ends its pending two-factor challenges with the rows
+counting their codes (`fn::two_factor_challenges_end`), and ends every session of it not ended
+already, a live one `revoked`. So the check and every removal are one step: a factor turned off, or
+off and on anew, before it commits answers `changed` with nothing done, and one after it is a new
+factor the reset never touched. An identity no account has answers `gone`.
 
 `ProfileNames` (`profile-names.ts`) writes the name an operator gives an account into its profile,
 the name people see, as a change of the server's own in the identity's private region through the
@@ -66,7 +78,7 @@ never wait on each other in a circle.
   answers 409 `failed` (the card offers no rename then, so only a race meets it).
 - A change of the email (`edit-handlers.ts`) is the account's own change of its email without its
   password (`auth/README.md`): one of the operator's address's mails and one of the account's
-  three changes in a quarter of an hour; in the account's turn, an email another account holds,
+  changes within their window (`IDENTITY_EMAIL_CHANGES`); in the account's turn, an email another account holds,
   or the account's own, answers 409 `email-taken`, nothing changed and nothing sent; any other
   ends the account's pending change, its own or an operator's, keeps the new one and mails its
   link to the new email. The link's confirmation, in the auth mount, moves the email, marks it
@@ -97,15 +109,23 @@ never wait on each other in a circle.
   ended its sessions committed, still in its turn: 4004 (`CLOSE.banned`) after a ban, 4001
   (`CLOSE.revoked`) after a sign-out everywhere, which ends the sessions as the account's own
   sign-out everywhere does (`AuthSessions.revokeAll`, `revoked`).
+- A reset of the second factor (`two-factor-handler.ts`) takes the key of the two-factor row the
+  card showed when its button was pressed; in the account's turn it is written in one step
+  (`AccountTwoFactors.reset`), so a factor that is off or is another answers 409
+  `two-factor-changed` with nothing changed and nothing sent. Once it committed, still in the turn,
+  the account's sockets close with 4001 (`CLOSE.revoked`), as after a sign-out everywhere, and the
+  notice starts to its email in its language, linking to the screen that asks for a new password
+  (`AccountMails.twoFactorRemoved`).
 
-A ban, a sign-out and a removal of the operator's own account are refused before its turn is asked
-for and before anything is written.
+A ban, a sign-out, a reset of the second factor and a removal of the operator's own account are
+refused before its turn is asked for and before anything is written.
 
 The refusals and their statuses (`console-refusal.ts`) follow the organisation routes': a query, a
 body or a header that does not follow its schema 400 `bad-request`, a name or an email that breaks
 its rule 400 (`name-required`, `name-too-long`, `email-invalid`), an account that is no operator
 403 `not-operator`, an account no longer there 404 `account-gone`, an action the account's state
-refuses 409 (`own-account`, `last-admin`, `email-taken`, `verified-before`, `failed`), a mail past
+refuses 409 (`own-account`, `last-admin`, `email-taken`, `verified-before`, `two-factor-changed`,
+`failed`), a mail past
 its allowance 429 `rate-limited` with `Retry-After`; a failure of the gateway answers 500
 `internal` without its cause, which the server logs by its code.
 
@@ -121,8 +141,9 @@ its allowance 429 `rate-limited` with `Retry-After`; a failure of the gateway an
     emailVerified, banned, operator, createdAt }`; a page past the last holds none. A query naming
     another key, a key twice or a value out of its schema answers 400 `bad-request`.
   - `GET /console/accounts/:id`: 200 `{ account }`, `{ id, name, email, emailVerified, createdAt,
-    hasProfile, lastSeenAt, operator, banned, banReason, organisations }`, `lastSeenAt` and
-    `banReason` null when the account has none, `organisations` each `{ key, name, role }`; 404
+    hasProfile, lastSeenAt, operator, banned, banReason, twoFactor, organisations }`, `lastSeenAt`,
+    `banReason` and `twoFactor` (the key of its second factor's row) null when the account has
+    none, `organisations` each `{ key, name, role }`; 404
     `account-gone` for an id no account has, of the form of an identity id or not, 400
     `bad-request` for an id longer than the `id` value allows (`src/path-id.ts`), at every path of
     an account, before any account is looked for.
@@ -132,14 +153,21 @@ its allowance 429 `rate-limited` with `Retry-After`; a failure of the gateway an
   - `POST /console/accounts/:id/email` with `{ email }`: 204 once the mail with the change's link is
     on its way to the new email (in lower case, trimmed); 400 `email-invalid` (no email, or past the
     `email` value's length, before any allowance is taken), 409 `email-taken` (another account's
-    email or the account's own), 429 `rate-limited` past the account's three changes in a quarter of
-    an hour.
+    email or the account's own), 429 `rate-limited` past the account's changes within their window
+    (`IDENTITY_EMAIL_CHANGES`, the contract's `email-changes`).
   - `POST /console/accounts/:id/ban` with `{ reason? }` (at most the `ban-reason` value's length
     once trimmed, else 400 `bad-request`): 204 once the account is banned and its sessions ended,
     then its sockets closed with 4004; 409 `own-account` for the operator's own account.
   - `POST /console/accounts/:id/unban`: 204 once the ban is lifted; nothing ends, nothing closes.
   - `POST /console/accounts/:id/sign-out`: 204 once every session of the account ended `revoked`,
     then its sockets closed with 4001; 409 `own-account` for the operator's own account.
+  - `POST /console/accounts/:id/two-factor` with `{ factor }` (the key of the second factor's row
+    the card showed, within the `id` value's bounds, else 400 `bad-request`): 204 once, in one
+    step, the factor is off, every passkey of the account and every pending registration of one
+    gone, its pending two-factor challenges and every session of it ended, then its sockets closed
+    with 4001 and the notice on its way to its email; 409 `two-factor-changed` for a factor that
+    is off or is another one, nothing changed and nothing sent, `own-account` for the operator's
+    own account.
   - `POST /console/accounts/:id/reset`: 204 once the reset mail is on its way to the account's
     email; 429 `rate-limited` past that email's three in a quarter of an hour.
   - `POST /console/accounts/:id/verification`: 204 once the verification mail is on its way to the
@@ -155,13 +183,13 @@ its allowance 429 `rate-limited` with `Retry-After`; a failure of the gateway an
   - Before anything else: 400 `bad-request` without a valid device header, 401 `unauthorized`
     (with `WWW-Authenticate: Bearer`) without a live session, 403 `not-operator` without the role;
     then 405 with `Allow` for a method a path does not take.
-- Services: `AccountDirectory` (`list`, `read`); `AccountBans` (`ban`, `unban`); `ProfileNames`
-  (`rename`); the refusal codes and their statuses, and the answers to a refusal, to a mail past
+- Services: `AccountDirectory` (`list`, `read`); `AccountBans` (`ban`, `unban`);
+  `AccountTwoFactors` (`reset`); `ProfileNames` (`rename`); the refusal codes and their statuses, and the answers to a refusal, to a mail past
   its allowance and to a failure (`console-refusal.ts`).
-- Queries: `surql/` (the list with its count, the card, the ban and its lift, the profile of an
-  identity).
+- Queries: `surql/` (the list with its count, the card, the ban and its lift, the reset of a
+  second factor, the profile of an identity).
 - Built by the composition root, `src/composition/root.ts` (`accountDirectory`, `accountBans`,
-  `profileNames`, with its `accountTurns`, `sessions`, `emailChanges`, `passwords`, `auth`,
+  `accountTwoFactors`, `profileNames`, with its `accountTurns`, `sessions`, `emailChanges`, `passwords`, `auth`,
   `mails`, `limits`, `departure`, `teardown` and `connections`); served by `src/server.ts`.
 
 ## Commands
@@ -170,7 +198,8 @@ its allowance 429 `rate-limited` with `Retry-After`; a failure of the gateway an
   (`account-directory.spec.ts`, `account-bans.spec.ts`, `profile-names.spec.ts`,
   `console-routes/operator-caller.spec.ts`, `console-routes/routes.spec.ts`,
   `console-routes/ban-handlers.spec.ts`, `console-routes/edit-handlers.spec.ts`,
-  `console-routes/mail-handlers.spec.ts`, `console-routes/removal-handler.spec.ts`), each on an
+  `console-routes/mail-handlers.spec.ts`, `console-routes/removal-handler.spec.ts`,
+  `console-routes/two-factor-handler.spec.ts`), each on an
   embedded in-memory directory of its own; `account-bans.spec.ts` also holds the ban's boundary
   against a real sign-in through the auth mount, its admission held while the ban commits and
   answered before it, and the edit, mail and removal specs serve the console beside the auth mount

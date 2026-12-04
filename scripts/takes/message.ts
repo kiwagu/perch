@@ -12,11 +12,17 @@ import { readFileSync } from 'node:fs'
 import { git } from '../staged-commit.ts'
 
 import type { Cleanup } from './command.ts'
-import { COLON_TRAILERS } from './form.ts'
+import { COLON_TRAILERS, gitTrimmed } from './form.ts'
 
 export interface Trailer {
   readonly key: string
+  /** The value trimmed of any whitespace around it, as every trailer has always been read. */
   readonly value: string
+  /**
+   * The value as git gives it, trimmed only of the ASCII blanks git trims: a new landing reads the
+   * branch it squashes from it, so a name that begins with a no-break space is judged as it is.
+   */
+  readonly literal: string
 }
 
 /** What could make git record a message otherwise than it reads: its comment lines, or its comment character. */
@@ -39,7 +45,7 @@ function scissors(comment: string): RegExp {
 /**
  * The subject and trailers of `text` as git reads them: the subject its first line that is not
  * blank, the trailers what `git interpret-trailers --parse` lists, each split at its first colon,
- * the value trimmed; comment lines start with `comment` where one is given, else with what the
+ * the value trimmed (and as git gives it, `literal`); comment lines start with `comment` where one is given, else with what the
  * repository's own setting says. A trailer is read with its colon, whatever `trailer.separators`
  * is set to. Undefined when git cannot read them.
  */
@@ -57,7 +63,9 @@ export function readingOf(text: string, comment?: string): Reading | undefined {
     .map((line) => {
       const colon = line.indexOf(':')
 
-      return { key: line.slice(0, colon), value: line.slice(colon + 1).trim() }
+      const raw = line.slice(colon + 1)
+
+      return { key: line.slice(0, colon), value: raw.trim(), literal: gitTrimmed(raw) }
     })
   const subject = text.split('\n').find((line) => line.trim() !== '') ?? ''
 
