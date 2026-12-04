@@ -1,3 +1,4 @@
+import { LoroDoc } from 'loro-crdt'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { LocalDb } from '@workspace/data'
@@ -456,5 +457,38 @@ describe('peer bindings', () => {
     const refused = await two.accept(planFor('Bob'), { identity: 'idn_b', peers: ['42'] })
 
     expect(refused._unsafeUnwrapErr().code).toBe('data:WRITE_REJECTED')
+  })
+})
+
+describe('a compaction the server asks for itself', () => {
+  it('replaces the rows up to the head with its own snapshot, and resolves to the row it covers', async () => {
+    const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
+    const doc = new LoroDoc()
+
+    await acceptEdits(log, doc, ['Ann', 'Ana', 'Anna'])
+
+    expect((await log.compactHead(() => doc.export({ mode: 'snapshot' })))._unsafeUnwrap()).toBe(3)
+    expect(log.covers()).toBe(3)
+    expect(await countRows(local, '_replica_update')).toBe(0)
+    expect(nameIn((await RegionLog.load(local, region))._unsafeUnwrap().doc)).toBe('Anna')
+  })
+
+  it('changes nothing with no row past the snapshot, never exporting one', async () => {
+    const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
+    const doc = new LoroDoc()
+    const exported: number[] = []
+    const snapshotOf = () => {
+      exported.push(log.head())
+
+      return doc.export({ mode: 'snapshot' })
+    }
+
+    expect((await log.compactHead(snapshotOf))._unsafeUnwrap()).toBe(0)
+
+    await acceptEdits(log, doc, ['Ann'])
+
+    expect((await log.compactHead(snapshotOf))._unsafeUnwrap()).toBe(1)
+    expect((await log.compactHead(snapshotOf))._unsafeUnwrap()).toBe(1)
+    expect(exported).toEqual([1])
   })
 })

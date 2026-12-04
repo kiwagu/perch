@@ -160,6 +160,7 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   of its own, so honest devices never share one) and sends the batch to the other subscribers,
   `writeRecord(region, write)`, `upsertRecord(region, upsert)` and `deleteRecord(region, del)`
   (below), `pull`, `compact` (stores its own document's snapshot at the proposed row),
+  `compactRegion(region)` (below),
   `heads(regions)` (an unloaded region's from its own database, one query per database; 0
   for a region without a log or one `regionRefOf` does not know), `unsubscribe`,
   `retire(region)` (below), `loadedRegions()`, `close()` (it waits for the retires under way); a
@@ -219,6 +220,16 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   `data:WRITE_REJECTED` whose message starts with `identity`, once the region's identity record
   is gone, as an account's teardown leaves it: the accept transaction checks it first, so the
   write logs nothing; a device's batch is not held to it.
+  `compactRegion(region)` compacts a region on the server's own request: in the region's queue,
+  whether or not a device is connected (a region the hub does not hold is loaded for it), the
+  log's rows up to its head are replaced with the hub's own snapshot at that row
+  (`RegionLog.compactHead`), and it resolves to the row the snapshot then covers; with no row
+  past the snapshot it changes nothing. The hub never calls it on its own: a device proposes the
+  compactions of the regions it pushes to, and a region only the server writes is compacted when
+  the caller asks, for instance once its rows past the snapshot outgrow `COMPACTION_LOG_LIMIT`
+  (`head - covers` of the region's head row). A device's later proposal at or below that row is
+  answered `stale`. The snapshot keeps the region's whole history, so it bounds the rows a load
+  reads, not the bytes a device's first sync receives.
 - `@workspace/replica/sync`: `createSyncEngine(options)` (`batchRows`, the most outbox rows one
   push carries, 256 by default; `localCompactionRows`, how many rows past its snapshot a region's
   local log holds before a full pass compacts it, 200 by default as on the server;
@@ -328,6 +339,8 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   `interceptRegionResets(local, before)` wraps a device database so each region reset first
   goes through `before`, which may throw (the reset fails) or wait (the reset is held).
 - `Clock` (`now()`, `schedule(ms, run)` returning a cancel function) and `systemClock`.
+- `COMPACTION_LOG_LIMIT` (200): how many log rows past a region's snapshot make the server ask a
+  pushing device for a compaction, and a device's leading tab compact its local log.
 - `toColumns(schema, table, record)`: a record's values as the document holds them, turned
   into column values (record ids, dates), shared by the projector and the server.
 - `ReplicaSchema` of `ReplicaTable`s: per replicated table, the region whose documents hold

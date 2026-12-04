@@ -208,6 +208,32 @@ export class RegionLog {
   }
 
   /**
+   * Replaces the rows up to the head with a snapshot of the server's own, on the server's own
+   * request rather than a device's proposal: `snapshotOf` exports the region's document at the
+   * version stored with the head row. Resolves to the row the snapshot then covers. With no row
+   * past the snapshot it changes nothing and exports none; as for `compact`, it runs after the
+   * accepts and compactions asked before it, and the stored head row has the last word, so a
+   * compaction another process made meanwhile leaves this one undone.
+   */
+  compactHead(snapshotOf: (version: VersionVector) => Uint8Array): ResultAsync<number, DataError> {
+    return this.#serialize((): ResultAsync<number, DataError> => {
+      const covers = this.#head
+
+      if (covers <= this.#covers) {
+        return okAsync(this.#covers)
+      }
+
+      return this.#rowVersion(covers).andThen((stored) =>
+        stored === undefined
+          ? okAsync(this.#covers)
+          : this.#ownSnapshot(snapshotOf, stored)
+              .asyncAndThen((snapshot) => this.#replace(covers, snapshot, stored))
+              .map(() => this.#covers),
+      )
+    })
+  }
+
+  /**
    * The version of the document a proposal holds. A shallow one is refused: the region would
    * be loaded from such a snapshot, and a document without the earlier history refuses an
    * update that a client made offline on top of a version before it.

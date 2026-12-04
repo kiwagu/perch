@@ -4,6 +4,7 @@ import type { ChangeSpec } from '@workspace/kernel'
 export type ReplicaOp = ChangeSpec
 
 export { type Clock, systemClock } from './clock'
+export { COMPACTION_LOG_LIMIT } from './compaction-limit'
 export { recordKey, splitRecordKey } from './keys'
 export { toColumns } from './projection-values'
 export { Projector, type ProjectorOptions } from './projector'

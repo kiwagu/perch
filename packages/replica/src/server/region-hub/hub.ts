@@ -24,7 +24,7 @@ import { storedHeads } from '../stored-heads'
 
 import { changeActor } from './actor-change'
 import { type BatchIntake, takeInBatch } from './batch-intake'
-import { type CompactionIntake, takeInCompaction } from './compaction-intake'
+import { type CompactionIntake, snapshotAt, takeInCompaction } from './compaction-intake'
 import { exportFrom } from './export-from'
 import { HeldRegions } from './held-regions'
 import type { Loaded, RegionState } from './region-state'
@@ -330,6 +330,21 @@ export class RegionHub {
   ): ResultAsync<void, DataError> {
     return this.#held.subscribed(regionId, subscriber, (_, loaded) =>
       takeInCompaction(this.#compactions, { regionId, subscriber, covers, proposal }, loaded),
+    )
+  }
+
+  /**
+   * Compacts a region on the server's own request: the log's rows up to its head are replaced
+   * with the hub's own snapshot of the region at that row, in the region's queue, whether or not
+   * a device is connected (a region the hub does not hold is loaded for it and unloads after the
+   * idle time). Resolves to the row the region's snapshot then covers; with no row past it, it
+   * changes nothing. The hub never calls it on its own: devices propose compactions of the
+   * regions they push to, and a region only the server writes is compacted when its caller asks.
+   * A device's later proposal at or below that row is answered `stale`.
+   */
+  compactRegion(region: RegionRef): ResultAsync<number, DataError> {
+    return this.#write(region, (_, { log, doc }) =>
+      log.compactHead(() => snapshotAt(doc, undefined)),
     )
   }
 

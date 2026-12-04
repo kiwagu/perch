@@ -19,7 +19,7 @@ import {
 
 afterEach(closeHubs)
 
-const at = (minute: number) => new Date(`2026-12-04T09:${String(minute).padStart(2, '0')}:00.000Z`)
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 4, 9, minute))
 
 /** The server's write of an event into the owner's entry `id`, ordered by `event_order`. */
 const event = (id: string, order: number, kind = 'role-changed'): RecordUpsert => ({
@@ -221,5 +221,82 @@ describe("the server's upsert, unset and delete of a region's records", () => {
     ]) {
       expect((await written)._unsafeUnwrapErr().code).toBe('data:WRITE_FAILED')
     }
+  })
+})
+
+describe("the server's compaction of a region", () => {
+  it('replaces the rows up to the head with its own snapshot on request, with no device connected', async () => {
+    const { hub, local } = await openHub()
+
+    for (let order = 1; order <= 130; order += 1) {
+      ;(await hub.upsertRecord(region, event(`ent_${order}`, order)))._unsafeUnwrap()
+
+      if (order > 10) {
+        ;(
+          await hub.deleteRecord(region, { table: 'entry', id: `ent_${order - 10}` })
+        )._unsafeUnwrap()
+      }
+    }
+
+    // Past the push ack's limit, the hub still compacts nothing on its own.
+    expect(await countRows(local, '_replica_update')).toBe(250)
+    expect(await countRows(local, '_replica_snapshot')).toBe(0)
+
+    expect((await hub.compactRegion(region))._unsafeUnwrap()).toBe(250)
+    expect(await countRows(local, '_replica_update')).toBe(0)
+    expect(await countRows(local, '_replica_snapshot')).toBe(1)
+    expect((await hub.compactRegion(region))._unsafeUnwrap()).toBe(250)
+    expect(await countRows(local, '_replica_snapshot')).toBe(1)
+
+    ;(await hub.retire(region.id))._unsafeUnwrap()
+
+    const fresh = subscriber('fresh')
+
+    ;(await hub.subscribe(region, actor, fresh, null))._unsafeUnwrap()
+
+    expect(fresh.received).toEqual([
+      expect.objectContaining({ type: 'updates', head: 250, snapshot: true }),
+    ])
+    expect(Object.keys(recordsIn(fresh.doc)).sort()).toEqual(
+      Array.from({ length: 10 }, (_, index) => `entry/ent_${121 + index}`).sort(),
+    )
+    expect((await hub.upsertRecord(region, event('ent_200', 200)))._unsafeUnwrap()).toEqual({
+      outcome: 'created',
+      head: 251,
+    })
+  })
+
+  it("answers a device's later proposal at or below the compacted row as stale", async () => {
+    const { hub, local, a } = await subscribed()
+
+    for (let order = 1; order <= 3; order += 1) {
+      ;(await hub.upsertRecord(region, event(`ent_${order}`, order)))._unsafeUnwrap()
+    }
+
+    expect((await hub.compactRegion(region))._unsafeUnwrap()).toBe(3)
+    ;(await hub.compact(region.id, a, 3, snapshotOf(a.doc)))._unsafeUnwrap()
+
+    expect(a.received.at(-1)).toEqual({
+      type: 'compaction',
+      region: region.id,
+      covers: 3,
+      outcome: 'stale',
+    })
+    expect(await countRows(local, '_replica_snapshot')).toBe(1)
+  })
+
+  it('changes nothing in a region with no row past its snapshot', async () => {
+    const { hub, local } = await openHub()
+
+    expect((await hub.compactRegion(region))._unsafeUnwrap()).toBe(0)
+    expect(await countRows(local, '_replica_snapshot')).toBe(0)
+  })
+
+  it('fails once the hub is closed', async () => {
+    const { hub } = await openHub()
+
+    await hub.close()
+
+    expect((await hub.compactRegion(region))._unsafeUnwrapErr().code).toBe('data:WRITE_FAILED')
   })
 })
