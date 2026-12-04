@@ -7,12 +7,12 @@
 
 /** What the checks found, for the dev scripts this run starts (`runs`). */
 export type Observed = {
-  runs: { gateway: boolean; web: boolean }
+  runs: { gateway: boolean; worker: boolean; web: boolean }
   surreal: { url: string; answers: boolean }
   mailbox: { url: string; answers: boolean }
   front: { url: string; answers: boolean }
   gatewayPort: { port: number; free: boolean }
-  pm2: { gateway: boolean; web: boolean }
+  pm2: { gateway: boolean; worker: boolean; web: boolean }
 }
 
 export type Preflight = { errors: string[]; warnings: string[] }
@@ -25,17 +25,20 @@ export function preflight(observed: Observed): Preflight {
   const errors: string[] = []
   const warnings: string[] = []
 
-  if (runs.gateway && !surreal.answers) {
+  if ((runs.gateway || runs.worker) && !surreal.answers) {
     errors.push(`the dev SurrealDB does not answer at ${surreal.url}; ${START_SERVICES}`)
   }
 
-  if (runs.gateway && !mailbox.answers) {
+  // The worker sends the mails through it, and checks it at start.
+  if (runs.worker && !mailbox.answers) {
     errors.push(`the dev MailDev does not answer at ${mailbox.url}; ${START_SERVICES}`)
   }
 
-  const clashing = [runs.gateway && pm2.gateway && 'gateway', runs.web && pm2.web && 'web'].filter(
-    (app): app is string => typeof app === 'string',
-  )
+  const clashing = [
+    runs.gateway && pm2.gateway && 'gateway',
+    runs.worker && pm2.worker && 'worker',
+    runs.web && pm2.web && 'web',
+  ].filter((app): app is string => typeof app === 'string')
 
   if (clashing.length > 0) {
     const apps = clashing.join(' and ')

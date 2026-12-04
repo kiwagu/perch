@@ -37,6 +37,8 @@ most once at a time.
 
 ## Commands
 
+- `bun run dev`: the worker under `bun --watch`, as root `bun run dev` runs it with this
+  checkout's dev stand (its settings from `scripts/stand-gateway/`).
 - `bun run test`, `bun run typecheck`, `bun run lint`: the specs on an embedded database and a
   manual clock, and the process's refusal of an invalid environment.
 - `bun run test:db`: the worker on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
