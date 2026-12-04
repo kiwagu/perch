@@ -19,7 +19,7 @@ Where: [screen:user.sign-in] on device B, and [screen:user.profile] on device A 
 
 ### Steps
 1. On device A, sign up with the email, the password and the name, open the link of [mail:sign-up] and wait for [screen:user.profile]
-2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices
+2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices: A and C onward
 3. On device A, reload [screen:user.profile] and wait for [app-shell.sync-message] to carry [code:synced]
 4. Take device C's browser offline
 5. On device B, open [screen:user.sign-in], enter the email and the password into [user.sign-in.email-input] and [user.sign-in.password-input] and click [user.sign-in.submit-button]

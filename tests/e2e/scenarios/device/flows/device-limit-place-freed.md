@@ -19,7 +19,7 @@ Where: [screen:user.sign-in] on device B, and [screen:device] on device A, with 
 
 ### Steps
 1. On device A, sign up with the email, the password and the name, open the link of [mail:sign-up] and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile]
-2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices
+2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices: A and C onward
 3. On device B, open [screen:user.sign-in], enter the email and the password into [user.sign-in.email-input] and [user.sign-in.password-input] and click [user.sign-in.submit-button]
 4. On device A, which stays the device seen least recently, follow [app-shell.nav.devices-link] to [screen:device], click [device.list.revoke-button] on device C's [device.list.session-item], the second in sign-in order, confirm with [app-shell.confirmation.confirm-button] and wait for device C's [device.list.session-item] to carry [state:revoked]
 5. On device B, click [user.sign-in.device-limit-dialog.confirm-button]
