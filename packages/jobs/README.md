@@ -26,7 +26,8 @@ builds one over its own connection.
   ends as a terminal `jobs:PAYLOAD_INVALID`; a kind added twice throws `JobKindTakenException`).
 - `JobExecutor({ store, handlers, clock, log })`: `seed()` (each recurring kind's one row at its
   next slot), `recover()` (lost attempts of its kinds: one expiry, a minute's pause, the tenth gives
-  up with `jobs:LEASE_EXPIRED`), `claim(limit)` (lease 2 min), `attempt(job, signal)` (never
+  up with `jobs:LEASE_EXPIRED`), `claim(limit)` (lease 2 min; a claim that answers more than 30 s
+  after it was sent hands out nothing, `jobs:CLAIM_LATE`, and leaves its jobs to their lease), `attempt(job, signal)` (never
   rejects; a throw is the failure `jobs:ATTEMPT_THREW`), `end(job, outcome)` (done, or the retry
   schedule; a recurring kind re-armed; a finished job's token fields cleared; children inserted
   with it; `again` from a kind that does not recur throws `JobAgainNotRecurringException`). Logs

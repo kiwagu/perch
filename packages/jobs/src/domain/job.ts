@@ -85,6 +85,11 @@ export const JOB_LIMITS = {
   purgeBatch: 1_000,
   /** Purge statements one attempt runs per status before it lets the purge run again at once. */
   purgeBatchesPerAttempt: 20,
+  /**
+   * The longest a claim may take to answer for its jobs to start: an attempt cut at a minute must
+   * still write its timeout well inside a lease of two. Jobs claimed later are left to their lease.
+   */
+  claimAnswerMs: 30_000,
   /** Lost attempts one poll takes back. */
   expiredBatch: 100,
   /** How often a worker whose database lacks its tables looks again. */
@@ -100,6 +105,8 @@ export const JOB_CODES = {
   attemptThrew: 'jobs:ATTEMPT_THREW',
   leaseExpired: 'jobs:LEASE_EXPIRED',
   stalled: 'jobs:STALLED',
+  /** A claim that answered too late for its jobs to start; they come back through their lease. */
+  claimLate: 'jobs:CLAIM_LATE',
   /**
    * An attempt that stopped at its signal before a write. It is never written: the cut has written
    * the attempt's timeout already, and a stopping worker leaves the job to its lease.

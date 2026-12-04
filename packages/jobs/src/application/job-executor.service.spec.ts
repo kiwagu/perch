@@ -1,11 +1,11 @@
-import { errAsync, okAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { LocalDb } from '@workspace/data'
 import { openTestDb } from '@workspace/data/testing'
 import type { JobId } from '@workspace/ids'
 import { createLogger } from '@workspace/logger'
-import { manualClock } from '@workspace/replica/testing'
+import { type ManualClock, manualClock } from '@workspace/replica/testing'
 
 import { SurrealJobStore } from '../adapters'
 import jobKeysStatement from '../adapters/__fixtures__/job-keys.surql'
@@ -26,7 +26,7 @@ import {
 import { JobAgainNotRecurringException } from './job-again-not-recurring.exception'
 import { JobExecutor } from './job-executor.service'
 import { JobHandlers } from './job-handlers'
-import type { ClaimedJob } from './job-store.port'
+import type { ClaimedJob, JobStore } from './job-store.port'
 
 const closers: Array<() => Promise<void>> = []
 
@@ -43,7 +43,10 @@ const iso = (ms: number): string => new Date(ms).toISOString()
  */
 const PAST_LEASE = 2 * MINUTE + 1_000
 
-async function harness(handlers: JobHandlers) {
+async function harness(
+  handlers: JobHandlers,
+  wrap: (store: JobStore, clock: ManualClock) => JobStore = (store) => store,
+) {
   const db = (await openTestDb())._unsafeUnwrap()
   const clock = manualClock(NOW.getTime())
   const lines: string[] = []
@@ -55,7 +58,12 @@ async function harness(handlers: JobHandlers) {
 
   closers.push(db.close)
 
-  const executor = new JobExecutor({ store: new SurrealJobStore({ db }), handlers, clock, log })
+  const executor = new JobExecutor({
+    store: wrap(new SurrealJobStore({ db }), clock),
+    handlers,
+    clock,
+    log,
+  })
 
   return { db, clock, lines, executor }
 }
@@ -370,5 +378,26 @@ describe('JobExecutor', () => {
 
     expect(claimed.map((job) => job.kind)).toEqual(['test.s'])
     expect(DAILY.everyMs).toBe(86_400_000)
+  })
+
+  it('leaves to their leases the jobs a claim answered too late to run within the lease', async () => {
+    const slowClaim = (store: JobStore, clock: ManualClock): JobStore => ({
+      claim: (input) => new ResultAsync(clock.advance(31 * 1000).then(() => store.claim(input))),
+      expired: (input) => store.expired(input),
+      end: (ending) => store.end(ending),
+      seed: (drafts) => store.seed(drafts),
+      purge: (input) => store.purge(input),
+      tablePresent: () => store.tablePresent(),
+    })
+    const { db, lines, executor } = await harness(
+      new JobHandlers().add(succeeding('test.s')),
+      slowClaim,
+    )
+
+    await insert(db, [due('s1', 'test.s')])
+
+    expect((await executor.claim(4))._unsafeUnwrap()).toEqual([])
+    expect(await read(db, jobIdFromKey('s1'))).toMatchObject({ status: 'running' })
+    expect(lines.some((line) => line.includes('jobs:CLAIM_LATE'))).toBe(true)
   })
 })

@@ -113,20 +113,38 @@ export class JobExecutor {
       )
   }
 
-  /** Claims up to `limit` due jobs of this executor's kinds, each held for the lease. */
+  /**
+   * Claims up to `limit` due jobs of this executor's kinds, each held for the lease. A claim that
+   * answers more than 30 s after it was sent (a connection that dropped and came back in between)
+   * hands out nothing: its jobs might not finish an attempt inside their lease, so they are left
+   * to it and come back as lost attempts.
+   */
   claim(limit: number): ResultAsync<readonly ClaimedJob[], DataError> {
     if (limit <= 0) {
       return okAsync([])
     }
 
-    const now = this.#clock.now()
+    const sent = this.#clock.now()
 
-    return this.#store.claim({
-      kinds: this.kinds(),
-      limit,
-      now: new Date(now),
-      leaseUntil: new Date(now + JOB_LIMITS.leaseMs),
-    })
+    return this.#store
+      .claim({
+        kinds: this.kinds(),
+        limit,
+        now: new Date(sent),
+        leaseUntil: new Date(sent + JOB_LIMITS.leaseMs),
+      })
+      .map((jobs) => {
+        if (jobs.length === 0 || this.#clock.now() - sent <= JOB_LIMITS.claimAnswerMs) {
+          return jobs
+        }
+
+        this.#log.warn(
+          { code: JOB_CODES.claimLate, jobs: jobs.length, ms: this.#clock.now() - sent },
+          'a claim answered too late: its jobs are left to their leases',
+        )
+
+        return []
+      })
   }
 
   /**
