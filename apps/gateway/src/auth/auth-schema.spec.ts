@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { getAuthTables } from 'better-auth/db'
-import { okAsync } from 'neverthrow'
 import { describe, expect, it } from 'vitest'
 
 import { authOptions } from './auth-instance'
@@ -49,7 +48,6 @@ describe("the committed schema matches Better Auth's for our options", () => {
       clock: { now: () => 0, schedule: () => () => {} },
       publicUrl: 'http://localhost',
       queue: {} as never,
-      mail: { send: () => okAsync(undefined) },
       log: { error: () => {}, warn: () => {} },
     }),
   )

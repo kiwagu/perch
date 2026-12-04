@@ -1,11 +1,7 @@
-import { okAsync, type ResultAsync } from 'neverthrow'
-
 import { fromDriverValue, type LocalDb } from '@workspace/data'
 import { renderAccountMail } from '@workspace/email'
 import { type SendEmailPayload, sendEmailPayload } from '@workspace/notifications'
 import { z } from '@workspace/zod'
-
-import type { MailError, MailMessage, MailPort } from '../mail.port'
 
 import queuedMailsStatement from './queued-mails.surql'
 
@@ -17,33 +13,25 @@ const POLL_MS = 10
 
 const queuedRow = z.object({ id: z.string(), payload: sendEmailPayload, created_at: z.date() })
 
-/** A mail as the outbox keeps it: when it came, and the mail. */
-interface Kept {
-  readonly at: number
-  readonly mail: MailMessage
+/** A mail as the worker writes it: its one recipient, its subject, and its body as plain text and as HTML. */
+export interface QueuedMail {
+  readonly to: string
+  readonly subject: string
+  readonly text: string
+  readonly html: string
 }
 
 /**
- * Every mail the gateway sent or queued, oldest first: the mails handed to its mail port, kept in
- * memory, and the `send.email` jobs it queued in `directory` for the worker, each written as the
- * worker writes it (`renderAccountMail`). Nothing is sent anywhere.
+ * Every mail the gateway queued for the worker, oldest first: the `send.email` jobs of
+ * `directory`, each written as the worker writes it (`renderAccountMail`). Nothing is sent
+ * anywhere.
  */
-export class Outbox implements MailPort {
-  readonly #directory: () => LocalDb
-  readonly #sent: Kept[] = []
+export class Outbox {
+  readonly #directory: LocalDb
 
-  /**
-   * Reads the mails queued in `directory`; a fixture that hands the outbox to a gateway root before
-   * the root opened its directory passes it as a function.
-   */
-  constructor(directory: LocalDb | (() => LocalDb)) {
-    this.#directory = typeof directory === 'function' ? directory : () => directory
-  }
-
-  send(message: MailMessage): ResultAsync<void, MailError> {
-    this.#sent.push({ at: Date.now(), mail: message })
-
-    return okAsync(undefined)
+  /** Reads the mails queued in `directory`. */
+  constructor(directory: LocalDb) {
+    this.#directory = directory
   }
 
   /** The payloads of the mails queued for the worker, oldest first. */
@@ -51,25 +39,22 @@ export class Outbox implements MailPort {
     return (await this.#queuedRows()).map((row) => row.payload)
   }
 
-  /** Every mail, sent or queued, oldest first. */
-  async sent(): Promise<MailMessage[]> {
-    const queued = await Promise.all(
-      (await this.#queuedRows()).map(async (row) => ({
-        at: row.created_at.getTime(),
-        mail: (await renderAccountMail(row.payload.mail, row.payload.link))._unsafeUnwrap(),
-      })),
+  /** Every mail queued, oldest first, written as the worker writes it. */
+  async sent(): Promise<QueuedMail[]> {
+    return Promise.all(
+      (await this.#queuedRows()).map(async (row) =>
+        (await renderAccountMail(row.payload.mail, row.payload.link))._unsafeUnwrap(),
+      ),
     )
-
-    return [...this.#sent, ...queued].sort((a, b) => a.at - b.at).map((kept) => kept.mail)
   }
 
   /** The mails to `address` (as the gateway keeps it, in lower case), oldest first. */
-  async to(address: string): Promise<MailMessage[]> {
+  async to(address: string): Promise<QueuedMail[]> {
     return (await this.sent()).filter((mail) => mail.to === address.toLowerCase())
   }
 
-  /** The mail to `address` after its first `seen`, once it was sent or queued; fails after `timeoutMs`, naming no address. */
-  async next(address: string, seen = 0, timeoutMs = WAIT_MS): Promise<MailMessage> {
+  /** The mail to `address` after its first `seen`, once it was queued; fails after `timeoutMs`, naming no address. */
+  async next(address: string, seen = 0, timeoutMs = WAIT_MS): Promise<QueuedMail> {
     const until = Date.now() + timeoutMs
 
     for (;;) {
@@ -88,7 +73,7 @@ export class Outbox implements MailPort {
   }
 
   async #queuedRows(): Promise<Array<z.output<typeof queuedRow>>> {
-    const [rows] = await this.#directory().db.query<[unknown[]]>(queuedMailsStatement)
+    const [rows] = await this.#directory.db.query<[unknown[]]>(queuedMailsStatement)
 
     return rows.map((row) => queuedRow.parse(fromDriverValue(row)))
   }
@@ -98,7 +83,7 @@ export class Outbox implements MailPort {
  * The token of the verification link a mail's text carries. Its failures are fixed texts: a test
  * runner prints them, and they name nothing of the mail, its address or its link.
  */
-export function linkToken(mail: MailMessage): string {
+export function linkToken(mail: QueuedMail): string {
   const link = /https?:\/\/\S+/.exec(mail.text)?.[0]
   const url = link === undefined ? undefined : URL.parse(link)
 

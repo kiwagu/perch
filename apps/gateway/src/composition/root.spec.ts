@@ -30,8 +30,6 @@ const rootOptions = {
   engines: nodeEngines(),
   authSecret: AUTH_SECRET,
   publicUrl: 'http://localhost',
-  // The notices not queued yet go nowhere: the mails a test reads are the queued ones.
-  mail: { send: () => okAsync(undefined) },
 } as const
 
 /**

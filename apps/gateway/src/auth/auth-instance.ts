@@ -9,7 +9,7 @@ import { CONTRACT_INVARIANTS, PASSWORD_LENGTH } from '@workspace/kernel'
 import type { Clock } from '@workspace/replica'
 import { z } from '@workspace/zod'
 
-import type { MailPort, MailQueue } from '../mail'
+import type { MailQueue } from '../mail'
 
 import { ResetLinks } from './account-links'
 import { AccountMails } from './account-mails'
@@ -55,8 +55,6 @@ export interface AuthInstanceOptions {
   readonly clock: Clock
   /** The front's origin, with no trailing slash: the base of the links the mails carry. */
   readonly publicUrl: string
-  /** Where the account mails go that are not queued yet. */
-  readonly mail: MailPort
   /** Where the account mails are queued for the worker: the verification and the reset mail. */
   readonly queue: MailQueue
   /** Where Better Auth's errors, and the mails that did not go out, are reported by their codes. */

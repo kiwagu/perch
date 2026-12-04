@@ -42,7 +42,7 @@ import { DIRECTORY, FRONT_PREFIX, NAMESPACE } from '../config'
 import { AccountBans, AccountDirectory, AccountTwoFactors, ProfileNames } from '../console'
 import { KeyedTurns } from '../keyed-turns'
 import { RequestLimits } from '../limits/request-limits'
-import { type MailPort, MailQueue } from '../mail'
+import { MailQueue } from '../mail'
 import { ConnectionRegistry } from '../sync/connections'
 import { AccountDeparture } from '../tenants/account-departure'
 import { InvitationMails, invitationLink, PendingInvitations } from '../tenants/invitations'
@@ -168,8 +168,6 @@ export interface GatewayRootOptions {
    * and the one origin Better Auth trusts.
    */
   readonly publicUrl: string
-  /** Where the account mails go: the SMTP server of `GATEWAY_SMTP_URL`, or a spec's outbox. */
-  readonly mail: MailPort
   readonly clock: Clock
 }
 
@@ -266,7 +264,6 @@ export function createGatewayRoot(
       trustedOrigins: [options.publicUrl],
       clock: options.clock,
       publicUrl: options.publicUrl,
-      mail: options.mail,
       queue: mailQueue,
       log: authLog,
     })

@@ -42,14 +42,14 @@ async function queue(db: LocalDb, payload: SendEmailPayload): Promise<void> {
 }
 
 describe('Outbox', () => {
-  it('hands over a mail sent after it was awaited, by the address in any case', async () => {
-    const outbox = new Outbox(await directory())
+  it('hands over a mail queued after it was awaited, by the address in any case', async () => {
+    const db = await directory()
+    const outbox = new Outbox(db)
     const awaited = outbox.next('Ann@Example.test')
-    const sent = mail('Hi')
 
-    outbox.send(sent)
+    await queue(db, queued)
 
-    expect(await awaited).toBe(sent)
+    expect((await awaited).to).toBe('ann@example.test')
   })
 
   it('fails a wait with a fixed message that names no address', async () => {
@@ -73,19 +73,21 @@ describe('Outbox', () => {
     expect(await outbox.queued()).toEqual([queued])
   })
 
-  it('keeps sent and queued mails in the order they came', async () => {
+  it('keeps the queued mails in the order they came', async () => {
     const db = await directory()
     const outbox = new Outbox(db)
-    const first = mail('first')
+    const later: SendEmailPayload = {
+      mail: { template: 'account-deleted', to: 'ann@example.test', name: 'Ann', locale: 'en' },
+    }
 
-    outbox.send(first)
-    await new Promise((resolve) => setTimeout(resolve, 5))
     await queue(db, queued)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await queue(db, later)
 
-    const mails = await outbox.to('ann@example.test')
-
-    expect(mails).toHaveLength(2)
-    expect(mails[0]).toBe(first)
+    expect((await outbox.to('ann@example.test')).map((each) => each.subject)).toEqual([
+      'Your Perch password was changed',
+      'Your Perch account was deleted',
+    ])
   })
 })
 

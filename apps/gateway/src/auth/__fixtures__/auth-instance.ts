@@ -100,7 +100,6 @@ export async function openAuth(options: OpenAuthOptions = {}): Promise<OpenedAut
     trustedOrigins: [ORIGIN],
     clock,
     publicUrl: ORIGIN,
-    mail: outbox,
     queue,
     log,
   })

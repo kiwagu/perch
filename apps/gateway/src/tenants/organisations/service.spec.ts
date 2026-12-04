@@ -91,7 +91,6 @@ async function signUp(directory: LocalDb, email: string): Promise<AuthUser> {
     trustedOrigins: [new URL(AUTH_URL).origin],
     clock,
     publicUrl: new URL(AUTH_URL).origin,
-    mail: outbox,
     queue: new MailQueue({ directory, clock, log }),
     log,
   })
