@@ -135,11 +135,19 @@ links to as `contract/REFERENCE.md#<slug>`.
   - `referencesIn(text)`: the bracket references of a scenario's text, in the order the text
     writes them (`contract/REFERENCE.md#rule-scenario-brackets`).
   - A scenario's cast and its group (`D+`): `GROUP_MARK`, `letterOf(key)`, `groupOf(devices)`,
-    `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`), `stopCountOf(text)`
-    (the invariant's count its `until` clause ends at), `sizingStepsOf(scenario)` and
-    `namedAloneIn(text, group)`, shared by the check, the parser, the coverage's walk and the
-    scaffold
-    (`contract/REFERENCE.md#rule-scenario-format`).
+    `onwardFrom(text)` (the letter of a text opening `On devices <X> onward`),
+    `countClauseOf(text)` and `stopCountOf(text)` (the invariant's count its `until` clause ends
+    at, and what follows its `:`), `sizingStepsOf(scenario)`, shared by the check, the parser, the
+    coverage's walk and the scaffold; how a text names devices by letter
+    (`scenarios/device-list.ts`, one reader of a noun and a list of letters and ranges, each item
+    with its own noun and `onward`): `namedAloneIn(text, group)` for the check and
+    `devicesOpenedBy(text, letters)` (the devices a text opens with as its whole subject) for the
+    walk; and the group's size
+    (`scenarios/group-size.ts`): `countedIn(list)`, `sizingOf(devices, step, value)` (the size or
+    why there is none), `countValueOf(count, invariants)` and `groupSizeOf(scenario, invariants)`,
+    which the check reads and an e2e test can read in place of a count of its own, so the size is
+    computed once and written nowhere; a sizing step with no counted list, the form before it,
+    gives no size (`contract/REFERENCE.md#rule-scenario-format`).
   - The contract check: `checkContract(root)` loads the contract files, the activities and the
     scenarios (stopping at their own problems), then runs the cross-checks, `schemaDrift`,
     `referenceDrift` and `referenceLinkProblems`, sorted by file and line; `loadContract(root)`

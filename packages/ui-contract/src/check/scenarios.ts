@@ -8,14 +8,17 @@
  * anchor named last before it in the same text carries (`anchorCarries`; a mail or a notice
  * ends the pairing), an invariant's count `[invariant:<name>.<value>]` a count that invariant
  * declares, the activity a scenario names is one of `contract/domain/activities`, every device
- * acts as a role of the contract, and a cast that ends in a group (`D+`) has a step that names
- * an invariant's count, which says how many devices the group holds. Each problem is one of the
- * scenario's file, named by its field and at the line of that field (of the deepest part of its
- * path the file holds); the ids are paths, so each is used once.
+ * acts as a role of the contract, and a cast that ends in a group (`D+`) has one step that names
+ * an invariant's count and the devices it counts, from which the group's size follows, one device
+ * at least, and names the group's devices only together, a range or a list of letters read
+ * whole. Each problem is one of the scenario's file, named by its field and at the line of that
+ * field (of the deepest part of its path the file holds); the ids are paths, so each is used once.
  */
 
 import { ACTIVITIES_DIR, jsonPath, lineAt, type Problem, scenarioFile } from '../files'
 import {
+  countClauseOf,
+  countValueOf,
   GROUP_MARK,
   groupOf,
   letterOf,
@@ -23,6 +26,7 @@ import {
   type Reference,
   referencesIn,
   type Scenario,
+  sizingOf,
   sizingStepsOf,
 } from '../scenarios'
 
@@ -131,7 +135,7 @@ function sizingProblems(
     return [
       problem(
         ['devices', group],
-        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and ends at an invariant's count: , until <words> [invariant:<name>.<value>] <words>`,
+        `the group ${group} is sized by one step that opens with "On devices <X> onward", X at or before ${letterOf(group)}, and ends at an invariant's count and the devices it counts: , until <words> [invariant:<name>.<value>] <words>: <letters> and <X> onward`,
       ),
     ]
   }
@@ -144,6 +148,32 @@ function sizingProblems(
           `the group ${group} is sized by one step, and ${steps.slice(0, -1).join(', ')} and ${steps.at(-1) ?? ''} ${steps.length === 2 ? 'both' : 'all'} size it`,
         ),
       ]
+}
+
+/**
+ * Why the one step at `sizing` sizes the group of `scenario` wrongly at the contract's values, at
+ * that step: a list of counted devices it cannot read, a letter counted wrongly, or a size below
+ * one (`sizingOf`). Nothing while no one step sizes the group, a problem of its own.
+ */
+function groupSizeProblems(
+  scenario: Scenario,
+  sizing: readonly number[],
+  contract: Contract,
+  problem: (at: readonly PropertyKey[], message: string) => Problem,
+): Problem[] {
+  const [index, ...others] = sizing
+  const step = index === undefined || others.length > 0 ? undefined : scenario.steps[index]
+  const clause = step === undefined ? undefined : countClauseOf(step)
+
+  if (step === undefined || clause === undefined) {
+    return []
+  }
+
+  const value = countValueOf(clause.count, contract.screens.platform.invariants)
+
+  return sizingOf(scenario.devices, step, value).problems.map((message) =>
+    problem(['steps', index ?? 0], message),
+  )
 }
 
 const isCarried = (kind: Reference['kind']): kind is Carried =>
@@ -240,16 +270,17 @@ export function scenariosProblems(contract: Contract): Problem[] {
           : [problem(['devices', device], `"${role}" is not a role of the contract`)]),
         ...(device.endsWith(GROUP_MARK) ? sizingProblems(device, sizing, problem) : []),
       ]),
+      ...groupSizeProblems(scenario, sizing, contract, problem),
       ...textsOf(scenario).flatMap(({ text, at }) => {
         const { references, problems } = referencesIn(text)
         const group = groupOf(scenario.devices)
         const first = group === undefined ? undefined : letterOf(group)
 
         return [
-          ...(first === undefined ? [] : namedAloneIn(text, first)).map((letter) =>
+          ...(first === undefined ? [] : namedAloneIn(text, first)).map((named) =>
             problem(
               at,
-              `names device ${letter} alone, inside the group ${group ?? ''}: its devices are named only together, as "devices ${first ?? ''} onward"`,
+              `names ${named.includes(' to ') ? 'devices' : 'device'} ${named} alone, inside the group ${group ?? ''}: its devices are named only together, as "devices ${first ?? ''} onward"`,
             ),
           ),
           ...pairedIn(references).flatMap(({ reference, anchor }) => {
