@@ -43,7 +43,7 @@ test.describe("Delete an account that is a member of another account's organisat
         return account
       })
 
-    const { deviceB, seen } =
+    const { deviceB } =
       await test.step('2. On device B, sign up as user B, open the link of its [mail:sign-up], open [screen:organisation], enter the key and the name into [organisation.create.key-input] and [organisation.create.name-input], click [organisation.create.submit-button], and invite user A with [organisation.invite.email-input] and [organisation.invite.submit-button]', async () => {
         const b = await anotherAccount.signUp()
 
@@ -54,8 +54,18 @@ test.describe("Delete an account that is a member of another account's organisat
         const mails = await mailbox.count(userA.email)
 
         await inviteEmail(b, userA.email)
+        // The invitation mail is read, held to its declaration, while its link still works: the
+        // mail is sent only while the invitation is pending, and step 3 accepts it.
+        await expectInvitationMail(
+          {
+            email: userA.email,
+            inviter: { email: userB.email, language: 'en' },
+            recipientLanguage: 'en',
+          },
+          mails,
+        )
 
-        return { deviceB: b, seen: mails }
+        return { deviceB: b }
       })
 
     await test.step("3. On device A, open [screen:organisation], click [organisation.received.accept-button] on the organisation's [organisation.received.item], wait for [organisation.page.heading] to show the organisation name, enter the note by A into [organisation.notes.new-textarea] and click [organisation.notes.add-button]", async () => {
@@ -73,17 +83,7 @@ test.describe("Delete an account that is a member of another account's organisat
     await test.step("4. On device A, open [screen:user.settings], enter user A's password into [user.settings.deletion.password-input], click [user.settings.deletion.send-button], open the link of its [mail:request-account-deletion], click [user.delete-account.delete-button] and confirm with [app-shell.confirmation.confirm-button]", async () => {
       await openSettings(page)
 
-      // The invitation mail is read, held to its declaration, before the mails are counted: the
-      // deletion's is the one after them.
-      await expectInvitationMail(
-        {
-          email: userA.email,
-          inviter: { email: userB.email, language: 'en' },
-          recipientLanguage: 'en',
-        },
-        seen,
-      )
-
+      // The deletion's mail is the one after the mails so far.
       const mails = await mailbox.count(userA.email)
 
       await askToDeleteAccount(page, userA.password)
