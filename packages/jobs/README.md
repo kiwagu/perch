@@ -54,6 +54,7 @@ builds one over its own connection.
 
 - `bun run test`, `bun run typecheck`, `bun run lint`: the specs run the store on an embedded
   database.
-- `bun run test:db`: the store on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
+- `bun run test:db` (one file at a time: the suites share one namespace of the stand): the store
+  and a source's enqueue on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
   at the repository root), as a user of one database with the worker's role: index use, two
   connections claiming and ending at once.
