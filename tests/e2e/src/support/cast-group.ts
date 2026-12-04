@@ -1,23 +1,23 @@
 /**
- * How many browsers a scenario's sizing step signs in, as the engine reads it at the contract's
- * values: the step opens with `On devices <X> onward` (`onwardFrom`, as the engine's
- * `sizingStepsOf` requires), so it signs in every letter of the cast from X to before the group,
- * one browser each, and the group (`D+`) as many as the engine sizes it (`groupSizeOf`: the step's
- * count less the devices it counts before the group). A test signs that many browsers in for the
- * step, wherever the cast splits the group from the letters it names alone and however the rest of
- * the step's subject reads, and writes no number of its own.
+ * How many browsers a scenario's sizing step signs in, as the engine reads the step's count: the
+ * count (`[invariant:<name>.<value>]` at the contract's value) covers the devices its list names
+ * (`: A and C onward`, `countedIn`), so the step signs in, in turn, every device the count covers
+ * that the test has not signed in before it: the count, less the covered devices already signed
+ * in. It reads only the count's list, the engine's fixed grammar the contract check holds, never
+ * the step's wording or where the cast splits the group from the letters it names alone, and the
+ * test writes no number of its own.
  */
 
 import { fileURLToPath } from 'node:url'
 
 import {
   type CountedInvariants,
-  groupOf,
+  countClauseOf,
+  countedIn,
+  countValueOf,
   groupSizeOf,
-  letterOf,
   loadScenarios,
   loadScreens,
-  onwardFrom,
   type Scenario,
   sizingStepsOf,
 } from '@workspace/ui-contract'
@@ -47,30 +47,37 @@ function repositorySource(): CastSource {
 }
 
 /**
- * The number of browsers the sizing step of the scenario `id` signs in, read from `source` (the
- * repository's by default). A scenario the source lacks, or whose group the engine sizes not,
- * fails here, at setup.
+ * The number of browsers the sizing step of the scenario `id` signs in, once the test has signed
+ * in the devices `signedIn` (their letters) before it, read from `source` (the repository's by
+ * default). A scenario the source lacks, or whose group the engine sizes not, fails here, at setup.
  */
-export function sizingBrowsersIn(id: string, source: CastSource = repositorySource()): number {
+export function sizingBrowsersIn(
+  id: string,
+  signedIn: readonly string[],
+  source: CastSource = repositorySource(),
+): number {
   const scenario = source.scenarios.find((each) => each.id === id)
 
   if (scenario === undefined) {
     throw new Error(`no scenario ${id} in tests/e2e/scenarios: run bun run contract:check`)
   }
 
-  const size = groupSizeOf(scenario, source.invariants)
-  const key = groupOf(scenario.devices)
   const [index] = sizingStepsOf(scenario)
-  const from = index === undefined ? undefined : onwardFrom(scenario.steps[index] ?? '')
+  const clause = index === undefined ? undefined : countClauseOf(scenario.steps[index] ?? '')
+  const counted = clause?.list === undefined ? undefined : countedIn(clause.list)
+  const value = clause === undefined ? undefined : countValueOf(clause.count, source.invariants)
 
-  if (size === undefined || key === undefined || from === undefined) {
+  if (
+    groupSizeOf(scenario, source.invariants) === undefined ||
+    counted === undefined ||
+    value === undefined
+  ) {
     throw new Error(`the engine reads no size of the group of ${id}: run bun run contract:check`)
   }
 
-  const group = letterOf(key)
-  const before = Object.keys(scenario.devices)
-    .map(letterOf)
-    .filter((letter) => letter >= from && letter < group)
+  const { letters, onward } = counted
+  const covered = (letter: string): boolean =>
+    letters.includes(letter) || (onward !== undefined && letter >= onward)
 
-  return before.length + size
+  return value - [...new Set(signedIn)].filter(covered).length
 }

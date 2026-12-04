@@ -4,7 +4,7 @@ import type { Scenario } from '@workspace/ui-contract'
 
 import { sizingBrowsersIn } from './cast-group'
 
-/** A scenario of the cast `devices` whose one step, opening on C onward, ends its count with `list`. */
+/** A scenario of the cast `devices` whose one sizing step opens with `opening`, its count `list`. */
 const scenario = (
   devices: Scenario['devices'],
   list: string,
@@ -22,45 +22,38 @@ const scenario = (
 })
 
 const INVARIANTS = { 'seat-limit': { values: { limit: 5 } } }
+const CAST = { A: 'member', C: 'member', 'D+': 'member' }
+const ID = 'sample/flows/seats'
 const source = (devices: Scenario['devices'], list = ': A and C onward', opening?: string) => ({
   scenarios: [scenario(devices, list, opening)],
   invariants: INVARIANTS,
 })
 
 describe('sizingBrowsersIn', () => {
-  it('counts every browser the sizing step signs in, its group as many as the engine sizes it', () => {
-    expect(
-      sizingBrowsersIn('sample/flows/seats', source({ A: 'member', C: 'member', 'D+': 'member' })),
-    ).toBe(4)
+  it('counts every device the count covers that the test has not signed in before the step', () => {
+    expect(sizingBrowsersIn(ID, ['A'], source(CAST))).toBe(4)
+    expect(sizingBrowsersIn(ID, [], source(CAST))).toBe(5)
+    expect(sizingBrowsersIn(ID, ['A'], source(CAST, ': C onward'))).toBe(5)
   })
   it('counts the same browsers wherever the cast splits the group from the letters it names', () => {
     const split = { A: 'member', C: 'member', D: 'member', 'E+': 'member' }
 
-    expect(sizingBrowsersIn('sample/flows/seats', source(split))).toBe(4)
+    expect(sizingBrowsersIn(ID, ['A'], source(split))).toBe(4)
   })
-  it('counts from the letter the sizing step opens onward from, however the rest of its subject reads', () => {
-    const cast = { A: 'member', C: 'member', 'D+': 'member' }
-
-    expect(
-      sizingBrowsersIn(
-        'sample/flows/seats',
-        source(
-          cast,
-          ': A and C onward',
-          'On devices C onward and with the same account, sign in in turn',
-        ),
-      ),
-    ).toBe(4)
+  it("reads the count's list, never the step's subject, however that subject is worded", () => {
+    for (const opening of [
+      'On devices C onward and with the same account, sign in in turn',
+      'On devices D onward and C, sign in in turn, starting with device C',
+    ]) {
+      expect(sizingBrowsersIn(ID, ['A'], source(CAST, ': A and C onward', opening))).toBe(4)
+    }
   })
   it('fails at setup for a scenario it lacks or whose group the engine sizes not', () => {
-    expect(() =>
-      sizingBrowsersIn('sample/flows/gone', { scenarios: [], invariants: INVARIANTS }),
-    ).toThrow('no scenario sample/flows/gone')
-    expect(() =>
-      sizingBrowsersIn(
-        'sample/flows/seats',
-        source({ A: 'member', C: 'member', 'D+': 'member' }, ''),
-      ),
-    ).toThrow('the engine reads no size of the group of sample/flows/seats')
+    expect(() => sizingBrowsersIn('sample/flows/gone', ['A'], source(CAST))).toThrow(
+      'no scenario sample/flows/gone',
+    )
+    expect(() => sizingBrowsersIn(ID, ['A'], source(CAST, ''))).toThrow(
+      'the engine reads no size of the group of sample/flows/seats',
+    )
   })
 })
