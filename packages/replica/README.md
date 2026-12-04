@@ -117,7 +117,12 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   member reference is not the pushing member, or an edit that changes the member a record
   references, and `readonly-field` for an update of an existing record that changes a field the
   schema marks `readonly` (judged after the owner rule; a record the batch creates sets such
-  fields freely, and a change followed by its inverse in one batch is no change)). The ability
+  fields freely, and a change followed by its inverse in one batch is no change)). A record of
+  a server-owned table (`serverOwned`) is judged first, right after its table: a device may
+  only set, change or remove the fields the table leaves to devices in a record that exists, so
+  a create, a delete or another map or value put in the record's place is `forbidden-action`
+  (`<entry>:create|delete|replace`) and a change of any other field `readonly-field`, whatever
+  the ability allows (`serverOwnedBreach`). The ability
   is judged on the record as it is, the one being updated or deleted as it was before the
   batch and a new one as the batch writes it; a table that declares no abilities refuses every
   client write. A record's field shapes are checked first: a text,
