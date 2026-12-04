@@ -12,14 +12,23 @@ most once at a time.
 
 - `src/index.ts`: the process's entry (`bun apps/worker/src/index.ts`). It reads `SURREAL_URL` (the
   database's `ws(s)://` endpoint), `WORKER_SURREAL_USER` and `WORKER_SURREAL_PASS` (its user of
-  the `directory` database) and `LOG_LEVEL`; an invalid variable ends it with exit code 1, naming
-  the variable and never its value. SIGINT and SIGTERM stop it: the loop stops, then the database
-  closes.
+  the `directory` database), `WORKER_SMTP_URL` (the `smtp://` or `smtps://` address of the mail
+  server the account mails go out through, with no query string or fragment, naming its host by a
+  domain name or an IP address) and `WORKER_MAIL_FROM` (the From of every mail, an address with or
+  without a name), and `LOG_LEVEL`; an invalid variable ends it with exit code 1, naming the
+  variable and never its value. It then checks that the mail server answers, and does not start
+  without one (`mail:UNREACHABLE`, exit code 1) before it opens its database. SIGINT and SIGTERM
+  stop it: the loop stops, then the database closes.
 - `src/composition/root.ts`: `createWorkerRoot`, the only place that opens the database and builds
-  the store, the executor, the handlers and the loop. Its connection keeps reconnecting after an
+  the store, the executor, the handlers (`workerHandlers`: `jobs.purge` and `send.email`, over the
+  mail port it is given) and the loop. Its connection keeps reconnecting after an
   outage of any length, at most ten seconds apart. `start()` waits until the database holds the
   job table, logging `jobs:SCHEMA_PENDING` every five seconds, seeds the recurring jobs, starts the
   loop and logs `worker ready`.
+- `src/deliveries/` (module `deliveries`): `sendEmail`, the kind `send.email`: one mail to one
+  address, queued by the gateway; a link mail checks its link first and is not sent once it died.
+- `src/mail/` (module `mail`): `MailPort` and its SMTP adapter `SmtpMailer`, which the root hands
+  the deliveries.
 - `src/jobs-purge.ts`: `jobsPurge`, the recurring kind `jobs.purge`, daily at 03:00 UTC: it deletes
   done and given-up jobs finished more than fourteen days ago, a thousand at a time, at most twenty
   batches per status in one attempt, then runs again at once.
