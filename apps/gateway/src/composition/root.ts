@@ -303,7 +303,6 @@ export function createGatewayRoot(
       },
       teardown: new AccountTeardown(local),
       mails: new AccountMails({
-        mail: options.mail,
         queue: mailQueue,
         directory: local,
         publicUrl: options.publicUrl,

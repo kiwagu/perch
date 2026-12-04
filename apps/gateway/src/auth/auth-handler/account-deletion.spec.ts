@@ -302,8 +302,9 @@ describe('authHandler, the deletion of an account by its link', () => {
         )
       )?.status,
     ).toBe(202)
-    // The new account's verification mail, after the old one's three mails.
-    await mounted.outbox.next(ANN, 3)
+    // The new account's verification mail, after the old one's notice: its teardown took the
+    // jobs of the old account's other mails.
+    await mounted.outbox.next(ANN, 1)
   }, 30_000)
 
   it('closes with 4001, once the account is gone, a device that signed in while its departure was under way, and refuses a hello still in flight', async () => {
@@ -353,7 +354,8 @@ describe('authHandler, the deletion of an account by its link', () => {
 
     expect((await mounted.route(press(token), FROM))?.status).toBe(200)
 
-    const notice = await mounted.outbox.next(ANN, 2)
+    // The teardown took the jobs of the account's earlier mails: the notice is the one left.
+    const notice = await mounted.outbox.next(ANN, 0)
 
     expect(notice.to).toBe(ANN)
     expect(notice.subject).toBe('Tu cuenta de Perch fue eliminada')
@@ -393,14 +395,14 @@ describe('authHandler, the deletion of an account by its link', () => {
     const token = await deletionLink(mounted, ann.on('laptop'))
 
     expect((await mounted.route(press(token), FROM))?.status).toBe(200)
-    await mounted.outbox.next(ANN, 2)
+    await mounted.outbox.next(ANN, 0)
 
     const again = await mounted.route(press(token), FROM)
 
     expect(again?.status).toBe(401)
     expect(await again?.json()).toEqual({ code: 'link-invalid' })
-    // The verification mail, the deletion mail, then one notice.
-    expect(await mounted.outbox.to(ANN)).toHaveLength(3)
+    // One notice, the teardown having taken the jobs of the account's earlier mails.
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
   })
 
   it('deletes the account once when one link is pressed twice at once', async () => {
@@ -413,8 +415,9 @@ describe('authHandler, the deletion of an account by its link', () => {
     ])
 
     expect(answers.map((answer) => answer?.status).sort()).toEqual([200, 401])
-    await mounted.outbox.next(ANN, 2)
-    expect(await mounted.outbox.to(ANN)).toHaveLength(3)
+    await mounted.outbox.next(ANN, 0)
+    // One notice, the teardown having taken the jobs of the account's earlier mails.
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
   })
 
   it('answers link-expired to a link an hour old, and deletes nothing', async () => {

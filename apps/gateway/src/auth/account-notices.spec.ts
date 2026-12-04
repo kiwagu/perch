@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { type IdentityId, idSchemas } from '@workspace/ids'
+import { type IdentityId, identityIdFactory, idSchemas, jobIdFactory } from '@workspace/ids'
+import { insertJobs, readJob } from '@workspace/jobs/testing'
 import type { SendEmailPayload } from '@workspace/notifications'
 
 import { linkToken } from '../mail/__fixtures__/outbox'
 
 import { accountServicesOf, deviceHeaders, openAuth, signUpOn } from './__fixtures__/auth-instance'
+import { AccountTeardown } from './account-teardown'
 
 const closers: Array<() => Promise<void>> = []
 
@@ -94,5 +96,63 @@ describe('the notice of a changed email', () => {
     // Moved already: the account's email is no longer the one the move is from.
     expect((await move(ANN))._unsafeUnwrap()).toBe(false)
     expect(addressed(await queued('email-changed'))).toEqual([{ to: ANN, identity }])
+  })
+})
+
+describe('the deletion mail', () => {
+  it('is queued with the pending deletion it links, carrying the check of that deletion', async () => {
+    const { accountDeletions, mails, identity, queued } = await harness()
+    const ask = () =>
+      accountDeletions.ask(identity, (link) => mails.deleteAccountJob(identity, link))
+
+    const first = (await ask())._unsafeUnwrap()
+    const second = (await ask())._unsafeUnwrap()
+    const read = async (token: string) => {
+      const claims = (await accountDeletions.read(token))._unsafeUnwrap()
+
+      return claims.kind === 'deletion' ? claims.claims.jti : undefined
+    }
+
+    expect((await queued('delete-account')).map(({ check }) => check)).toEqual([
+      { link: 'delete-account', identity, jti: await read(first) },
+      { link: 'delete-account', identity, jti: await read(second) },
+    ])
+  })
+})
+
+describe("the account's teardown", () => {
+  it('removes every job of the account, whatever its status, and queues only its own notice, once', async () => {
+    const { local, mails, identity, queued } = await harness()
+    const teardown = new AccountTeardown(local)
+    const other = identityIdFactory.create()
+    const job = (owner: IdentityId, status: 'waiting' | 'running' | 'done' | 'gave-up') => ({
+      id: jobIdFactory.create(),
+      kind: 'test.about-an-account',
+      run_at: new Date(),
+      status,
+      payload: { identity: owner },
+    })
+    const mine = (['waiting', 'running', 'done', 'gave-up'] as const).map((status) =>
+      job(identity, status),
+    )
+    const theirs = job(other, 'waiting')
+    const addressee = (await teardown.addressee(identity))._unsafeUnwrap()
+
+    await insertJobs(local, [...mine, theirs])
+
+    const notice = mails.accountDeletedJob(addressee)
+
+    ;(await teardown.remove(identity, notice))._unsafeUnwrap()
+    // Run again over an account already gone: nothing more is removed or queued.
+    ;(await teardown.remove(identity, mails.accountDeletedJob(addressee)))._unsafeUnwrap()
+
+    for (const removed of mine) {
+      expect(await readJob(local, removed.id)).toBeUndefined()
+    }
+
+    expect(await readJob(local, theirs.id)).toBeDefined()
+    expect(await queued('account-deleted')).toEqual([
+      { mail: { template: 'account-deleted', to: ANN, name: 'Ann', locale: 'en' } },
+    ])
   })
 })

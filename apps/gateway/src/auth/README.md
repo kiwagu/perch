@@ -701,8 +701,9 @@ failures). An account that is the only admin of a ready
 organisation with other members answers 409 `last-admin` and gets no mail. Any other keeps its
 deletion as the pending one (`AccountDeletions.ask`: one row per identity in `verification`,
 `delete-account:<identity key>`, replacing an earlier one), and the mail to the account's own
-email starts in its language, its link the front's `user.delete-account` with `?token=…`
-(`AccountMails.deleteAccount`): 202 with no body. The request has no floor: it concerns the
+email, in its language, its link the front's `user.delete-account` with `?token=…`
+(`AccountMails.deleteAccountJob`), is queued for the worker in that same step, which sends it
+only while that deletion is still pending: 202 with no body. The request has no floor: it concerns the
 caller's own account, and its answer tells nothing of others. The link only opens a page; the
 account goes on the press of that page's button, `POST /auth/delete-account` `{ token }`, with no
 session needed. It takes one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first (429), then answers
@@ -731,8 +732,10 @@ went, every socket of the account closes with 4001 once more: a sign-in takes no
 account, so a device can sign in while the departure runs and say hello before the rows go; the
 second close ends its socket, and the registry's epoch it moves refuses a hello still under way
 (one that starts later reads no session).
-The notice of a deleted account then starts to the email it had (`AccountMails.accountDeleted`),
-and it answers 200 `{ identity }`, so the page can tell whether its device was signed in to the
+The notice of a deleted account to the email it had (`AccountMails.accountDeletedJob`, drafted
+from whom was read while the account existed) is queued for the worker in the teardown's
+transaction, which removes every job about the account with its rows; then it answers 200
+`{ identity }`, so the page can tell whether its device was signed in to the
 deleted account. A failure of the gateway answers 500 `internal`. Better Auth's own deletion of a
 user (`/delete-user`) stays off and out of reach.
 

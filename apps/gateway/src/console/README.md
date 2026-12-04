@@ -103,8 +103,8 @@ never wait on each other in a circle.
   nothing changed); once the departure is allowed, and before it writes anything, whom the notice
   goes to is read, every session of the account ends and its sockets close with 4001; then it
   leaves its organisations (one it alone belongs to goes with it), its own rows are removed
-  (`AccountTeardown.remove`) and its sockets close with 4001 once more; once it is gone the notice
-  starts to the email it had. One that failed part way is completed by asking for it again.
+  (`AccountTeardown.remove`, which removes every job about the account and queues the notice to
+  the email it had in the same step) and its sockets close with 4001 once more. One that failed part way is completed by asking for it again.
 - A ban and a sign-out everywhere (`ban-handlers.ts`) close the account's sockets only once what
   ended its sessions committed, still in its turn: 4004 (`CLOSE.banned`) after a ban, 4001
   (`CLOSE.revoked`) after a sign-out everywhere, which ends the sessions as the account's own

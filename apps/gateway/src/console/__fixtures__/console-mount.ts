@@ -106,7 +106,7 @@ export async function consoleOnMount(options: ConsoleMountOptions = {}) {
     auth: deps.auth,
     mails: {
       confirmEmail: (identity, email, token) => deps.mails.confirmEmail(identity, email, token),
-      accountDeleted: (to) => deps.mails.accountDeleted(to),
+      accountDeletedJob: (to) => deps.mails.accountDeletedJob(to),
       twoFactorRemovedJob: (identity) => {
         mounted.steps.push('two-factor-removed notice')
 

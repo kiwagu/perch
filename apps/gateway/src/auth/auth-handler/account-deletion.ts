@@ -8,6 +8,7 @@ import { CLOSE } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
 
 import { tooMany } from '../../limits/too-many'
+import type { MailJobRow } from '../../mail'
 import { readBody } from '../../read-body'
 import type { DepartureError } from '../../tenants/account-departure'
 import type { DeletionClaims } from '../account-links'
@@ -103,21 +104,22 @@ async function requested(
 /**
  * In the account's turn, its password confirmed: `blocked` while it is the only admin of an
  * organisation with other members, nothing kept or mailed; otherwise its deletion is kept,
- * replacing an earlier one, and the mail with the link starts (`asked`).
+ * replacing an earlier one, with the mail with the link queued for the worker in the same step
+ * (`asked`).
  */
 function askDeletion(
   deps: AuthMountDeps,
   identity: IdentityId,
 ): ResultAsync<'asked' | 'blocked', DataError> {
-  return deps.departure.blocked(identity).andThen((blocked) =>
-    blocked
-      ? okAsync('blocked' as const)
-      : deps.deletions.ask(identity).map((token) => {
-          deps.mails.deleteAccount(identity, token)
-
-          return 'asked' as const
-        }),
-  )
+  return deps.departure
+    .blocked(identity)
+    .andThen((blocked) =>
+      blocked
+        ? okAsync('blocked' as const)
+        : deps.deletions
+            .ask(identity, (link) => deps.mails.deleteAccountJob(identity, link))
+            .map(() => 'asked' as const),
+    )
 }
 
 /**
@@ -180,16 +182,22 @@ async function deleted(deps: AuthMountDeps, token: string): Promise<Response> {
   }
 
   const { identity } = claims
+  // The notice of the deletion, drafted from whom `spend` read while the account existed, is
+  // queued in the teardown's transaction.
+  let notice: MailJobRow | undefined
   const left = await deps.departure.leave(identity, {
-    before: () => spend(deps, token, claims),
-    after: () => deps.teardown.remove(identity).andThen(() => closed(deps, identity)),
+    before: () =>
+      spend(deps, token, claims).map((addressee) => {
+        notice = deps.mails.accountDeletedJob(addressee)
+
+        return addressee
+      }),
+    after: () => deps.teardown.remove(identity, notice).andThen(() => closed(deps, identity)),
   })
 
   if (left.isErr()) {
     return refusalOf(left.error)
   }
-
-  deps.mails.accountDeleted(left.value)
 
   return Response.json({ identity })
 }

@@ -109,7 +109,6 @@ export function authOptions(options: AuthInstanceOptions) {
       sendResetPassword: resetMailer({
         links: new ResetLinks(options.local),
         mails: new AccountMails({
-          mail: options.mail,
           queue: options.queue,
           directory: options.local,
           publicUrl: options.publicUrl,

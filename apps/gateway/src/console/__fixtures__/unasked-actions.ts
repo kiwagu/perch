@@ -31,7 +31,7 @@ export const unaskedActions: Pick<
   auth: { handler: unasked('verification mail') },
   mails: {
     confirmEmail: unasked('confirmation mail'),
-    accountDeleted: unasked('removal notice'),
+    accountDeletedJob: unasked('removal notice'),
     twoFactorRemovedJob: unasked('two-factor-removed notice'),
   },
   limits: {

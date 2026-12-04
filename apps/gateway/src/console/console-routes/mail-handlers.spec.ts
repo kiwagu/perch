@@ -335,7 +335,8 @@ describe("consoleRoutes: an operator's reset and verification mails", () => {
       release()
 
       expect(await acting).toMatchObject({ status: 404, body: { code: 'account-gone' } })
-      expect(await mounted.outbox.to(BOB)).toHaveLength(1)
+      // The teardown took the job of the account's verification mail, and nothing was queued.
+      expect(await mounted.outbox.to(BOB)).toEqual([])
     },
   )
 

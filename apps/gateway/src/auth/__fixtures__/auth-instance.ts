@@ -148,7 +148,6 @@ export function accountServicesOf(opened: OpenedAuth) {
       clock: opened.clock,
     }),
     mails: new AccountMails({
-      mail: opened.outbox,
       queue: opened.queue,
       directory: opened.local,
       publicUrl: ORIGIN,

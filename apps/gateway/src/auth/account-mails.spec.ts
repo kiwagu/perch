@@ -1,10 +1,8 @@
-import { errAsync } from 'neverthrow'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { interceptQueries } from '@workspace/data/testing'
 import { idSchemas } from '@workspace/ids'
 
-import type { MailPort } from '../mail'
 import { enqueued } from '../mail/__fixtures__/mail-enqueue'
 
 import { accountServicesOf, deviceHeaders, openAuth, signUpOn } from './__fixtures__/auth-instance'
@@ -24,8 +22,6 @@ const TOKEN = 'tok_MARKER_0123'
 interface HarnessOptions {
   /** The read of the account's settings fails. */
   readonly settingsFail?: boolean
-  /** The mail port, the instance's outbox unless named. */
-  readonly mail?: MailPort
 }
 
 /** Ann signed up in `locale` and verified, and the gateway's mails about her account. */
@@ -43,7 +39,6 @@ async function harness(locale: 'en' | 'es' = 'en', options: HarnessOptions = {})
       })
     : opened.local
   const mails = new AccountMails({
-    mail: options.mail ?? opened.outbox,
     queue: opened.queue,
     directory,
     publicUrl: 'https://localhost:5443',
@@ -117,15 +112,19 @@ describe('AccountMails', () => {
   })
 
   it('mails the deletion link to the account, linking to the deletion screen with the token', async () => {
-    const { mails, outbox, identity } = await harness('es')
+    const { mails, outbox, identity, local } = await harness('es')
 
-    mails.deleteAccount(identity, TOKEN)
+    await enqueued(local, await mails.deleteAccountJob(identity, { token: TOKEN, jti: 'the-jti' }))
 
     const mail = await outbox.next(ANN, 1)
 
     expect(mail.to).toBe(ANN)
     expect(mail.subject).toBe('Elimina tu cuenta de Perch')
     expect(mail.text).toContain(`https://localhost:5443/delete-account?token=${TOKEN}`)
+    expect((await outbox.queued()).at(-1)).toMatchObject({
+      check: { link: 'delete-account', identity, jti: 'the-jti' },
+      identity,
+    })
   })
 
   it('tells the email a deleted account had from what was read before it went, reading nothing', async () => {
@@ -135,7 +134,6 @@ describe('AccountMails', () => {
 
     const read: string[] = []
     const mails = new AccountMails({
-      mail: opened.outbox,
       queue: opened.queue,
       directory: interceptQueries(opened.local, (text) => {
         read.push(text)
@@ -146,7 +144,7 @@ describe('AccountMails', () => {
       log: opened.log,
     })
 
-    mails.accountDeleted({ email: ANN, name: 'Ann', locale: 'es' })
+    await enqueued(opened.local, mails.accountDeletedJob({ email: ANN, name: 'Ann', locale: 'es' }))
 
     const mail = await opened.outbox.next(ANN)
 
@@ -179,24 +177,6 @@ describe('AccountMails', () => {
         message: 'a password-changed notice was not queued',
       },
     ])
-  })
-
-  it('logs a mail the mail server did not take by its code, naming no address or token', async () => {
-    const { mails, identity, logs } = await harness('en', {
-      mail: {
-        send: () => errAsync({ code: 'mail:UNREACHABLE', message: 'the mail server is down' }),
-      },
-    })
-
-    mails.deleteAccount(identity, TOKEN)
-
-    const lines = await loggedLine(logs)
-
-    expect(lines).toEqual([
-      { level: 'error', code: 'mail:UNREACHABLE', message: 'a deletion mail did not go out' },
-    ])
-    expect(JSON.stringify(lines)).not.toContain(TOKEN)
-    expect(JSON.stringify(lines)).not.toContain(ANN)
   })
 
   it('drafts no notice for an identity that is gone, and logs the code alone', async () => {

@@ -1,20 +1,12 @@
-import { okAsync, type ResultAsync } from 'neverthrow'
-
 import type { LocalDb } from '@workspace/data'
-import { renderAccountDeletedNotice, renderDeleteAccountMail } from '@workspace/email'
 import type { IdentityId } from '@workspace/ids'
 import { CONTRACT_ROUTES } from '@workspace/kernel'
 import type { SendEmailPayload } from '@workspace/notifications'
 
-import type { MailError, MailJobRow, MailMessage, MailPort, MailQueue } from '../mail'
+import type { MailJobRow, MailQueue } from '../mail'
 
-import {
-  type AccountAddressee,
-  accountAddressee,
-  addresseeFailure,
-  type MailFailure,
-} from './account-addressee'
-import type { ChangeLink } from './account-links'
+import { type AccountAddressee, accountAddressee, addresseeFailure } from './account-addressee'
+import type { ChangeLink, DeletionLink } from './account-links'
 import type { DeletedAccount } from './account-teardown'
 import type { AuthLog } from './auth-log'
 
@@ -41,28 +33,28 @@ export const tokenLink = (publicUrl: string, path: FrontRoute, token: string): s
   `${publicUrl}${path}?${new URLSearchParams({ token }).toString()}`
 
 export interface AccountMailsOptions {
-  /** Where the notices go that are not queued yet. */
-  readonly mail: MailPort
-  /** Where the mails with a link are queued for the worker. */
+  /** Where the mails are queued for the worker. */
   readonly queue: MailQueue
   /** The directory: the account's email, name and language, and its settings' language. */
   readonly directory: LocalDb
   /** The front's origin, with no trailing slash: the base of every link. */
   readonly publicUrl: string
-  /** Hears a mail that did not go out, by its code; the request was answered already. */
+  /** Hears a mail that was not queued, by its code; never its address, name or link. */
   readonly log: AuthLog
 }
 
 /**
- * The mails about an account that the gateway sends itself: the reset mail, the confirmation of a
- * new email, the deletion mail, and the notices of a changed password, of a second factor an
- * operator reset, of a changed email and of a deleted account. The reset mail and the confirmation
- * are queued for the worker (`MailQueue`), the others sent. Each starts at once and returns, so the
- * request that asked for it never waits for it. Each speaks the account's language: the one its settings name once it has settings, the
- * one it signed up in before; settings that could not be read send nothing
- * (`mail:LOCALE_UNREADABLE`), never a mail in a guessed language. The notice of a deleted account
- * is written from what was read before the account went, and reads nothing. A mail that could not
- * be read, written or sent is logged by its code, never with its address, its name or its link.
+ * The mails about an account, which the gateway hands to the worker as `send.email` jobs: the reset
+ * mail and the confirmation of a new email, queued on their own once their change committed
+ * (`MailQueue.enqueue`: each starts at once and returns, so the request that asked for it never
+ * waits for it), and the deletion mail and the notices of a changed password, of a second factor
+ * an operator reset, of a changed email and of a deleted account, each a job drafted for the
+ * transaction of its change (`*Job`), so it goes out with the change or not at all. Each speaks the
+ * account's language: the one its settings name once it has settings, the one it signed up in
+ * before; settings that could not be read queue nothing (`mail:LOCALE_UNREADABLE`), never a mail
+ * in a guessed language. The notice of a deleted account is written from what was read before the
+ * account went, and reads nothing. A mail that could not be read or queued is logged by its code,
+ * never with its address, its name or its link.
  */
 export class AccountMails {
   readonly #options: AccountMailsOptions
@@ -149,26 +141,34 @@ export class AccountMails {
     }))
   }
 
-  /** The mail to `identity`'s email whose link, carrying `token`, opens the deletion screen. */
-  deleteAccount(identity: IdentityId, token: string): void {
-    this.#start(identity, 'a deletion mail', (account) =>
-      renderDeleteAccountMail({
+  /**
+   * The job of the mail to `identity`'s email whose link, carrying the token of `link`, opens the
+   * deletion screen, for the transaction that keeps that deletion; the worker checks the deletion is
+   * still pending when it sends it.
+   */
+  deleteAccountJob(identity: IdentityId, link: DeletionLink): Promise<MailJobRow | undefined> {
+    return this.#job('a deletion mail', identity, (account) => ({
+      mail: {
+        template: 'delete-account',
         to: account.email,
         name: account.name,
-        link: tokenLink(this.#options.publicUrl, DELETE_ACCOUNT_PATH, token),
         locale: account.locale,
-      }),
-    )
+      },
+      link: tokenLink(this.#options.publicUrl, DELETE_ACCOUNT_PATH, link.token),
+      check: { link: 'delete-account', identity, jti: link.jti },
+      identity,
+    }))
   }
 
   /**
-   * The notice to the email a deleted account had, written from `to`, which was read while the
-   * account existed: nothing is read now, as nothing of the account is left.
+   * The job of the notice to the email a deleted account had, written from `to`, which was read
+   * while the account existed, for the teardown's transaction: nothing is read now, as nothing of
+   * the account is left. It names no account, so it outlives the teardown that queues it.
    */
-  accountDeleted(to: DeletedAccount): void {
-    this.#send('an account-deleted notice', okAsync(to), (account) =>
-      renderAccountDeletedNotice({ to: account.email, name: account.name, locale: account.locale }),
-    )
+  accountDeletedJob(to: DeletedAccount): MailJobRow | undefined {
+    return this.#options.queue.job('an account-deleted notice', {
+      mail: { template: 'account-deleted', to: to.email, name: to.name, locale: to.locale },
+    })
   }
 
   /**
@@ -208,36 +208,5 @@ export class AccountMails {
     queue.enqueue(what, () =>
       accountAddressee(directory, identity).mapErr(addresseeFailure).map(payload),
     )
-  }
-
-  /** Reads the account, then writes and sends its mail (`#send`). */
-  #start(
-    identity: IdentityId,
-    what: string,
-    write: (account: AccountAddressee) => ResultAsync<MailMessage, MailFailure>,
-  ): void {
-    this.#send(
-      what,
-      accountAddressee(this.#options.directory, identity).mapErr(addresseeFailure),
-      write,
-    )
-  }
-
-  /** Writes the mail to `account` with `write` and sends it, logging any failure by code. */
-  #send(
-    what: string,
-    account: ResultAsync<AccountAddressee, MailFailure>,
-    write: (account: AccountAddressee) => ResultAsync<MailMessage, MailFailure>,
-  ): void {
-    const { log, mail } = this.#options
-
-    void account
-      .andThen(write)
-      .andThen((message) => mail.send(message).mapErr((error: MailError): MailFailure => error))
-      .match(
-        () => undefined,
-        (error) => log.error({ code: error.code }, `${what} did not go out`),
-      )
-      .catch(() => log.error({ code: 'mail:SEND_FAILED' }, `${what} failed`))
   }
 }

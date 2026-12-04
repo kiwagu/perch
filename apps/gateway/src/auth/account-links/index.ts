@@ -6,6 +6,7 @@ export {
   AccountDeletions,
   type AccountDeletionsOptions,
   DELETION_LINK_LIFETIME_MS,
+  type DeletionLink,
   type DeletionRead,
 } from './account-deletions'
 export type { ChangeClaims } from './change-token'

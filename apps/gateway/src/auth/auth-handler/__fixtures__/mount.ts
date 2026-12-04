@@ -228,8 +228,8 @@ export const noAccounts: Pick<
     confirmEmail: () => undefined,
     passwordChangedJob: () => Promise.resolve(undefined),
     emailChangedJob: () => Promise.resolve(undefined),
-    deleteAccount: () => undefined,
-    accountDeleted: () => undefined,
+    deleteAccountJob: () => Promise.resolve(undefined),
+    accountDeletedJob: () => undefined,
   },
   profiles: { queue: () => undefined },
   startingLanguage: noStartingLanguage,
@@ -451,10 +451,10 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
     },
     teardown: {
       addressee: (identity) => teardown.addressee(identity),
-      remove: (identity) => {
+      remove: (identity, notice) => {
         steps.push('rows removed')
 
-        return teardown.remove(identity)
+        return teardown.remove(identity, notice)
       },
     },
     profiles: {
