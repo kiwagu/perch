@@ -17,8 +17,9 @@ its link and its check when it finishes.
 - `sendEmail({ mail, links, clock, log })` (`application/send-email.handler.ts`): the handler.
 - `LinkStates` (`application/link-states.port.ts`): `read(check)`, the link as it is now.
 - `SurrealLinkStates({ db })` (`adapters/surreal-link-states.ts`): one read of the directory per
-  link: a verification's account, the pending row of a reset, a change of the email or a deletion,
-  an invitation.
+  link: a verification's account, the pending row of a reset, a change of the email or a deletion
+  (read with its account in the same statement, so a row left behind by a teardown that ran
+  meanwhile never makes the link of a removed account live), an invitation.
 
 ## Commands
 

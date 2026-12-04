@@ -47,7 +47,8 @@ const pendingIdentifier = (
 
 /**
  * The links of queued mails as the directory holds them now: a verification's account, the pending
- * row of a reset, a change of the email or a deletion, an invitation. Each is one read; a failure
+ * row of a reset, a change of the email or a deletion (none once its account is gone), an
+ * invitation. Each is one read; a failure
  * names the link's kind, never its token.
  */
 export class SurrealLinkStates implements LinkStates {
@@ -88,7 +89,7 @@ export class SurrealLinkStates implements LinkStates {
       default:
         return this.#one(
           linkPendingStatement,
-          { identifier: pendingIdentifier(check) },
+          { identifier: pendingIdentifier(check), identity: check.identity },
           `a ${check.link} link`,
         ).andThen((value) =>
           rowOf(pendingRow, value, `a ${check.link} link`).map(
