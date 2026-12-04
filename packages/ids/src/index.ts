@@ -24,6 +24,7 @@ export const registry = defineEntityPrefixes({
   invitation: 'inv',
   two_factor: 'tfa',
   passkey: 'pkey',
+  job: 'job',
 } as const)
 
 export type EntityKind = keyof typeof registry.prefixes
@@ -54,6 +55,8 @@ export type TwoFactorId = EntityIdOf<typeof registry.prefixes, 'two_factor'>
 
 export type PasskeyId = EntityIdOf<typeof registry.prefixes, 'passkey'>
 
+export type JobId = EntityIdOf<typeof registry.prefixes, 'job'>
+
 export const {
   identityIdFactory,
   profileIdFactory,
@@ -68,6 +71,7 @@ export const {
   invitationIdFactory,
   two_factorIdFactory,
   passkeyIdFactory,
+  jobIdFactory,
 } = registry.factories
 
 export const idSchemas = withSchemas(registry)

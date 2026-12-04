@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util'
 
 import { STAND_FLAGS } from './names.ts'
 import { gatewaySettings, standFrom } from './settings.ts'
-import { becomeCommand, defineGatewayUser } from './start.ts'
+import { becomeCommand, defineStandUsers } from './start.ts'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const argv = process.argv.slice(2)
@@ -51,7 +51,7 @@ if ('problems' in read) {
   fail(read.problems.map((problem) => `--${problem}`).join('; '))
 }
 
-if (defineGatewayUser(read.stand, root) !== 0) {
+if (defineStandUsers(read.stand, root) !== 0) {
   process.exit(1)
 }
 
