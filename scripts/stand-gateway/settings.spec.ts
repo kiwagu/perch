@@ -63,11 +63,13 @@ describe("a stand's gateway settings", () => {
 })
 
 describe("a stand's worker settings", () => {
-  it("name the worker's database user and the stand's SurrealDB", () => {
+  it("name the worker's database user and the stand's SurrealDB, and log its ready line as JSON", () => {
     expect(workerSettings({ surreal: 8100 })).toEqual({
       SURREAL_URL: 'ws://127.0.0.1:8100/rpc',
       WORKER_SURREAL_USER: 'worker',
       WORKER_SURREAL_PASS: 'worker-stand-password',
+      LOG_FORMAT: 'json',
+      LOG_LEVEL: 'info',
     })
   })
 })

@@ -51,7 +51,8 @@ The profiles:
   `scripts/stand-operator.ts` (which also defines the user `worker` on `directory`), then becomes
   the worker with the settings `workerSettings` in `scripts/stand-gateway/settings.ts` derives. On
   an empty database it logs `jobs:SCHEMA_PENDING` every five seconds until the gateway has applied
-  the schema, then `worker ready`; the e2e launcher waits for that line. pm2 restarts it on a
+  the schema, then `worker ready`; the e2e launcher waits for that line, so a stand's worker logs
+  JSON at `info` whatever the environment says (`LOG_FORMAT`, `LOG_LEVEL`). pm2 restarts it on a
   change of its sources or of a workspace package it imports, as it does the gateway. Root
   `bun run dev` runs no worker.
 

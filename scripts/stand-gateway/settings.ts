@@ -62,9 +62,16 @@ export const GATEWAY_SETTINGS = [
 
 export type GatewaySettings = Readonly<Record<(typeof GATEWAY_SETTINGS)[number], string>>
 
-/** The variables of the worker's configuration (`apps/worker/src/config.ts`) a stand sets. */
+/**
+ * The variables of the worker's configuration (`apps/worker/src/config.ts`) a stand sets, and its
+ * logging: the e2e launcher reads the worker's `worker ready` line, an `info` line of its JSON log,
+ * so a stand's worker logs JSON at `info` whatever the environment that starts it says.
+ */
 export type WorkerSettings = Readonly<
-  Record<'SURREAL_URL' | 'WORKER_SURREAL_USER' | 'WORKER_SURREAL_PASS', string>
+  Record<
+    'SURREAL_URL' | 'WORKER_SURREAL_USER' | 'WORKER_SURREAL_PASS' | 'LOG_FORMAT' | 'LOG_LEVEL',
+    string
+  >
 >
 
 /**
@@ -97,12 +104,14 @@ export function gatewaySettings(stand: Stand): GatewaySettings {
   }
 }
 
-/** The worker's settings on the stand: its database user on the stand's SurrealDB. */
+/** The worker's settings on the stand: its database user on the stand's SurrealDB, its logging. */
 export function workerSettings(stand: Pick<Stand, 'surreal'>): WorkerSettings {
   return {
     SURREAL_URL: surrealEndpoint(stand),
     WORKER_SURREAL_USER: STAND_WORKER.user,
     WORKER_SURREAL_PASS: STAND_WORKER.pass,
+    LOG_FORMAT: 'json',
+    LOG_LEVEL: 'info',
   }
 }
 
