@@ -29,7 +29,17 @@ export interface OpenLocalDbOptions {
 }
 
 /** Where to connect and as whom, for a database whose schema another process applies. */
-export type ConnectLocalDbOptions = Omit<OpenLocalDbOptions, 'schema'>
+export interface ConnectLocalDbOptions extends Omit<OpenLocalDbOptions, 'schema'> {
+  /**
+   * For a long-running process with no request to fail: a server connection that drops is tried
+   * again for as long as it takes, at most ten seconds apart, instead of the driver's five attempts
+   * (about a minute), after which it would stay closed for good.
+   */
+  readonly keepReconnecting?: boolean
+}
+
+/** How a connection that keeps reconnecting tries again: without end, ten seconds apart at most. */
+const KEEP_RECONNECTING = { attempts: -1, retryDelayMax: 10_000 } as const
 
 const INDEXED_DB = 'indxdb://'
 
@@ -126,10 +136,10 @@ export function connectLocalDb(options: ConnectLocalDbOptions): ResultAsync<Loca
   const db = new Surreal({ engines: options.engines })
 
   const connect = async (): Promise<LocalDb> => {
-    await db.connect(
-      options.url,
-      options.credentials ? { authentication: { ...options.credentials } } : undefined,
-    )
+    await db.connect(options.url, {
+      ...(options.credentials ? { authentication: { ...options.credentials } } : {}),
+      ...(options.keepReconnecting ? { reconnect: KEEP_RECONNECTING } : {}),
+    })
     await db.use({ namespace: options.namespace, database: options.database })
 
     let closing: Promise<void> | undefined

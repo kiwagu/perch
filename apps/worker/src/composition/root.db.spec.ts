@@ -20,6 +20,7 @@ import {
   standUrl,
   WORKER_USER,
 } from '../__fixtures__/stand-database'
+import { tcpProxy } from '../__fixtures__/tcp-proxy'
 
 import { createWorkerRoot, type WorkerRoot, type WorkerRootOptions } from './root'
 
@@ -57,7 +58,7 @@ const hanging: JobHandler<JobPayload> = {
   run: () => ResultAsync.fromSafePromise(new Promise<never>(() => undefined)),
 }
 
-async function worker(clock: ManualClock, handlers?: JobHandlers) {
+async function worker(clock: ManualClock, handlers?: JobHandlers, url = standUrl()) {
   const lines: string[] = []
   const log = createLogger('worker-spec', {
     level: 'debug',
@@ -66,7 +67,7 @@ async function worker(clock: ManualClock, handlers?: JobHandlers) {
   })
   const options: WorkerRootOptions = {
     engines: remoteEngines(),
-    url: standUrl(),
+    url,
     credentials: WORKER_USER,
     namespace: SPEC_NAMESPACE,
     database: SPEC_DATABASE,
@@ -81,13 +82,19 @@ async function worker(clock: ManualClock, handlers?: JobHandlers) {
   return { root, lines }
 }
 
-/** Waits until `check` holds, moving the clock by `step` each round while the server answers. */
+/**
+ * Waits until `check` holds, moving the clock by `step` each round while the server answers, for
+ * `seconds` of real time at most.
+ */
 async function until(
   clock: ManualClock,
   check: () => boolean | Promise<boolean>,
   step = 0,
+  seconds = 6,
 ): Promise<void> {
-  for (let round = 0; round < 600; round++) {
+  const deadline = Date.now() + seconds * 1000
+
+  while (Date.now() < deadline) {
     if (await check()) {
       return
     }
@@ -96,7 +103,7 @@ async function until(
     await new Promise((resolve) => setTimeout(resolve, 10))
   }
 
-  throw new Error('the condition did not hold within six seconds')
+  throw new Error(`the condition did not hold within ${seconds} seconds`)
 }
 
 const jobRow = z.looseObject({ status: z.string(), failures: z.number(), expiries: z.number() })
@@ -222,4 +229,25 @@ describe('the worker on the stand', () => {
       expiries: 1,
     })
   })
+
+  it('runs a due job after a database outage longer than the driver retries by default', async () => {
+    const db = await schema()
+    const clock = manualClock(NOW.getTime())
+    const runs: string[] = []
+    const stand = new URL(process.env['SURREAL_URL'] ?? '')
+    const proxy = tcpProxy({ hostname: stand.hostname, port: Number(stand.port) })
+    const { root } = await worker(clock, new JobHandlers().add(counting(runs)), proxy.url)
+
+    expect(await root.start()).toBe('ready')
+
+    // By default the driver gives up for good after five attempts, waiting 2, 4, 8, 16 and 32
+    // seconds before them: an outage of more than about a minute outlasts them.
+    proxy.down()
+    await new Promise((resolve) => setTimeout(resolve, 70_000))
+    proxy.up()
+    await insertJobs(db, [
+      { id: jobIdFromKey('after'), kind: 'test.count', run_at: new Date(NOW.getTime() - MINUTE) },
+    ])
+    await until(clock, () => runs.length === 1, 5 * SECOND, 30)
+  }, 150_000)
 })

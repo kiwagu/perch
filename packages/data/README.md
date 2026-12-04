@@ -25,7 +25,9 @@ ids and datetimes do not leave it.
 - Adapters: `openLocalDb`, `connectLocalDb`, `applySchema`, `ShapeRunner`, `runCommand`,
   `SurrealWritePath`. `connectLocalDb` connects and selects the database without its schema step,
   for a process whose database another process brings up to date (the worker beside the
-  gateway); `openLocalDb` is that connection followed by the schema step.
+  gateway); with `keepReconnecting` a server connection that drops is tried again without end, at
+  most ten seconds apart, instead of the driver's five attempts; `openLocalDb` is that connection
+  followed by the schema step.
   `applySchema(local, schema)` applies a schema to an open database and remembers it, as
   `openLocalDb` does when the schema changed, failing with `data:QUERY_FAILED`. A
   `LocalDb` closes once however often `close()` is called; `destroy()` closes it and deletes

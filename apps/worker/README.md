@@ -16,7 +16,8 @@ most once at a time.
   the variable and never its value. SIGINT and SIGTERM stop it: the loop stops, then the database
   closes.
 - `src/composition/root.ts`: `createWorkerRoot`, the only place that opens the database and builds
-  the store, the executor, the handlers and the loop. `start()` waits until the database holds the
+  the store, the executor, the handlers and the loop. Its connection keeps reconnecting after an
+  outage of any length, at most ten seconds apart. `start()` waits until the database holds the
   job table, logging `jobs:SCHEMA_PENDING` every five seconds, seeds the recurring jobs, starts the
   loop and logs `worker ready`.
 - `src/jobs-purge.ts`: `jobsPurge`, the recurring kind `jobs.purge`, daily at 03:00 UTC: it deletes
@@ -31,4 +32,5 @@ most once at a time.
   manual clock, and the process's refusal of an invalid environment.
 - `bun run test:db`: the worker on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
   at the repository root), in a namespace of its own, as its own database user: the schema wait,
-  a start with no gateway, two workers side by side, a job a stopped worker held.
+  a start with no gateway, two workers side by side, a job a stopped worker held, a database
+  outage longer than the driver's own retries (through a TCP proxy, about two minutes).

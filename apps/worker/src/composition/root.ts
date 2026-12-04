@@ -63,6 +63,9 @@ export function createWorkerRoot(options: WorkerRootOptions): ResultAsync<Worker
     url: options.url,
     namespace: options.namespace,
     database: options.database,
+    // The worker serves no request that could fail instead: after an outage of any length it
+    // picks its database up again rather than keep polling a connection that gave up.
+    keepReconnecting: true,
     ...credentials,
   }).map((db) => {
     const { clock, log } = options
