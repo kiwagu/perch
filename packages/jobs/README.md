@@ -7,7 +7,8 @@ of the `job` table in `directory`, written in the transaction of the change that
 run by the worker process, at least once and never twice at the same time. `domain/` holds the pure
 rules: a job's draft and its id derived from a key, the retry schedule, the lost attempts' count,
 a recurring kind's slots. `application/` holds the `JobStore` port, the `JobHandler` a kind runs
-with and the `JobHandlers` registry a worker claims its kinds from. `adapters/` holds
+with, the `JobHandlers` registry a worker claims its kinds from, and the `JobExecutor` use case,
+the worker's steps on the `Clock`. `adapters/` holds
 `SurrealJobStore`, the store over a database connection, with its statements; a composition root
 builds one over its own connection.
 
@@ -23,6 +24,13 @@ builds one over its own connection.
   `JobHandler` (`kind`, `recurring?`, `tokens?`, `run(payload, { signal, job })`), `JobDone`,
   `AttemptContext`; `JobHandlers` (`add`, `kinds`, `get`, `recurring`; a payload its kind refuses
   ends as a terminal `jobs:PAYLOAD_INVALID`; a kind added twice throws `JobKindTakenException`).
+- `JobExecutor({ store, handlers, clock, log })`: `seed()` (each recurring kind's one row at its
+  next slot), `recover()` (lost attempts of its kinds: one expiry, a minute's pause, the tenth gives
+  up with `jobs:LEASE_EXPIRED`), `claim(limit)` (lease 2 min), `attempt(job, signal)` (never
+  rejects; a throw is the failure `jobs:ATTEMPT_THREW`), `end(job, outcome)` (done, or the retry
+  schedule; a recurring kind re-armed; a finished job's token fields cleared; children inserted
+  with it; `again` from a kind that does not recur throws `JobAgainNotRecurringException`). Logs
+  carry the kind, the job and the code, never the payload.
 
 - `./adapters`: `SurrealJobStore({ db })`, the `JobStore` over the `job` table: the claim (one
   statement over `job_status_run_at`, a new random generation per job, retried on a write

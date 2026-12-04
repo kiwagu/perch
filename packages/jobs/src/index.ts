@@ -1,3 +1,9 @@
+export { JobAgainNotRecurringException } from './application/job-again-not-recurring.exception'
+export {
+  type AttemptOutcome,
+  JobExecutor,
+  type JobExecutorOptions,
+} from './application/job-executor.service'
 export type {
   AttemptContext,
   JobDone,

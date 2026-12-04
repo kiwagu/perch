@@ -67,11 +67,16 @@ export class SurrealJobStore implements JobStore {
   }
 
   expired(input: {
+    readonly kinds: readonly string[]
     readonly now: Date
     readonly limit: number
   }): ResultAsync<readonly ExpiredJob[], DataError> {
     return ResultAsync.fromPromise(
-      this.#db.db.query<[unknown]>(expiredStatement, { now: input.now, limit: input.limit }),
+      this.#db.db.query<[unknown]>(expiredStatement, {
+        kinds: input.kinds,
+        now: input.now,
+        limit: input.limit,
+      }),
       failed('could not read the lost jobs'),
     ).andThen(([rows]) => toExpiredJobs(rows))
   }

@@ -24,12 +24,12 @@
     "@workspace/ids": "workspace:*",
     "@workspace/kernel": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/replica": "workspace:*",
     "@workspace/zod": "workspace:*",
     "neverthrow": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@workspace/replica": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

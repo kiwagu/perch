@@ -232,16 +232,35 @@ describe('SurrealJobStore', () => {
     expect((await keysOf(db, 'test.child')).sort()).toEqual(['r1', 'r2'])
   })
 
-  it('lists the running jobs whose lease passed', async () => {
+  it('lists the running jobs of the given kinds whose lease passed, with their payload', async () => {
     const { store } = await harness([
-      row('lost', 'test.a', at(-300), { status: 'running', generation: 'g1', lease_until: at(-1) }),
+      row('lost', 'test.a', at(-300), {
+        status: 'running',
+        generation: 'g1',
+        lease_until: at(-1),
+        payload: { n: 1 },
+      }),
       row('held', 'test.a', at(-300), { status: 'running', generation: 'g2', lease_until: at(60) }),
+      row('other', 'test.b', at(-300), {
+        status: 'running',
+        generation: 'g3',
+        lease_until: at(-1),
+      }),
       row('wait', 'test.a', at(-300)),
     ])
-    const expired = (await store.expired({ now: NOW, limit: 10 }))._unsafeUnwrap()
+    const expired = (
+      await store.expired({ kinds: ['test.a'], now: NOW, limit: 10 })
+    )._unsafeUnwrap()
 
     expect(expired).toEqual([
-      { id: jobIdFromKey('lost'), kind: 'test.a', generation: 'g1', failures: 0, expiries: 0 },
+      {
+        id: jobIdFromKey('lost'),
+        kind: 'test.a',
+        payload: { n: 1 },
+        generation: 'g1',
+        failures: 0,
+        expiries: 0,
+      },
     ])
   })
 

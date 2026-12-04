@@ -22,7 +22,7 @@ export const JOB_FIELDS = [
   'finished_at',
 ] as const
 
-const expiredRow = z.object({
+const jobRow = z.object({
   id: idSchemas.job.schema,
   kind: z.string(),
   generation: z.string(),
@@ -30,7 +30,7 @@ const expiredRow = z.object({
   expiries: z.number().int(),
 })
 
-const claimedRow = expiredRow.extend({ payload: z.unknown() })
+const claimedRow = jobRow.extend({ payload: z.unknown() })
 
 const tableInfo = z.object({ fields: z.record(z.string(), z.unknown()) })
 
@@ -52,9 +52,11 @@ export function toClaimedJobs(rows: unknown): Result<readonly ClaimedJob[], Data
 
 /** The running jobs whose lease passed. */
 export function toExpiredJobs(rows: unknown): Result<readonly ExpiredJob[], DataError> {
-  const parsed = z.array(expiredRow).safeParse(rows)
+  const parsed = z.array(claimedRow).safeParse(rows)
 
-  return parsed.success ? ok(parsed.data) : err(unreadable('expired job'))
+  return parsed.success
+    ? ok(parsed.data.map((row) => ({ ...row, payload: row.payload })))
+    : err(unreadable('expired job'))
 }
 
 /** Whether `INFO FOR TABLE job` shows every field the store reads and writes. */

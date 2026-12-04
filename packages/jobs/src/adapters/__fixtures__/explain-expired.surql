@@ -4,5 +4,6 @@ FROM job
 WHERE
   status = 'running'
   AND lease_until < $now
+  AND kind IN $kinds
 LIMIT $limit
 EXPLAIN;

@@ -17,13 +17,7 @@ export interface ClaimedJob {
 }
 
 /** A running job whose lease passed with nothing recorded: its attempt was lost. */
-export interface ExpiredJob {
-  readonly id: JobId
-  readonly kind: string
-  readonly generation: string
-  readonly failures: number
-  readonly expiries: number
-}
+export type ExpiredJob = ClaimedJob
 
 /**
  * How an attempt ends its job, all at once: the job's next state, its payload replaced when given,
@@ -49,8 +43,9 @@ export interface JobStore {
     readonly now: Date
     readonly leaseUntil: Date
   }): ResultAsync<readonly ClaimedJob[], DataError>
-  /** Up to `limit` running jobs whose lease passed by `now`. */
+  /** Up to `limit` running jobs of `kinds` whose lease passed by `now`. */
   expired(input: {
+    readonly kinds: readonly string[]
     readonly now: Date
     readonly limit: number
   }): ResultAsync<readonly ExpiredJob[], DataError>
