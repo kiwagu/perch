@@ -7,7 +7,9 @@ of the `job` table in `directory`, written in the transaction of the change that
 run by the worker process, at least once and never twice at the same time. `domain/` holds the pure
 rules: a job's draft and its id derived from a key, the retry schedule, the lost attempts' count,
 a recurring kind's slots. `application/` holds the `JobStore` port, the `JobHandler` a kind runs
-with and the `JobHandlers` registry a worker claims its kinds from.
+with and the `JobHandlers` registry a worker claims its kinds from. `adapters/` holds
+`SurrealJobStore`, the store over a database connection, with its statements; a composition root
+builds one over its own connection.
 
 ## Key exports
 
@@ -22,6 +24,17 @@ with and the `JobHandlers` registry a worker claims its kinds from.
   `AttemptContext`; `JobHandlers` (`add`, `kinds`, `get`, `recurring`; a payload its kind refuses
   ends as a terminal `jobs:PAYLOAD_INVALID`; a kind added twice throws `JobKindTakenException`).
 
+- `./adapters`: `SurrealJobStore({ db })`, the `JobStore` over the `job` table: the claim (one
+  statement over `job_status_run_at`, a new random generation per job, retried on a write
+  conflict), the ending (one transaction fenced by the generation, which throws `jobs:FENCED` and
+  keeps nothing when the attempt no longer holds the job, and inserts the children unless their
+  key's row exists), the lost jobs (`job_status_lease_until`), the seed, the purge
+  (`job_status_finished_at`) and the check that the table holds every field it uses.
+
 ## Commands
 
-- `bun run test`, `bun run typecheck`, `bun run lint`.
+- `bun run test`, `bun run typecheck`, `bun run lint`: the specs run the store on an embedded
+  database.
+- `bun run test:db`: the store on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
+  at the repository root), as a user of one database with the worker's role: index use, two
+  connections claiming and ending at once.
