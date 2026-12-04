@@ -10,9 +10,22 @@ most once at a time.
 
 ## Key exports
 
+- `src/index.ts`: the process's entry (`bun apps/worker/src/index.ts`). It reads `SURREAL_URL` (the
+  database's `ws(s)://` endpoint), `WORKER_SURREAL_USER` and `WORKER_SURREAL_PASS` (its user of
+  the `directory` database) and `LOG_LEVEL`; an invalid variable ends it with exit code 1, naming
+  the variable and never its value. SIGINT and SIGTERM stop it: the loop stops, then the database
+  closes.
+- `src/composition/root.ts`: `createWorkerRoot`, the only place that opens the database and builds
+  the store, the executor, the handlers and the loop. `start()` waits until the database holds the
+  job table, logging `jobs:SCHEMA_PENDING` every five seconds, seeds the recurring jobs, starts the
+  loop and logs `worker ready`.
+- `src/jobs-purge.ts`: `jobsPurge`, the recurring kind `jobs.purge`, daily at 03:00 UTC: it deletes
+  done and given-up jobs finished more than fourteen days ago, a thousand at a time, at most twenty
+  batches per status in one attempt, then runs again at once.
 - `src/executor/` (module `executor`): `ExecutorLoop`, which drives the jobs package's
   `JobExecutor` on the worker's clock (the poll, the slots, the cut, the hung bound, the stop).
 
 ## Commands
 
-- `bun run test`, `bun run typecheck`, `bun run lint`.
+- `bun run test`, `bun run typecheck`, `bun run lint`: the specs on an embedded database and a
+  manual clock, and the process's refusal of an invalid environment.

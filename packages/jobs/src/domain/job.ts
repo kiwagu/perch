@@ -100,4 +100,9 @@ export const JOB_CODES = {
   attemptThrew: 'jobs:ATTEMPT_THREW',
   leaseExpired: 'jobs:LEASE_EXPIRED',
   stalled: 'jobs:STALLED',
+  /**
+   * An attempt that stopped at its signal before a write. It is never written: the cut has written
+   * the attempt's timeout already, and a stopping worker leaves the job to its lease.
+   */
+  aborted: 'jobs:ABORTED',
 } as const
