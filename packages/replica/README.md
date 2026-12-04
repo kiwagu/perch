@@ -158,7 +158,8 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   ability refuses, `foreign-peer` for a batch under the server's Loro peer or one another
   identity writes as in the region; every region document a device opens writes as a random peer
   of its own, so honest devices never share one) and sends the batch to the other subscribers,
-  `writeRecord(region, write)` (below), `pull`, `compact` (stores its own document's snapshot at the proposed row),
+  `writeRecord(region, write)`, `upsertRecord(region, upsert)` and `deleteRecord(region, del)`
+  (below), `pull`, `compact` (stores its own document's snapshot at the proposed row),
   `heads(regions)` (an unloaded region's from its own database, one query per database; 0
   for a region without a log or one `regionRefOf` does not know), `unsubscribe`,
   `retire(region)` (below), `loadedRegions()`, `close()` (it waits for the retires under way); a
@@ -175,8 +176,8 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   resolves to its number in the log. A `RecordWrite` names the record's `table` and `id` and the
   fields to `set`, each to a `FieldValue`: a plain field's value, a `Date` for a datetime, the id
   of the record a reference names, or a text field's whole text, and optionally the fields to
-  `unset` (each one of the table's that the write does not also set; removing one the record
-  lacks is no change). It is checked against the
+  `unset` (each one of the table's that the write does not also set; the removal is written even
+  of a field the hub's copy lacks, so it wins over a device's concurrent older set of it). It is checked against the
   replica schema first: the table belongs to the region's kind, the region holds the record,
   each field is one of the table's own (a name every object inherits is none), a list or a
   counter is refused (only its own operations change it), a date names a time, and in a private
@@ -203,6 +204,21 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   local log, imported and projected, so compaction and snapshots treat it like any other row on
   both sides. The server's peer continues the counters of the hub's document, so one hub writes
   a region at a time.
+  `upsertRecord(region, upsert)` writes an event of the server's own into one record the same
+  way and resolves to `{ outcome, head }`. A `RecordUpsert` is a `RecordWrite` that also names
+  the field whose number orders the events (`newer`, which `set` must give a finite number). A
+  record the region lacks is created with the fields `set` gives (`created`): in a server-owned
+  table under a map of the server's own, since no device creates there and a fresh map leaves
+  nothing hidden once the record is deleted; in any other table under the map every device
+  derives from the key, cleared of what a record deleted under it left. A record it holds takes
+  `set` and `unset` in its own map, never a new one, when the number it holds is smaller or is
+  no number (`applied`); the same number is the same event again, `applied` with no change, and
+  a larger one `superseded` with no change. `deleteRecord(region, del)` deletes one record
+  (`table`, `id`) the same way and resolves to its number; a record the region does not hold is
+  no change. A write of the server's own into a private region is refused, a
+  `data:WRITE_REJECTED` whose message starts with `identity`, once the region's identity record
+  is gone, as an account's teardown leaves it: the accept transaction checks it first, so the
+  write logs nothing; a device's batch is not held to it.
 - `@workspace/replica/sync`: `createSyncEngine(options)` (`batchRows`, the most outbox rows one
   push carries, 256 by default; `localCompactionRows`, how many rows past its snapshot a region's
   local log holds before a full pass compacts it, 200 by default as on the server;

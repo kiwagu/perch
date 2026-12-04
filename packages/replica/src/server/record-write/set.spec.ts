@@ -317,14 +317,31 @@ describe("the server's removal of a record's fields", () => {
     ).not.toHaveProperty('name')
   })
 
-  it('plans nothing for a field the record does not hold', () => {
-    expect(
-      plan(
-        regionWithNote(),
-        { table: 'note', id: 'nte_1', set: {}, unset: ['created_at'] },
-        acme,
-      )._unsafeUnwrap(),
-    ).toBeUndefined()
+  it("writes the removal of a field the record lacks, which wins over a device's concurrent set of it", () => {
+    const doc = regionWithNote()
+    const device = copyOf(doc)
+    const from = device.version()
+
+    ;(device.getMap('records').get('note/nte_1') as LoroMap).set(
+      'created_at',
+      '2026-11-02T10:00:00.000Z',
+    )
+    device.commit()
+
+    const planned = plan(
+      doc,
+      { table: 'note', id: 'nte_1', set: {}, unset: ['created_at'] },
+      acme,
+    )._unsafeUnwrap()
+    const set = device.export({ mode: 'update', from })
+
+    expect(planned).toBeDefined()
+    doc.import(planned?.bytes ?? new Uint8Array())
+    doc.import(set)
+    device.import(planned?.bytes ?? new Uint8Array())
+
+    expect(recordIn(doc, 'note/nte_1')).not.toHaveProperty('created_at')
+    expect(recordIn(device, 'note/nte_1')).toEqual(recordIn(doc, 'note/nte_1'))
   })
 
   it.each<[string, RecordWrite, string]>([

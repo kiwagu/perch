@@ -7,8 +7,9 @@ import { CONTRACT_ROLES, defineAbilityFor, OWNER_ABILITY } from '@workspace/kern
 import { replicaSchema } from '../../../__fixtures__/note'
 import type { ServerMessage } from '../../../protocol'
 import type { RegionRef } from '../../../region-doc'
+import type { ReplicaSchema } from '../../../schema'
 import { type ManualClock, manualClock } from '../../../testing/manual-clock'
-import { nameIn } from '../../__fixtures__/log'
+import { createIdentity, deleteIdentity, nameIn } from '../../__fixtures__/log'
 import { type RegionDatabases, singleDatabase } from '../../region-databases'
 import { type Actor, RegionHub, type Subscriber } from '../hub'
 
@@ -37,6 +38,37 @@ export function underPeerOf(owner: LoroDoc, holding: LoroDoc): LoroDoc {
 export const owner = `identity:${actor.id}`
 
 export const region: RegionRef = { kind: 'private', id: owner }
+
+/**
+ * The tables the hub's tests write: the profile and note schema, and the owner's entries, which
+ * only the server creates, changes and deletes but for `read_at`, left to the owner's devices.
+ */
+export const hubSchema: ReplicaSchema = {
+  ...replicaSchema,
+  entry: {
+    region: 'private',
+    fields: {
+      identity: { kind: 'record', table: 'identity' },
+      kind: { kind: 'plain' },
+      event_at: { kind: 'datetime' },
+      event_order: { kind: 'plain' },
+      read_at: { kind: 'datetime' },
+    },
+    serverOwned: { deviceFields: ['read_at'] },
+  },
+}
+
+/** The owner's entry `id` as a document holds it; undefined when it holds none. */
+export function entryIn(doc: LoroDoc, id: string): Readonly<Record<string, unknown>> | undefined {
+  const records = doc.getMap('records').toJSON() as Record<string, Record<string, unknown>>
+
+  return records[`entry/${id}`]
+}
+
+/** Removes the owner's identity from the hub's database, as an account's teardown does. */
+export async function removeOwner(local: LocalDb): Promise<void> {
+  await deleteIdentity(local, actor.id)
+}
 
 /** A device's end of a subscription: what it received, and its copy of the region's document. */
 export interface TestSubscriber extends Subscriber {
@@ -161,15 +193,21 @@ export async function openDatabase(): Promise<LocalDb> {
   return local
 }
 
-/** A hub of the profile and note schema on a fresh embedded database, with a manual clock. */
+/**
+ * A hub of the profile, note and entry schema on a fresh embedded database that holds the
+ * owner's identity, with a manual clock.
+ */
 export async function openHub(options: HubFixtureOptions = {}): Promise<HubFixture> {
   const local = (await openTestDb())._unsafeUnwrap()
+
+  await createIdentity(local, actor.id)
+
   const clock = manualClock()
   const errors: DataError[] = []
   const served = options.intercept ? interceptQueries(local, options.intercept) : local
   const hub = new RegionHub({
     databases: options.databases ? options.databases(served) : singleDatabase(served),
-    schema: replicaSchema,
+    schema: hubSchema,
     clock,
     onError: (error) => errors.push(error),
     ...(options.compactionLogLimit === undefined

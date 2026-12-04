@@ -38,8 +38,9 @@ export function commitChanges(
         writeField(schema, table, record, field, value)
       }
 
-      // Loro makes an operation of removing a field the record lacks; such a removal is no change.
-      for (const field of (unset ?? []).filter((name) => record.get(name) !== undefined)) {
+      // A removal is written even of a field this copy lacks: it then wins over a device's
+      // concurrent older set of the field, as a removal of a field it holds does.
+      for (const field of unset ?? []) {
         record.delete(field)
       }
 

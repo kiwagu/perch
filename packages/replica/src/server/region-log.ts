@@ -1,10 +1,11 @@
 import { LoroDoc, VersionVector } from 'loro-crdt'
 import { err, errAsync, ok, okAsync, Result, ResultAsync } from 'neverthrow'
 
-import { type DataError, dataError, type LocalDb } from '@workspace/data'
+import { type DataError, dataError, type LocalDb, recordId } from '@workspace/data'
 
 import { messageOf } from '../failure'
 import type { CompactionOutcome } from '../protocol'
+import { regionRefOf } from '../region-ref'
 
 import { acceptRefusal } from './accept-refusal'
 import type { BatchWriter } from './batch-writer'
@@ -137,7 +138,9 @@ export class RegionLog {
    * changes of the server's peer, or of a peer another identity's batch was accepted under,
    * refuses with a `data:WRITE_REJECTED` whose message starts with `peer`; otherwise each peer it
    * brings is bound to `writer.identity` in the same transaction. The server's own change
-   * (`writer` is `'server'`) binds no peer: its peer is bound to no identity.
+   * (`writer` is `'server'`) binds no peer: its peer is bound to no identity; into a private
+   * region it is refused, a `data:WRITE_REJECTED` whose message starts with `identity`, once the
+   * region's identity record is gone, as an account's teardown leaves it.
    */
   accept(plan: AcceptPlan, writer: BatchWriter | 'server'): ResultAsync<number, DataError> {
     const { region } = this
@@ -150,6 +153,7 @@ export class RegionLog {
 
     const vars = {
       region,
+      owner: writer === 'server' ? this.#owner() : null,
       identity: writer === 'server' ? null : writer.identity,
       peers: writer === 'server' ? [] : writer.peers,
       upserts: plan.upserts,
@@ -300,6 +304,15 @@ export class RegionLog {
       this.local.db.query(statement, vars).retry() as PromiseLike<unknown[]>,
       (cause) => cause,
     )
+  }
+
+  /** The identity record a private region belongs to, which a write of the server's own needs; null for another region. */
+  #owner(): ReturnType<typeof recordId> | null {
+    const ref = regionRefOf(this.region)
+
+    return ref?.kind === 'private'
+      ? recordId('identity', ref.id.slice(ref.id.indexOf(':') + 1))
+      : null
   }
 
   /** Runs `work` once every accept and compaction asked of this log before it has settled. */

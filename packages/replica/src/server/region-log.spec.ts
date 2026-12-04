@@ -7,6 +7,8 @@ import {
   acceptEdits,
   boundIdentity,
   countRows,
+  createIdentity,
+  deleteIdentity,
   deletionOf,
   forgedHistory,
   nameIn,
@@ -416,6 +418,7 @@ describe('peer bindings', () => {
   })
 
   it("numbers the server's own change like a batch and binds its peer to no identity", async () => {
+    await createIdentity(local, 'idn_a')
     const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
 
     expect((await log.accept(planFor('Ann'), ann))._unsafeUnwrap()).toBe(1)
@@ -423,6 +426,25 @@ describe('peer bindings', () => {
     expect((await storedProfile(local, 'prf_1'))?.name).toBe('Ana')
     expect(await boundIdentity(local, region, SERVER_PEER)).toBeUndefined()
     expect(await countRows(local, '_replica_peer')).toBe(1)
+  })
+
+  it("refuses the server's own change into a private region whose identity is gone, logging nothing", async () => {
+    await createIdentity(local, 'idn_a')
+    const { log } = (await RegionLog.load(local, region))._unsafeUnwrap()
+
+    expect((await log.accept(planFor('Ann'), 'server'))._unsafeUnwrap()).toBe(1)
+
+    await deleteIdentity(local, 'idn_a')
+
+    const refused = (await log.accept(planFor('Ana'), 'server'))._unsafeUnwrapErr()
+
+    expect(refused.code).toBe('data:WRITE_REJECTED')
+    expect(refused.message).toBe(
+      'identity: identity:idn_a is gone, so identity:idn_a takes no write of the server',
+    )
+    expect(await countRows(local, '_replica_update')).toBe(1)
+    expect(log.head()).toBe(1)
+    expect((await log.accept(planFor('Ana'), ann))._unsafeUnwrap()).toBe(2)
   })
 
   it('a binding made through one log holds for another log of the same region', async () => {

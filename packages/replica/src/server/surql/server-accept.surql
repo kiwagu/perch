@@ -1,4 +1,10 @@
 BEGIN TRANSACTION;
+  -- A write of the server's own into a private region needs the region's identity (`$owner`,
+  -- NONE for any other write): once an account's teardown removed it, nothing is written into
+  -- what is left of its region. Checked first, so a refused write does no other work.
+  IF $owner AND !record::exists($owner) {
+    THROW string::concat('owner-gone:', <string> $owner);
+  };
   -- A peer writes as one identity in a region: the first batch accepted with changes of a peer
   -- binds it to the identity that pushed it, and a batch of another identity that brings
   -- changes of it is refused whole. Checked first, so a refused batch does no other work.
