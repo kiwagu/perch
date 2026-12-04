@@ -37,8 +37,9 @@ export interface DeviceC {
 /**
  * Signs `account` in on devices C onward of the scenario `id` in turn, each through the sign-in
  * page and synced on `user.profile` before the next: device C, then the others the sizing step's
- * count covers, as many as the engine reads once device A has signed up (`sizingBrowsersIn`), so
- * that with device A the account is at its limit of devices. Device C's sync socket goes through
+ * count covers, as many as the engine reads once device A has signed up (`sizingBrowsersIn`, which
+ * also holds the count to cover device C and to name no other device alone but A), so that with
+ * device A the account is at its limit of devices. Device C's sync socket goes through
  * the test from the start, so the test can take it offline.
  */
 export async function signInDevicesCOnward(
@@ -46,7 +47,7 @@ export async function signInDevicesCOnward(
   account: SeedAccount,
   id: string,
 ): Promise<DeviceC> {
-  const browsers = sizingBrowsersIn(id, ['A'])
+  const browsers = sizingBrowsersIn(id, { before: ['A'], named: ['C'] })
   const page = await devices.open()
   const network = await SyncNetwork.attach(page)
 
