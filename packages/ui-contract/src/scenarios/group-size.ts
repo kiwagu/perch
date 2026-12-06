@@ -7,8 +7,8 @@
  * from X to before the group and the group itself. In a cast A, B, C, D+, `A and C onward` counts A
  * and C before the group, so the group holds the count less two: the number is written nowhere,
  * neither in the step nor in a test, and follows the contract's value. The check refuses a list it
- * cannot read and a size below one; an e2e test can take the size from `groupSizeOf` in place of a
- * count of its own. A sizing step with no counted list, the form before it, gives no size.
+ * cannot read, a step that lists none, and a size below one; an e2e test can take the size from
+ * `groupSizeOf` in place of a count of its own.
  */
 
 import { countClauseOf, groupOf, letterOf, sizingStepsOf } from './cast'
@@ -118,9 +118,9 @@ const devicesOf = (count: number): string => `${count} device${count === 1 ? '' 
 
 /**
  * What the sizing step `step` says of the group of `devices` at the count's value `value`: its
- * size, or why it gives none. No size and no problem for the form before the list (a step that
- * lists no devices) and for a count that is no number (its reference's own problem); a list that
- * is no list, a letter counted wrongly and a size below one are problems.
+ * size, or why it gives none. A step that lists no devices after its count, a list that is no
+ * list, a letter counted wrongly and a size below one are problems; a count that is no number
+ * gives no size and no problem here (its reference's own problem).
  */
 export function sizingOf(
   devices: Readonly<Record<string, string>>,
@@ -130,19 +130,22 @@ export function sizingOf(
   const key = groupOf(devices)
   const clause = countClauseOf(step)
 
-  if (key === undefined || clause?.list === undefined) {
+  if (key === undefined || clause === undefined) {
     return { size: undefined, problems: [] }
   }
 
   const group = letterOf(key)
   const cast = Object.keys(devices).map(letterOf)
-  const counted = countedIn(clause.list)
+  const counted = clause.list === undefined ? undefined : countedIn(clause.list)
+  const form = `: " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before ${group}`
 
   if (counted === undefined) {
     return {
       size: undefined,
       problems: [
-        `ends its count with ":${clause.list}", no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before ${group}`,
+        clause.list === undefined
+          ? `ends its count with no list of the devices it counts: "${form}`
+          : `ends its count with ":${clause.list}", no list of the devices it counts: "${form}`,
       ],
     }
   }
