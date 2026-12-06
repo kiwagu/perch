@@ -94,6 +94,24 @@
         "vitest": "catalog:",
       },
     },
+    "apps/worker": {
+      "name": "@workspace/worker",
+      "version": "0.1.0",
+      "dependencies": {
+        "@workspace/data": "workspace:*",
+        "@workspace/ids": "workspace:*",
+        "@workspace/jobs": "workspace:*",
+        "@workspace/logger": "workspace:*",
+        "@workspace/replica": "workspace:*",
+        "@workspace/zod": "workspace:*",
+        "neverthrow": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "database": {
       "name": "@workspace/database",
       "version": "0.1.0",
@@ -251,6 +269,24 @@
       "version": "0.1.0",
       "dependencies": {
         "entity-id": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/jobs": {
+      "name": "@workspace/jobs",
+      "version": "0.1.0",
+      "dependencies": {
+        "@workspace/data": "workspace:*",
+        "@workspace/ids": "workspace:*",
+        "@workspace/kernel": "workspace:*",
+        "@workspace/logger": "workspace:*",
+        "@workspace/replica": "workspace:*",
+        "@workspace/zod": "workspace:*",
+        "neverthrow": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -1286,6 +1322,8 @@
 
     "@workspace/ids": ["@workspace/ids@workspace:packages/ids"],
 
+    "@workspace/jobs": ["@workspace/jobs@workspace:packages/jobs"],
+
     "@workspace/kernel": ["@workspace/kernel@workspace:packages/kernel"],
 
     "@workspace/logger": ["@workspace/logger@workspace:packages/logger"],
@@ -1303,6 +1341,8 @@
     "@workspace/ui-contract": ["@workspace/ui-contract@workspace:packages/ui-contract"],
 
     "@workspace/web": ["@workspace/web@workspace:apps/web"],
+
+    "@workspace/worker": ["@workspace/worker@workspace:apps/worker"],
 
     "@workspace/zod": ["@workspace/zod@workspace:packages/zod"],
 

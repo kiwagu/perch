@@ -12,15 +12,17 @@
   pre-commit hook's ahead mode (`CONTRACT_AHEAD`, `CONTRACT_AHEAD_BASE`, `CONTRACT_AHEAD_HEAD`,
   `CONTRACT_AHEAD_MERGE`) even when the shell exports it, so nothing declared ahead waits there.
 - `bun run test:db` with the `e2e` stand up (`mcproc start e2e`): the schema permission suites,
-  the seed and the gateway smoke test against the e2e stand. The suites, the seed and the e2e
+  the seed, the gateway smoke test, the jobs store and the worker against the e2e stand's
+  SurrealDB (the last two each in a namespace of their own). The suites, the seed and the e2e
   launcher run through `mcproc exec`, which gives them this checkout's addresses (`SURREAL_URL`,
   `GATEWAY_URL`, `E2E_BASE_URL` and the mailbox's `MAILBOX_URL` of the e2e stand,
   `SURREAL_DEV_URL`, `GATEWAY_DEV_URL` and `MAILBOX_DEV_URL` of the dev stand) and what the e2e
   stand's gateway runs with: the stands' auth secret `GATEWAY_AUTH_SECRET`, the public origin
   of its front, `GATEWAY_PUBLIC_URL`, its mail server `GATEWAY_SMTP_URL` and the stands' From
   `GATEWAY_MAIL_FROM`; none of them has an address of its own. Each suite is described in the
-  README of its workspace: [database](../../database/README.md), [seed](../../seed/README.md)
-  and [apps/gateway](../../apps/gateway/README.md).
+  README of its workspace: [database](../../database/README.md), [seed](../../seed/README.md),
+  [apps/gateway](../../apps/gateway/README.md), [packages/jobs](../../packages/jobs/README.md) and
+  [apps/worker](../../apps/worker/README.md).
 - `CI=1 bun run test:e2e`: builds (the web app's production build included), starts the `e2e`
   profile, waits for each of its apps and runs the Playwright specs through the front on two
   workers, every test on a phone and the `@smoke` ones on a desktop too, about 5 minutes in all;
@@ -40,7 +42,7 @@ filter records none); a commit on `main` is refused without both receipts for ex
 ## The development stand
 
 - `mcproc start dev`: the whole development stand under pm2: SurrealDB, the mailbox, the gateway,
-  the web app's build watcher and the front. For a stand that just runs, an agent's or in the
+  the jobs worker, the web app's build watcher and the front. For a stand that just runs, an agent's or in the
   background; `mcproc stop dev` stops it.
 - `mcproc start services`: the stand's dedicated services alone, SurrealDB, the mailbox and the
   front, for `bun run dev`.
@@ -48,7 +50,7 @@ filter records none); a commit on `main` is refused without both receipts for ex
   and the web app's build watcher, with this checkout's development stand: it reads the stand
   from `mcproc --json describe` (a worktree gets its own ports), defines the gateway's user on its
   SurrealDB and gives the gateway the settings the manifest's `gateway` app starts with
-  (`scripts/stand-gateway/`). It stops before it starts when the dev SurrealDB or the mailbox
+  (`scripts/stand-gateway/`). It runs no jobs worker: `mcproc start worker` runs the dev stand's. It stops before it starts when the dev SurrealDB or the mailbox
   does not answer (`mcproc start services`), when the pm2 gateway or watcher of `mcproc start dev`
   runs (`mcproc stop gateway && mcproc stop web`), or when another process holds the gateway's
   port, and warns when the front does not answer. `--exclude <workspace>` (or `-x`, comma lists

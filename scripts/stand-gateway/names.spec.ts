@@ -12,6 +12,7 @@ const manifest = z
       z.string(),
       z.object({
         run: z.string(),
+        pm2: z.object({ kill_timeout: z.number().optional() }).optional(),
         depends_on: z
           .array(z.union([z.string(), z.object({ app: z.string() })]))
           .optional()
@@ -77,6 +78,34 @@ describe("the manifest's gateway apps", () => {
 
         expect(runOf(app)).toContain(`--${STAND_FLAGS[key]}=${value} `)
       }
+    },
+  )
+})
+
+/** The manifest's worker app of each stand. */
+const WORKER_APPS = [
+  ['dev', 'worker'],
+  ['e2e', 'worker-e2e'],
+] as const satisfies readonly (readonly [StandName, string])[]
+
+describe("the manifest's worker apps", () => {
+  it.each(WORKER_APPS)(
+    "start the %s stand's worker through its launcher, on that stand's SurrealDB",
+    (stand, app) => {
+      expect(runOf(app)).toBe(
+        `exec bun scripts/stand-worker/cli.ts --surreal={{ ${STAND_VARS[stand].surreal} }} -- bun apps/worker/src/index.ts`,
+      )
+    },
+  )
+
+  it.each(WORKER_APPS)("join the %s stand's profile", (stand, app) => {
+    expect(manifest.profiles[stand]).toContain(app)
+  })
+
+  it.each(WORKER_APPS)(
+    "give the %s stand's worker more than its ten-second stop before pm2 kills it",
+    (_stand, app) => {
+      expect(manifest.apps[app]?.pm2?.kill_timeout).toBeGreaterThanOrEqual(15_000)
     },
   )
 })

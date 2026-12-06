@@ -32,7 +32,8 @@ failed check prints no address, link, token or HTML of the mail. Key pages are c
 `mobile`; the baselines are not committed: the first run on a machine writes them, later
 runs compare against them; after an intended change of a page, `bun run test:e2e
 --update-snapshots=changed` rewrites the ones that differ.
-The stand is the mcproc `e2e` profile (`surrealdb-e2e`, `maildev-e2e`, `gateway-e2e` and the
+The stand is the mcproc `e2e` profile (`surrealdb-e2e`, `maildev-e2e`, `gateway-e2e`, the
+`worker-e2e` jobs worker, which the launcher waits for by its `worker ready` line, and the
 `caddy-e2e` front), not Playwright's web server, so `mcproc logs e2e` shows what a run saw. Tests
 open the front at `E2E_BASE_URL` (https://localhost:5493 in the main checkout; a worktree's slot
 shifts the port), which `bun run test:e2e` sets from the mcproc manifest through `mcproc exec`; it

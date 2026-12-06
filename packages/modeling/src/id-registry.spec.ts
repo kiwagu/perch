@@ -29,6 +29,7 @@ describe('checkIdRegistry', () => {
         invitation: table('inv'),
         two_factor: table('tfa'),
         passkey: table('pkey'),
+        job: table('job'),
         member: table(),
         _replica_update: table(),
       },
@@ -53,6 +54,7 @@ describe('checkIdRegistry', () => {
         invitation: table('inv'),
         two_factor: table('tfa'),
         passkey: table('pkey'),
+        job: table('job'),
         team: table('tem'),
       },
     }
@@ -80,6 +82,7 @@ describe('checkIdRegistry', () => {
       'the id registry declares invitation = inv but the schema has no table invitation',
       'the id registry declares two_factor = tfa but the schema has no table two_factor',
       'the id registry declares passkey = pkey but the schema has no table passkey',
+      'the id registry declares job = job but the schema has no table job',
     ])
   })
 })

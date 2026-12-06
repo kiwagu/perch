@@ -1,0 +1,26 @@
+{
+  "name": "@workspace/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "bun --bun vitest run",
+    "test:db": "bun --bun vitest run --config vitest.db.config.ts"
+  },
+  "dependencies": {
+    "@workspace/data": "workspace:*",
+    "@workspace/ids": "workspace:*",
+    "@workspace/jobs": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "@workspace/replica": "workspace:*",
+    "@workspace/zod": "workspace:*",
+    "neverthrow": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
