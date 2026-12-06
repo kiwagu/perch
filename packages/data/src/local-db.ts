@@ -17,14 +17,29 @@ export interface OpenLocalDbOptions {
   /**
    * A system user to connect as. An embedded database needs none; a server stand is
    * opened as one so the projector may write rows record users may not create. With a
-   * `namespace` the user is one defined on that namespace, otherwise a root user.
+   * `namespace` the user is one defined on that namespace, with a `namespace` and a `database`
+   * one defined on that database alone, otherwise a root user.
    */
   readonly credentials?: {
     readonly username: string
     readonly password: string
     readonly namespace?: string
+    readonly database?: string
   }
 }
+
+/** Where to connect and as whom, for a database whose schema another process applies. */
+export interface ConnectLocalDbOptions extends Omit<OpenLocalDbOptions, 'schema'> {
+  /**
+   * For a long-running process with no request to fail: a server connection that drops is tried
+   * again for as long as it takes, at most ten seconds apart, instead of the driver's five attempts
+   * (about a minute), after which it would stay closed for good.
+   */
+  readonly keepReconnecting?: boolean
+}
+
+/** How a connection that keeps reconnecting tries again: without end, ten seconds apart at most. */
+const KEEP_RECONNECTING = { attempts: -1, retryDelayMax: 10_000 } as const
 
 const INDEXED_DB = 'indxdb://'
 
@@ -113,24 +128,19 @@ export function applySchema(local: LocalDb, schema: string): ResultAsync<void, D
 }
 
 /**
- * Connects to a local database and brings its schema up to date before anything
- * reads from it. A schema the database already applied, the same text, is left alone, so an
- * opening does not run every definition again.
+ * Connects to a database and selects it, without touching its schema: for a process that reads
+ * and writes a database whose schema another process owns and applies, such as the worker beside
+ * the gateway. A connection that fails is closed again.
  */
-export function openLocalDb(options: OpenLocalDbOptions): ResultAsync<LocalDb, DataError> {
+export function connectLocalDb(options: ConnectLocalDbOptions): ResultAsync<LocalDb, DataError> {
   const db = new Surreal({ engines: options.engines })
 
-  const open = async (): Promise<LocalDb> => {
-    await db.connect(
-      options.url,
-      options.credentials ? { authentication: { ...options.credentials } } : undefined,
-    )
+  const connect = async (): Promise<LocalDb> => {
+    await db.connect(options.url, {
+      ...(options.credentials ? { authentication: { ...options.credentials } } : {}),
+      ...(options.keepReconnecting ? { reconnect: KEEP_RECONNECTING } : {}),
+    })
     await db.use({ namespace: options.namespace, database: options.database })
-    const [applied] = await db.query<[string | undefined]>(appliedSchemaStatement)
-
-    if (applied !== options.schema) {
-      await apply(db, options.schema)
-    }
 
     let closing: Promise<void> | undefined
     const close = (): Promise<void> => {
@@ -150,9 +160,36 @@ export function openLocalDb(options: OpenLocalDbOptions): ResultAsync<LocalDb, D
     }
   }
 
-  return ResultAsync.fromPromise(open(), (cause) => {
+  return ResultAsync.fromPromise(connect(), (cause) => {
     void db.close()
 
     return dataError('data:OPEN_FAILED', `could not open ${options.url}`, cause)
   })
+}
+
+/** Applies `schema` unless the database already applied that same text. */
+async function bringUp(db: Surreal, schema: string): Promise<void> {
+  const [applied] = await db.query<[string | undefined]>(appliedSchemaStatement)
+
+  if (applied !== schema) {
+    await apply(db, schema)
+  }
+}
+
+/**
+ * Connects to a local database and brings its schema up to date before anything
+ * reads from it. A schema the database already applied, the same text, is left alone, so an
+ * opening does not run every definition again.
+ */
+export function openLocalDb(options: OpenLocalDbOptions): ResultAsync<LocalDb, DataError> {
+  return connectLocalDb(options).andThen((local) =>
+    ResultAsync.fromPromise(
+      bringUp(local.db, options.schema).then(() => local),
+      (cause) => {
+        void local.close()
+
+        return dataError('data:OPEN_FAILED', `could not open ${options.url}`, cause)
+      },
+    ),
+  )
 }

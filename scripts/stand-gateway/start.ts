@@ -1,8 +1,9 @@
 /**
- * The two steps a stand's gateway starts with, whoever starts it (`cli.ts` for the manifest's
- * gateway apps, `scripts/dev/cli.ts` for `bun run dev`): the stand operator defines the gateway's
- * user on the stand's SurrealDB, then this process becomes the command that runs the gateway, with
- * the gateway's settings in its environment. It replaces itself rather than waiting on a child, so
+ * The two steps a stand's gateway or worker starts with, whoever starts it (`cli.ts` for the
+ * manifest's gateway apps, `scripts/stand-worker/cli.ts` for its worker apps, `scripts/dev/cli.ts`
+ * for `bun run dev`): the stand operator defines the stand's database users on its SurrealDB, then
+ * this process becomes the command that runs the gateway or the worker, with its settings in its
+ * environment. It replaces itself rather than waiting on a child, so
  * pm2 and the terminal hold the gateway (or turbo) itself: its signals, its exit code, its port.
  */
 
@@ -11,8 +12,11 @@ import { join } from 'node:path'
 
 import { operatorSettings, type Stand } from './settings.ts'
 
-/** Runs the stand operator against the stand's SurrealDB as its root; gives its exit code. */
-export function defineGatewayUser(stand: Stand, root: string): number {
+/**
+ * Runs the stand operator against the stand's SurrealDB as its root, which defines the gateway's
+ * and the worker's users; gives its exit code.
+ */
+export function defineStandUsers(stand: Pick<Stand, 'surreal'>, root: string): number {
   const result = spawnSync(process.execPath, [join(root, 'scripts', 'stand-operator.ts')], {
     // From the repository root, whose bunfig registers the `.surql` loader the operator needs.
     cwd: root,

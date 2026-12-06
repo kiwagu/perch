@@ -75,11 +75,8 @@ export const gatewayConfig = z.object({
 
 export type GatewayConfig = z.output<typeof gatewayConfig>
 
-/** The namespace every database of the application lives in. */
-export const NAMESPACE = 'app'
-
-/** The central database: accounts, and the server's copy of the regions. */
-export const DIRECTORY = 'directory'
+/** The namespace and the central database, as every process that opens them names them. */
+export { DIRECTORY, NAMESPACE } from '@workspace/data'
 
 /**
  * The path the front (`infra/dev/Caddyfile`) serves the gateway under and strips before it passes

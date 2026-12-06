@@ -6,5 +6,8 @@ export {
   operatorSettings,
   type Stand,
   standFrom,
+  standSchema,
+  type WorkerSettings,
+  workerSettings,
 } from './settings.ts'
-export { becomeCommand, defineGatewayUser } from './start.ts'
+export { becomeCommand, defineStandUsers } from './start.ts'
