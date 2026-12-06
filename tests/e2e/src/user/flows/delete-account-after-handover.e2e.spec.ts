@@ -27,6 +27,7 @@ test.describe('Hand an organisation over, then delete the account', { tag: '@ful
     anotherAccount,
   }) => {
     // Two accounts sign up, and the deletion signs device A out, which waits for its sync channel.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

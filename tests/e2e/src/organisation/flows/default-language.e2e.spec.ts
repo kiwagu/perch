@@ -30,6 +30,9 @@ test.describe("An invited account starts in its organisation's default language"
     page,
     freshDevices,
   }) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = {
       key: generate.tenantKey(),
       name: generate.organisationName(),

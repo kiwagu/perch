@@ -12,6 +12,7 @@ test.describe('Change the email in the settings', { tag: '@smoke' }, () => {
     page,
   }) => {
     // A sign-out waits for the sync channel first.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

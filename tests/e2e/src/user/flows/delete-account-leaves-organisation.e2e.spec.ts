@@ -25,6 +25,7 @@ test.describe("Delete an account that is a member of another account's organisat
     anotherAccount,
   }) => {
     // Two accounts sign up, and the deletion signs device A out, which waits for its sync channel.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

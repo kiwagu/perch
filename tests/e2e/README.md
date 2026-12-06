@@ -39,8 +39,11 @@ open the front at `E2E_BASE_URL` (https://localhost:5493 in the main checkout; a
 shifts the port), which `bun run test:e2e` sets from the mcproc manifest through `mcproc exec`; it
 serves the web app's production build (`apps/web/dist`, written by the launcher before each
 run; no dev server) and, under `/backend/`, the gateway on one origin. They read the mails the
-gateway sent from the stand's MailDev at `MAILBOX_URL` (http://127.0.0.1:1090 in the main
-checkout), which `mcproc exec` sets too. A test of the operator console appoints its operator as
+stand's worker sent from the stand's MailDev at `MAILBOX_URL` (http://127.0.0.1:1090 in the main
+checkout), which `mcproc exec` sets too. The gateway queues each mail as a job and the worker sends
+it at its next poll, up to 5 seconds later, so a test that waits for three or more mails starts
+with `test.slow()` and a comment saying so, as a test with any other long wait does: the 30 s
+default budget stays the detector of a hang. A test of the operator console appoints its operator as
 the host does, with the operator command against the stand's database at `SURREAL_URL`, which
 `mcproc exec` sets as well (`src/support/operators.ts`).
 
