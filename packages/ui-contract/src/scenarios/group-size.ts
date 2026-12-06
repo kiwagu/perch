@@ -119,8 +119,9 @@ const devicesOf = (count: number): string => `${count} device${count === 1 ? '' 
 /**
  * What the sizing step `step` says of the group of `devices` at the count's value `value`: its
  * size, or why it gives none. A step that lists no devices after its count, a list that is no
- * list, a letter counted wrongly and a size below one are problems; a count that is no number
- * gives no size and no problem here (its reference's own problem).
+ * list, a letter counted wrongly and a size below one are problems. A count that is no number
+ * (`value` undefined) gives no size; the check of its reference reports it, and the list is still
+ * judged here.
  */
 export function sizingOf(
   devices: Readonly<Record<string, string>>,
