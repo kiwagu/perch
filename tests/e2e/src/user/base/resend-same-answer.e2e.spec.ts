@@ -89,6 +89,10 @@ test.describe('Ask for a new verification link for any email', { tag: '@full' },
     })
 
     await test.step('4. Enter the other email into [user.verify-email.email-input] and click [user.verify-email.resend-button]', async () => {
+      // The other email's sign-up mail has to be in the mailbox before the resend is asked: the
+      // worker sends the mails due at a poll side by side, so a resend's mail asked before it
+      // arrived could come first and pass for the sign-up's.
+      await mailbox.next(data.otherEmail, 0)
       await page.getByTestId('user.verify-email.email-input').fill(data.otherEmail)
 
       const { answer } = await resend(page)

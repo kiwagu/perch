@@ -43,7 +43,10 @@ stand's worker sent from the stand's MailDev at `MAILBOX_URL` (http://127.0.0.1:
 checkout), which `mcproc exec` sets too. The gateway queues each mail as a job and the worker sends
 it at its next poll, up to 5 seconds later, so a test that waits for three or more mails starts
 with `test.slow()` and a comment saying so, as a test with any other long wait does: the 30 s
-default budget stays the detector of a hang. A test of the operator console appoints its operator as
+default budget stays the detector of a hang. The worker sends the mails due at a poll side by side,
+so two mails to one address may arrive in either order: a test reads a mail by its index only once
+every earlier mail to that address is in the mailbox (`mailbox.next(email, 0)` before the action
+that sends the next one). A test of the operator console appoints its operator as
 the host does, with the operator command against the stand's database at `SURREAL_URL`, which
 `mcproc exec` sets as well (`src/support/operators.ts`).
 
