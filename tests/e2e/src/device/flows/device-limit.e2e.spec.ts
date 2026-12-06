@@ -39,8 +39,8 @@ test.describe('Sign in past the number of devices an account may be signed in on
     })
 
     const deviceC =
-      await test.step('2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices', async () =>
-        signInDevicesCOnward(freshDevices, data))
+      await test.step('2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices: A and C onward', async () =>
+        signInDevicesCOnward(freshDevices, data, 'device/flows/device-limit'))
 
     await test.step('3. On device A, reload [screen:user.profile] and wait for [app-shell.sync-message] to carry [code:synced]', async () => {
       // Device A is seen again at its hello, before its welcome, so once it is synced device C is
