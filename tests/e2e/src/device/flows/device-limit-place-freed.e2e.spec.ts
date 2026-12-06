@@ -32,8 +32,8 @@ test.describe('Confirm a sign-in past the device limit once a place freed', {
       await syncSays(page)
     })
 
-    await test.step('2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices', async () => {
-      await signInDevicesCOnward(freshDevices, data)
+    await test.step('2. On devices C onward in turn, sign in with the same account and wait for [app-shell.sync-message] to carry [code:synced] on [screen:user.profile], until the account is signed in on [invariant:device-limit.limit] devices: A and C onward', async () => {
+      await signInDevicesCOnward(freshDevices, data, 'device/flows/device-limit-place-freed')
     })
 
     const deviceB = await freshDevices.open()

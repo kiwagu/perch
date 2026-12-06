@@ -1,8 +1,11 @@
 /**
  * An account at its limit of devices, and what a sign-in past it shows. The gateway keeps an
  * account signed in on as many devices at once as the contract's `device-limit` says, so a test
- * signs device A up and devices C onward in, in turn, before device B signs in past the limit. The
- * devices page lists the devices the earliest signed in first: device A, then C onward, then B.
+ * signs device A up and devices C onward in, in turn, before device B signs in past the limit. How
+ * many browsers that step signs in is the engine's reading of the step's count (`sizingBrowsersIn`):
+ * every device the count covers but device A, which signed up before it; never a number of the
+ * test. The devices page lists the devices the earliest
+ * signed in first: device A, then C onward, then B.
  */
 
 import type { Locator, Page } from '@playwright/test'
@@ -10,14 +13,12 @@ import type { Locator, Page } from '@playwright/test'
 import { CONTRACT_INVARIANTS, CONTRACT_ROUTES } from '@workspace/kernel'
 import type { SeedAccount } from '@workspace/seed/catalog'
 
+import { sizingBrowsersIn } from './cast-group'
 import { appReady, expect, type FreshDevices, signIn, syncSays } from './fixtures'
 import { SyncNetwork } from './network'
 
 /** The most devices one account may be signed in on at once, as the contract states it. */
 export const DEVICE_LIMIT = CONTRACT_INVARIANTS['device-limit'].limit
-
-/** Devices C onward: with device A, as many devices as an account may be signed in on at once. */
-const DEVICES_C_ONWARD = DEVICE_LIMIT - 1
 
 /**
  * The budget of a test that signs in one device more than the limit, each waiting for its sync
@@ -34,21 +35,26 @@ export interface DeviceC {
 }
 
 /**
- * Signs `account` in on devices C onward in turn, each through the sign-in page and synced on
- * `user.profile` before the next, until, with device A, the account is at its limit of devices.
- * Device C's sync socket goes through the test from the start, so the test can take it offline.
+ * Signs `account` in on devices C onward of the scenario `id` in turn, each through the sign-in
+ * page and synced on `user.profile` before the next: device C, then the others the sizing step's
+ * count covers, as many as the engine reads once device A has signed up (`sizingBrowsersIn`, which
+ * also holds the count to cover devices C onward and no other device but A), so that with
+ * device A the account is at its limit of devices. Device C's sync socket goes through
+ * the test from the start, so the test can take it offline.
  */
 export async function signInDevicesCOnward(
   devices: FreshDevices,
   account: SeedAccount,
+  id: string,
 ): Promise<DeviceC> {
+  const browsers = sizingBrowsersIn(id, { before: ['A'], from: 'C' })
   const page = await devices.open()
   const network = await SyncNetwork.attach(page)
 
   await signIn(page, account)
   await syncSays(page)
 
-  for (let signedIn = 1; signedIn < DEVICES_C_ONWARD; signedIn += 1) {
+  for (let signedIn = 1; signedIn < browsers; signedIn += 1) {
     const device = await devices.open()
 
     await signIn(device, account)
