@@ -45,7 +45,7 @@ async function harness() {
     return idSchemas.device_session.schema.parse(read?.session.id)
   }
   const resetLink = async (): Promise<string> => {
-    const seen = opened.outbox.to(ANN).length
+    const seen = (await opened.outbox.to(ANN)).length
 
     expect((await services.passwords.requestReset(ANN))._unsafeUnwrap()).toBe('asked')
 
@@ -133,7 +133,7 @@ describe('AccountPasswords', () => {
       await harness()
     const token = await resetLink()
 
-    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap().token
 
     const hash = (await passwords.hash(NEW_PASSWORD))._unsafeUnwrap()
 
@@ -188,7 +188,7 @@ describe('AccountPasswords', () => {
     const token = await resetLink()
     const laptop = await sessionOf(sessions.laptop)
 
-    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap().token
 
     expect(
       (await passwords.change(identity, laptop, 'Wrong-pass-1', NEW_PASSWORD))._unsafeUnwrap(),

@@ -6,14 +6,14 @@
  * command after `--`, run with the gateway's settings for that stand (`settings.ts`). Run it from
  * the repository root.
  *
- *   bun scripts/stand-gateway/cli.ts --surreal=8000 --gateway=5181 --front=5443 --smtp=1025 \
- *     --mail-from='Perch <no-reply@example.test>' --auth-secret=<secret> -- bun apps/gateway/src/index.ts
+ *   bun scripts/stand-gateway/cli.ts --surreal=8000 --gateway=5181 --front=5443 \
+ *     --auth-secret=<secret> -- bun apps/gateway/src/index.ts
  */
 
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { STAND_FLAGS } from './names.ts'
+import { GATEWAY_FLAGS } from './names.ts'
 import { gatewaySettings, standFrom } from './settings.ts'
 import { becomeCommand, defineStandUsers } from './start.ts'
 
@@ -36,7 +36,7 @@ const flags = (() => {
     return parseArgs({
       args: argv.slice(0, end),
       options: Object.fromEntries(
-        Object.values(STAND_FLAGS).map((flag) => [flag, { type: 'string' as const }]),
+        Object.values(GATEWAY_FLAGS).map((flag) => [flag, { type: 'string' as const }]),
       ),
       strict: true,
       allowPositionals: false,
@@ -45,7 +45,7 @@ const flags = (() => {
     return fail(error instanceof Error ? error.message : String(error))
   }
 })()
-const read = standFrom(STAND_FLAGS, (flag) => flags[flag])
+const read = standFrom(GATEWAY_FLAGS, (flag) => flags[flag])
 
 if ('problems' in read) {
   fail(read.problems.map((problem) => `--${problem}`).join('; '))

@@ -89,7 +89,7 @@ const CHANGES: readonly Change[] = [
     status: 200,
     keepsTheDevice: false,
     prepare: async (mounted) => {
-      const seen = mounted.outbox.to(ANN).length
+      const seen = (await mounted.outbox.to(ANN)).length
 
       expect(
         (
@@ -112,7 +112,7 @@ const CHANGES: readonly Change[] = [
     status: 200,
     keepsTheDevice: true,
     prepare: async (mounted, ann) => {
-      const token = (await mounted.emailChanges.ask(ann.identity, ANN, MOVED))._unsafeUnwrap()
+      const token = (await mounted.emailChanges.ask(ann.identity, ANN, MOVED))._unsafeUnwrap().token
 
       return () => mounted.route(postTo('/auth/confirm-email', { token }), FROM)
     },

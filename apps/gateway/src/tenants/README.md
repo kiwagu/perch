@@ -143,13 +143,13 @@ outlasts the auth port's `STARTING_LANGUAGE_BUDGET_MS` (250 ms) on the gateway's
 (`sign-up:STARTING_LANGUAGE_LATE`), whose reads still let each organisation's database go once
 they settle. Nothing is thrown, and no line names the email.
 
-`InvitationMails` (`invitations/`, an `InvitationMailer`) writes and sends the mail of an
-invitation: it starts at once and returns, never awaited, so the request that invited never waits
-for the mail server. It speaks the recipient's language: the one the
+`InvitationMails` (`invitations/`, an `InvitationMailer`) queues the mail of an invitation for the
+worker (`MailQueue`), which sends it only while the invitation is still kept with its token: it
+starts at once and returns, never awaited, so the request that invited never waits for it. It speaks the recipient's language: the one the
 settings of the account with the invited email name, or the one that account signed up in before
 it has settings; an email with no account gets its organisation's default language
 (`organisationLocale`, the same read), else English, whoever invited it. A language that could
-not be read sends nothing (`mail:LOCALE_UNREADABLE`) and an account gone between the two
+not be read queues nothing (`mail:LOCALE_UNREADABLE`) and an account gone between the two
 reads sends nothing either (`mail:SEND_FAILED`), never a mail in a guessed language. The mail
 greets no one by name and names no inviter (the recipient may have no account, and the name people
 see lives in the replicated profile, which mails do not read). A mail that did not go out is

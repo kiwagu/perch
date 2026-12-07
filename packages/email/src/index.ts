@@ -2,6 +2,8 @@ export {
   type AccountDeletedNoticeInput,
   renderAccountDeletedNotice,
 } from './account-deleted-notice.render'
+export { type AccountMail, accountMail } from './account-mail'
+export { renderAccountMail } from './account-mail.render'
 export { type ConfirmEmailMailInput, renderConfirmEmailMail } from './confirm-email-mail.render'
 export {
   type DeleteAccountMailInput,

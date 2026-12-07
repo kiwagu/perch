@@ -140,7 +140,8 @@ export async function resetPassword(
 
     // The link is judged again at its spending, on the clock as it is then: it may have been
     // spent, replaced or expired while the reset waited for the account.
-    const reset = await deps.passwords.reset(identity, token, hash.value)
+    const notice = await deps.mails.passwordChangedJob(identity)
+    const reset = await deps.passwords.reset(identity, token, hash.value, notice)
 
     if (reset.isErr()) {
       return internal()

@@ -82,8 +82,8 @@ describe('authHandler, the sign-up', () => {
       expect((await later)?.status).toBe(202)
       await outbox.next('ann@example.test')
       await outbox.next('bob@example.test')
-      expect(outbox.to('ann@example.test')).toHaveLength(1)
-      expect(outbox.to('bob@example.test')).toHaveLength(1)
+      expect(await outbox.to('ann@example.test')).toHaveLength(1)
+      expect(await outbox.to('bob@example.test')).toHaveLength(1)
     },
     REAL_SIGN_UPS_MS,
   )
@@ -213,7 +213,7 @@ describe('authHandler, the rules of a new password', () => {
 
     expect((await route(signUpRequest(ANN, 'abcdefghij'), FROM))?.status).toBe(400)
     expect(queries).toEqual([])
-    expect(outbox.to(ANN)).toEqual([])
+    expect(await outbox.to(ANN)).toEqual([])
     expect((await sessions.identityOf(ANN))._unsafeUnwrap()).toBeUndefined()
 
     // The same email signs up once its password keeps the rules.
@@ -349,8 +349,8 @@ describe('authHandler, the name of a sign-up', () => {
       )
     }
 
-    expect(outbox.to(ANN)).toHaveLength(1)
-    expect(outbox.to('bob@example.test')).toEqual([])
+    expect(await outbox.to(ANN)).toHaveLength(1)
+    expect(await outbox.to('bob@example.test')).toEqual([])
   })
 })
 

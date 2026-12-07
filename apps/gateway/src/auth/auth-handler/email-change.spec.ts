@@ -74,7 +74,7 @@ function asked(mounted: Mounted, account: SignedInAccount, email: string, from =
 
 /** Asks to change Ann's email to `email` and answers the token of the link mailed to it. */
 async function confirmationLink(mounted: Mounted, ann: SignedInAccount, email = NEW_EMAIL) {
-  const seen = mounted.outbox.to(email).length
+  const seen = (await mounted.outbox.to(email)).length
 
   expect((await asked(mounted, ann, email))?.status).toBe(202)
 
@@ -134,7 +134,7 @@ describe('authHandler, the request to change the email', () => {
     expect(mail.subject).toBe('Confirm your new email for Perch')
     expect(link.origin + link.pathname).toBe('http://localhost/confirm-email')
     // Bob's verification mail alone.
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
     // The account keeps its email until the link is opened.
     expect((await mounted.sessions.identityOf(ANN))._unsafeUnwrap()).toBe(ann.identity)
   })
@@ -144,7 +144,7 @@ describe('authHandler, the request to change the email', () => {
     const ann = await signedInOn(mounted, ANN, ['laptop'])
 
     expect((await asked(mounted, ann, ANN))?.status).toBe(202)
-    expect(mounted.outbox.to(ANN)).toHaveLength(1)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
   })
 
   it('refuses a wrong password with invalid-credentials, mailing nothing, and counts it as a failed sign-in', async () => {
@@ -154,7 +154,7 @@ describe('authHandler, the request to change the email', () => {
 
     expect(wrong?.status).toBe(400)
     expect(await wrong?.json()).toEqual({ code: 'invalid-credentials' })
-    expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+    expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
 
     // The rest of the email's failed sign-ins, spent by sign-ins.
     for (let n = 1; n < FAILED_SIGN_INS.limit; n += 1) {
@@ -197,7 +197,7 @@ describe('authHandler, the request to change the email', () => {
     expect((await asked(mounted, ann, longest))?.status).toBe(202)
     // The mail starts after the answer: wait for it, then count.
     await mounted.outbox.next(longest)
-    expect(mounted.outbox.to(longest)).toHaveLength(1)
+    expect(await mounted.outbox.to(longest)).toHaveLength(1)
   })
 
   it('takes the changes of an account the contract allows within its window; the next answers rate-limited and mails nothing', async () => {
@@ -220,7 +220,7 @@ describe('authHandler, the request to change the email', () => {
     expect(next?.status).toBe(429)
     expect(await next?.json()).toEqual({ code: 'rate-limited' })
     await mounted.outbox.next(`new-${limit - 1}@example.test`)
-    expect(mounted.outbox.to(`new-${limit}@example.test`)).toEqual([])
+    expect(await mounted.outbox.to(`new-${limit}@example.test`)).toEqual([])
     await mounted.clock.advance(windowMs)
     expect((await asked(mounted, ann, `new-${limit + 1}@example.test`))?.status).toBe(202)
   }, 30_000)
@@ -264,7 +264,7 @@ describe('authHandler, the request to change the email', () => {
 
       expect(refused?.status).toBe(400)
       expect(await refused?.json()).toEqual({ code: 'invalid-credentials' })
-      expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+      expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
       // That last failure spent the account's failed sign-ins.
       expect(
         (await mounted.route(signInRequest(ANN, PASSWORD, 'desk'), freshAddress()))?.status,
@@ -321,7 +321,7 @@ describe('authHandler, the confirmation of a new email', () => {
     await annsLink(mounted.outbox)
 
     const identity = await mounted.annsId()
-    const token = (await mounted.emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap()
+    const token = (await mounted.emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap().token
 
     expect(await verifiedOf(mounted, ANN)).toBe(false)
     expect((await mounted.route(confirm(token, { device: 'kiosk' }), FROM))?.status).toBe(200)
@@ -357,7 +357,7 @@ describe('authHandler, the confirmation of a new email', () => {
 
     expect(notice.html).not.toContain('<a')
     expect(notice.text).not.toMatch(/https?:/)
-    expect(mounted.outbox.to(NEW_EMAIL)).toHaveLength(1)
+    expect(await mounted.outbox.to(NEW_EMAIL)).toHaveLength(1)
   })
 
   it("asks the account's profile to follow its new email once the email changed, and only then", async () => {
@@ -385,7 +385,7 @@ describe('authHandler, the confirmation of a new email', () => {
     expect(await again?.json()).toEqual({ code: 'link-invalid' })
     // The verification mail, then one notice.
     await mounted.outbox.next(ANN, 1)
-    expect(mounted.outbox.to(ANN)).toHaveLength(2)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(2)
   })
 
   it('changes the email once when one link is opened twice at once', async () => {
@@ -477,7 +477,9 @@ describe('authHandler, the confirmation of a new email', () => {
     const mounted = await mountedOnRealAuth()
     const ann = await signedInOn(mounted, ANN, ['laptop'])
     const token = await confirmationLink(mounted, ann)
-    const verification = linkToken(mounted.outbox.to(ANN)[0] ?? expect.unreachable('a mail'))
+    const verification = linkToken(
+      (await mounted.outbox.to(ANN))[0] ?? expect.unreachable('a mail'),
+    )
     const [header, payload] = token.split('.')
 
     for (const forged of ['not-a-token', verification, `${header}.${payload}.c2lnbmF0dXJl`]) {
@@ -571,7 +573,7 @@ describe('authHandler, a change of the email and what runs beside it', () => {
     })
 
     expect(pending).toEqual([])
-    expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+    expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
   }, 30_000)
 
   it('answers link-expired to a link that expired while the confirmation waited for the account', async () => {

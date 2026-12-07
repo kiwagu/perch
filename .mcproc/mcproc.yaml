@@ -21,11 +21,11 @@ vars:
   gateway_e2e: '{{ 5191 + slot * 100 }}'    # the e2e gateway
   front: '{{ 5443 + slot * 100 }}'          # Caddy of the dev stand
   front_e2e: '{{ 5493 + slot * 100 }}'      # Caddy of the e2e stand
-  maildev_smtp: '{{ 1025 + slot * 100 }}'      # MailDev of the dev stand: the gateway's SMTP
+  maildev_smtp: '{{ 1025 + slot * 100 }}'      # MailDev of the dev stand: the worker's SMTP
   maildev_web: '{{ 1080 + slot * 100 }}'       # MailDev of the dev stand: its web UI and REST API
-  maildev_smtp_e2e: '{{ 1035 + slot * 100 }}'  # MailDev of the e2e stand: the gateway's SMTP
+  maildev_smtp_e2e: '{{ 1035 + slot * 100 }}'  # MailDev of the e2e stand: the worker's SMTP
   maildev_web_e2e: '{{ 1090 + slot * 100 }}'   # MailDev of the e2e stand: the REST API the suites read
-  # the From of the stands' mails; a deployment sets its own GATEWAY_MAIL_FROM
+  # the From of the stands' mails; a deployment sets its own WORKER_MAIL_FROM
   stand_mail_from: 'Perch <no-reply@example.test>'
   # both fronts serve the UI manifest at /ui-manifest/; '0' answers 404 there instead
   ui_manifest: '1'
@@ -55,10 +55,8 @@ exec:
     # own on that stand with the same secret and front origin
     GATEWAY_AUTH_SECRET: '{{ stand_auth_secret }}'
     GATEWAY_PUBLIC_URL: 'https://localhost:{{ front_e2e }}'
-    # the e2e stand's mail server, which the smoke's and the load test's own gateways send to, and
-    # the mailboxes the suites, the smoke, the load test and the seed read the links from
-    GATEWAY_SMTP_URL: 'smtp://127.0.0.1:{{ maildev_smtp_e2e }}'
-    GATEWAY_MAIL_FROM: '{{ stand_mail_from }}'
+    # the mailboxes the suites, the smoke, the load test and the seed read the links from: the
+    # stands' workers send the mails their gateways queue there
     MAILBOX_URL: 'http://127.0.0.1:{{ maildev_web_e2e }}'
     MAILBOX_DEV_URL: 'http://127.0.0.1:{{ maildev_web }}'
 apps:
@@ -92,7 +90,7 @@ apps:
     containers: ['{{ project }}-surrealdb-e2e']
   maildev-dev:
     description: >-
-      MailDev 2.2.1, the dev stand's mailbox: the gateway sends to its SMTP on
+      MailDev 2.2.1, the dev stand's mailbox: the worker sends to its SMTP on
       127.0.0.1:{{ maildev_smtp }}, and its web UI at http://127.0.0.1:{{ maildev_web }} shows every
       mail (open a verification link from there). Mails are gone when it stops.
     kind: server
@@ -109,7 +107,7 @@ apps:
     watch_delay: 1000
   maildev-e2e:
     description: >-
-      MailDev 2.2.1, the e2e stand's mailbox: the gateway-e2e sends to its SMTP on
+      MailDev 2.2.1, the e2e stand's mailbox: the worker-e2e sends to its SMTP on
       127.0.0.1:{{ maildev_smtp_e2e }}; the e2e tests, the smoke, the load test and the seed's suite
       read the links through its REST API at http://127.0.0.1:{{ maildev_web_e2e }}. Every start
       begins with no mail.
@@ -154,8 +152,7 @@ apps:
     # the gateway's user on the stand first; root `bun run dev` starts the gateway the same way
     run: >-
       exec bun scripts/stand-gateway/cli.ts --surreal={{ surreal_dev }} --gateway={{ gateway }}
-      --front={{ front }} --smtp={{ maildev_smtp }} --mail-from='{{ stand_mail_from }}'
-      --auth-secret={{ stand_auth_secret }} -- bun apps/gateway/src/index.ts
+      --front={{ front }} --auth-secret={{ stand_auth_secret }} -- bun apps/gateway/src/index.ts
     port: '{{ gateway }}'
     url: http://127.0.0.1:{{ gateway }}/health
     memory: 256M
@@ -171,8 +168,10 @@ apps:
       - packages/email/src
       - packages/i18n/src
       - packages/ids/src
+      - packages/jobs/src
       - packages/kernel/src
       - packages/logger/src
+      - packages/notifications/src
       - packages/replica/src
       - packages/zod/src
     ignore_watch: &gateway-ignored ['**/*.spec.ts', '**/__fixtures__/**']
@@ -180,7 +179,6 @@ apps:
     pm2: &gateway-pm2 { exp_backoff_restart_delay: 200 }
     depends_on:
       - { app: surrealdb-dev, condition: ready, timeout: 120 }
-      - { app: maildev-dev, condition: ready, timeout: 60 }
   gateway-e2e:
     description: >-
       The gateway on 127.0.0.1:{{ gateway_e2e }} for the e2e runs, the only client of the
@@ -189,8 +187,7 @@ apps:
     kind: server
     run: >-
       exec bun scripts/stand-gateway/cli.ts --surreal={{ surreal_e2e }} --gateway={{ gateway_e2e }}
-      --front={{ front_e2e }} --smtp={{ maildev_smtp_e2e }} --mail-from='{{ stand_mail_from }}'
-      --auth-secret={{ stand_auth_secret }} -- bun apps/gateway/src/index.ts
+      --front={{ front_e2e }} --auth-secret={{ stand_auth_secret }} -- bun apps/gateway/src/index.ts
     port: '{{ gateway_e2e }}'
     url: http://127.0.0.1:{{ gateway_e2e }}/health
     memory: 256M
@@ -201,7 +198,6 @@ apps:
     pm2: *gateway-pm2
     depends_on:
       - { app: surrealdb-e2e, condition: ready, timeout: 120 }
-      - { app: maildev-e2e, condition: ready, timeout: 60 }
   worker:
     description: >-
       The jobs worker of the dev stand: runs the background jobs of the dev SurrealDB's directory
@@ -212,17 +208,21 @@ apps:
     # the stand's values become the worker's settings in scripts/stand-worker/, which defines the
     # stand's database users first, as the gateway's launcher does
     run: >-
-      exec bun scripts/stand-worker/cli.ts --surreal={{ surreal_dev }} -- bun apps/worker/src/index.ts
+      exec bun scripts/stand-worker/cli.ts --surreal={{ surreal_dev }} --smtp={{ maildev_smtp }}
+      --mail-from='{{ stand_mail_from }}' -- bun apps/worker/src/index.ts
     memory: 192M
     # pm2 restarts the worker on a change of its sources or of a workspace package it imports
     watch: &worker-sources
       - apps/worker/src
       - database/schema
       - packages/data/src
+      - packages/email/src
+      - packages/i18n/src
       - packages/ids/src
       - packages/jobs/src
       - packages/kernel/src
       - packages/logger/src
+      - packages/notifications/src
       - packages/replica/src
       - packages/zod/src
     ignore_watch: *gateway-ignored
@@ -230,9 +230,11 @@ apps:
     # pm2 restarts it with a growing delay, as the gateway, and waits 15 s before it kills a
     # stopping worker: the worker waits up to 10 s for its attempts and their endings
     pm2: &worker-pm2 { exp_backoff_restart_delay: 200, kill_timeout: 15000 }
-    # it does not wait for the gateway: it waits for the schema itself
+    # it does not wait for the gateway: it waits for the schema itself; it checks its mail server
+    # at start
     depends_on:
       - { app: surrealdb-dev, condition: ready, timeout: 120 }
+      - { app: maildev-dev, condition: ready, timeout: 60 }
   worker-e2e:
     description: >-
       The jobs worker of the e2e stand, run by pm2 from its entry as a deployment runs it, on the
@@ -240,7 +242,8 @@ apps:
       its sources.
     kind: worker
     run: >-
-      exec bun scripts/stand-worker/cli.ts --surreal={{ surreal_e2e }} -- bun apps/worker/src/index.ts
+      exec bun scripts/stand-worker/cli.ts --surreal={{ surreal_e2e }} --smtp={{ maildev_smtp_e2e }}
+      --mail-from='{{ stand_mail_from }}' -- bun apps/worker/src/index.ts
     memory: 192M
     watch: *worker-sources
     ignore_watch: *gateway-ignored
@@ -248,6 +251,7 @@ apps:
     pm2: *worker-pm2
     depends_on:
       - { app: surrealdb-e2e, condition: ready, timeout: 120 }
+      - { app: maildev-e2e, condition: ready, timeout: 60 }
   caddy-dev:
     description: >-
       Caddy on https://localhost:{{ front }}: the web app's development build from
@@ -296,7 +300,8 @@ apps:
     containers: ['{{ project }}-caddy-e2e']
     depends_on: [gateway-e2e]
 # dev: the whole dev stand under pm2. services: its dedicated services alone, for the Bun dev
-# scripts that root `bun run dev` runs in the foreground (the gateway and the web watcher); none
+# scripts that root `bun run dev` runs in the foreground (the gateway, the worker and the web
+# watcher); none
 # of them depends on those scripts, since a start brings an app's dependencies up first.
 profiles:
   dev: [surrealdb-dev, maildev-dev, gateway, worker, web, caddy-dev]

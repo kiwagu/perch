@@ -13,6 +13,7 @@ import type { DevScript } from './mcproc.ts'
 /** The workspace of each dev script the preflight is about. */
 export const DEV_WORKSPACES: Readonly<Record<DevScript, string>> = {
   gateway: '@workspace/gateway',
+  worker: '@workspace/worker',
   web: '@workspace/web',
 }
 
@@ -41,7 +42,13 @@ export function selectedScripts(
   const starts = (workspace: string): boolean =>
     parsed.data.tasks.some((task) => task.package === workspace && task.command !== NO_SCRIPT)
 
-  return { runs: { gateway: starts(DEV_WORKSPACES.gateway), web: starts(DEV_WORKSPACES.web) } }
+  return {
+    runs: {
+      gateway: starts(DEV_WORKSPACES.gateway),
+      worker: starts(DEV_WORKSPACES.worker),
+      web: starts(DEV_WORKSPACES.web),
+    },
+  }
 }
 
 /** turbo's arguments for a dry run of `args` (`run <task> ...`), which prints its tasks as JSON. */

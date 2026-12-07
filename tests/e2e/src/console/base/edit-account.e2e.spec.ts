@@ -37,6 +37,7 @@ test.describe('Rename an account and change its email from its card', { tag: '@f
     freshDevice,
   }) => {
     // Two accounts sign up, each waiting for its sync channel.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

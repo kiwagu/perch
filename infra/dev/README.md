@@ -78,7 +78,8 @@ every mail the stand's gateway sends lands there, for people and the suites to r
   given to both gateway apps and to `mcproc exec`, for the local stands only; a real deployment
   sets a secret of its own (`openssl rand -hex 32`, at least 32 characters). Each gateway app
   also gets its own front's origin as `GATEWAY_PUBLIC_URL`, and `mcproc exec` the e2e front's.
-  Each gateway app's `GATEWAY_SMTP_URL` points at its own stand's MailDev
-  (`smtp://127.0.0.1:1025` for the dev stand, `smtp://127.0.0.1:1035` for the e2e stand), and
-  `GATEWAY_MAIL_FROM` is the manifest's `stand_mail_from` (`Perch <no-reply@example.test>`), a
-  literal for the local stands only; a real deployment sets its own mail server and From.
+  The gateway knows no mail server: each worker app's `WORKER_SMTP_URL` points at its own
+  stand's MailDev (`smtp://127.0.0.1:1025` for the dev stand, `smtp://127.0.0.1:1035` for the e2e
+  stand), and `WORKER_MAIL_FROM` is the manifest's `stand_mail_from` (`Perch
+  <no-reply@example.test>`), a literal for the local stands only; a real deployment sets its own
+  mail server and From for its worker.

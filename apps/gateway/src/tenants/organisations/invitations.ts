@@ -76,6 +76,7 @@ export class OrganisationInvitations {
             .andThen(() => this.#pending.replace({ tenant: current, email, role, inviter: actor }))
             .map((invitation) => {
               this.#mailer.invite({
+                invitation: invitation.id,
                 email: invitation.email,
                 organisation: current.name,
                 role: invitation.role,

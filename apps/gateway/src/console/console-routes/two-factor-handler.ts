@@ -55,7 +55,9 @@ export function twoFactorHandler(options: ConsoleRoutesOptions) {
       }
 
       return options.turns.run(identity, async () => {
-        const reset = await options.twoFactors.reset(identity, body.data.factor)
+        // The notice of the reset commits with it, or not at all.
+        const notice = await options.mails.twoFactorRemovedJob(identity)
+        const reset = await options.twoFactors.reset(identity, body.data.factor, notice)
 
         if (reset.isErr()) {
           return failed(reset.error)
@@ -70,7 +72,6 @@ export function twoFactorHandler(options: ConsoleRoutesOptions) {
         }
 
         await options.connections.close(identity, undefined, CLOSE.revoked)
-        options.mails.twoFactorRemoved(identity)
 
         return actionDone()
       })

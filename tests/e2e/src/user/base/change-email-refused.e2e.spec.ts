@@ -11,6 +11,7 @@ test.describe('Ask to change the email with a wrong password, and to an email th
     page,
   }) => {
     // A sign-out waits for the sync channel first.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

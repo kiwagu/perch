@@ -384,6 +384,7 @@ describe('OrganisationInvitations', () => {
       })
       expect(mailed).toEqual([
         {
+          invitation: view.id,
           email: dan.email,
           organisation: 'Acme',
           role: CONTRACT_ROLES.admin,
@@ -410,8 +411,8 @@ describe('OrganisationInvitations', () => {
       expect(Object.keys(withAccount).sort()).toEqual(Object.keys(without).sort())
       expect(withAccount.id).toMatch(/^inv_/)
       expect(mailed.map((mail) => Object.keys(mail).sort())).toEqual([
-        ['email', 'key', 'organisation', 'role', 'token'],
-        ['email', 'key', 'organisation', 'role', 'token'],
+        ['email', 'invitation', 'key', 'organisation', 'role', 'token'],
+        ['email', 'invitation', 'key', 'organisation', 'role', 'token'],
       ])
       expect(mailed.map((mail) => mail.key)).toEqual(['acme', 'acme'])
       expect(

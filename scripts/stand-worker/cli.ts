@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 /**
- * Starts a local stand's worker, as the mcproc manifest's worker apps run it: the port of the
- * stand's SurrealDB comes in as a flag (from the manifest's vars, resolved for this checkout's
- * slot), the stand operator defines the stand's database users on it, the worker's among them, and
+ * Starts a local stand's worker, as the mcproc manifest's worker apps run it: the ports of the
+ * stand's SurrealDB and of its MailDev's SMTP, and the From of its mails, come in as flags (from the
+ * manifest's vars, resolved for this checkout's slot), the stand operator defines the stand's database users on it, the worker's among them, and
  * this process then becomes the command after `--`, run with the worker's settings for that stand
  * (`workerSettings`). The worker does not wait for the gateway: on an empty database it waits for
  * the gateway's schema itself. Run it from the repository root.
  *
- *   bun scripts/stand-worker/cli.ts --surreal=8000 -- bun apps/worker/src/index.ts
+ *   bun scripts/stand-worker/cli.ts --surreal=8000 --smtp=1025 \
+ *     --mail-from='Perch <no-reply@example.test>' -- bun apps/worker/src/index.ts
  */
 
 import { fileURLToPath } from 'node:url'
@@ -16,8 +17,8 @@ import { parseArgs } from 'node:util'
 import {
   becomeCommand,
   defineStandUsers,
-  STAND_FLAGS,
-  standSchema,
+  standFrom,
+  WORKER_FLAGS,
   workerSettings,
 } from '../stand-gateway/index.ts'
 
@@ -39,7 +40,9 @@ const flags = (() => {
   try {
     return parseArgs({
       args: argv.slice(0, end),
-      options: { [STAND_FLAGS.surreal]: { type: 'string' } },
+      options: Object.fromEntries(
+        Object.values(WORKER_FLAGS).map((flag) => [flag, { type: 'string' as const }]),
+      ),
       strict: true,
       allowPositionals: false,
     }).values
@@ -47,14 +50,14 @@ const flags = (() => {
     return fail(error instanceof Error ? error.message : String(error))
   }
 })()
-const read = standSchema.pick({ surreal: true }).safeParse({ surreal: flags[STAND_FLAGS.surreal] })
+const read = standFrom(WORKER_FLAGS, (flag) => flags[flag])
 
-if (!read.success) {
-  fail(`--${STAND_FLAGS.surreal}: ${read.error.issues.map((issue) => issue.message).join('; ')}`)
+if ('problems' in read) {
+  fail(read.problems.map((problem) => `--${problem}`).join('; '))
 }
 
-if (defineStandUsers(read.data, root) !== 0) {
+if (defineStandUsers(read.stand, root) !== 0) {
   process.exit(1)
 }
 
-fail(becomeCommand(command, { ...process.env, ...workerSettings(read.data) }))
+fail(becomeCommand(command, { ...process.env, ...workerSettings(read.stand) }))

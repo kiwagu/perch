@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { nodeEngines } from '@workspace/data/engines/node'
+import { openTestDb } from '@workspace/data/testing'
+import { SurrealJobStore } from '@workspace/jobs/adapters'
 import { createLogger } from '@workspace/logger'
 import { manualClock } from '@workspace/replica/testing'
 
-import { createWorkerRoot, type WorkerRoot } from './root'
+import { Outbox } from '../mail/__fixtures__/outbox'
+
+import { createWorkerRoot, type WorkerRoot, workerHandlers } from './root'
 
 const roots: WorkerRoot[] = []
 
@@ -27,6 +31,7 @@ describe('the worker root', () => {
         url: 'mem://',
         namespace: 'app',
         database: 'directory',
+        mail: new Outbox(),
         clock,
         log,
       })
@@ -53,5 +58,23 @@ describe('the worker root', () => {
     await root.close()
 
     expect(await started).toBe('closed')
+  })
+
+  it('runs the purge of finished jobs and the mails sent to an address', async () => {
+    const db = (await openTestDb())._unsafeUnwrap()
+
+    try {
+      const handlers = workerHandlers({
+        store: new SurrealJobStore({ db }),
+        db,
+        mail: new Outbox(),
+        clock: manualClock(0),
+        log: createLogger('worker-spec', { level: 'silent' }),
+      })
+
+      expect(handlers.kinds()).toEqual(['jobs.purge', 'send.email'])
+    } finally {
+      await db.close()
+    }
   })
 })

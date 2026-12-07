@@ -114,10 +114,10 @@ async function furnish(opened: OpenedAuth, email: string): Promise<Furnished> {
 
   await auth.api.generatePasskeyRegistrationOptions({ headers: laptop })
   await local.db.query(passkeyRowStatement, { key: passkeyIdFactory.create(), identity })
-  ;(await emailChanges.ask(identity, email, `new.${email}`))._unsafeUnwrap()
+  ;(await emailChanges.ask(identity, email, `new.${email}`))._unsafeUnwrap().token
   ;(await accountDeletions.ask(identity))._unsafeUnwrap()
 
-  const mails = outbox.to(email).length
+  const mails = (await outbox.to(email)).length
 
   expect((await passwords.requestReset(email))._unsafeUnwrap()).toBe('asked')
   await outbox.next(email, mails)

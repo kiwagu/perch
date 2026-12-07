@@ -64,7 +64,7 @@ async function liveSessions(mounted: Mounted, identity: string): Promise<unknown
 
 /** Moves the email of `identity` from `from` to `to` through the link of a confirmation. */
 async function moved(mounted: Mounted, identity: IdentityId, from: string, to: string) {
-  const token = (await mounted.emailChanges.ask(identity, from, to))._unsafeUnwrap()
+  const token = (await mounted.emailChanges.ask(identity, from, to))._unsafeUnwrap().token
 
   expect((await mounted.route(postTo('/auth/confirm-email', { token }), FROM))?.status).toBe(200)
 }
@@ -82,7 +82,7 @@ function withHeaders(request: Request, set: Readonly<Record<string, string>>): R
 
 /** Asks for a reset mail to `email` and answers the token of its link. */
 async function resetLink(mounted: Mounted, email: string): Promise<string> {
-  const seen = mounted.outbox.to(email).length
+  const seen = (await mounted.outbox.to(email)).length
   const answer = await pastFloor(
     mounted.clock,
     mounted.route(postTo('/auth/request-password-reset', { email }), FROM),
@@ -99,7 +99,7 @@ describe('authHandler, a sign-in and what runs beside it', () => {
     const queries = heldQueries()
     const mounted = await mountedOnRealAuth({ directory: queries.directory })
     const bob = await signedInOn(mounted, BOB, ['laptop'])
-    const change = (await mounted.emailChanges.ask(bob.identity, BOB, MOVED))._unsafeUnwrap()
+    const change = (await mounted.emailChanges.ask(bob.identity, BOB, MOVED))._unsafeUnwrap().token
     const lookup = queries.hold(isAccountLookup)
     const insert = queries.hold(isSessionInsert)
     // No account has the email yet: Bob only asked to move to it.

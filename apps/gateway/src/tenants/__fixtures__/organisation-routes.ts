@@ -119,7 +119,7 @@ export async function answer(
   return { status: response.status, body }
 }
 
-async function openRoot(outbox: Outbox, clock: ManualClock): Promise<GatewayRoot> {
+async function openRoot(clock: ManualClock): Promise<{ root: GatewayRoot; outbox: Outbox }> {
   const root = (
     await createGatewayRoot({
       engines: nodeEngines(),
@@ -127,14 +127,14 @@ async function openRoot(outbox: Outbox, clock: ManualClock): Promise<GatewayRoot
       clock,
       authSecret: AUTH_SECRET,
       publicUrl: 'http://localhost',
-      mail: outbox,
     })
   )._unsafeUnwrap()
+  const outbox = new Outbox(root.local)
 
   mailsOf(root.auth, outbox, root.sessions)
   cleanups.push(() => root.close())
 
-  return root
+  return { root, outbox }
 }
 
 /**
@@ -174,9 +174,8 @@ async function pastFloors<T>(floor: ManualClock, answered: Promise<T>): Promise<
  * `invitations` (the organisation routes and the invitation routes) leave it to the test.
  */
 export async function harness() {
-  const outbox = new Outbox()
   const time = manualClock()
-  const root = await openRoot(outbox, time)
+  const { root, outbox } = await openRoot(time)
   const clock = manualClock(1_000)
   const floor = manualClock(1_000)
   const limits = new RequestLimits({ clock })

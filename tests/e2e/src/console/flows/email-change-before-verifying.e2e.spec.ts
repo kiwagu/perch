@@ -23,6 +23,7 @@ test.describe('Change the email of an account that never signed in', { tag: '@fu
     freshDevice,
   }) => {
     // Two accounts sign up, the operator waiting for its sync channel, and device B signs in.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

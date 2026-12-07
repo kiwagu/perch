@@ -10,6 +10,8 @@
 -- given for a password step of the old password is taken no more. Answers `{ outcome, ended }`:
 -- `changed` with, for each session it marked, its device and whether it was live until now. A
 -- failure of any write leaves all of them undone.
+-- With the change, the job of its notice $job is queued (`fn::job_enqueue`; NONE queues nothing), so
+-- the notice goes out once, with the change or not at all.
 BEGIN TRANSACTION;
 LET $live = (
   SELECT VALUE id
@@ -68,6 +70,7 @@ IF $outcome = 'changed' {
   DELETE verification WHERE identifier = string::concat('change-email:', $identity) RETURN NONE;
   DELETE verification WHERE identifier = string::concat('delete-account:', $identity) RETURN NONE;
   fn::two_factor_challenges_end($identity);
+  fn::job_enqueue($job);
 };
 RETURN { outcome: $outcome, ended: $ended };
 COMMIT TRANSACTION;

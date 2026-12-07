@@ -21,6 +21,7 @@ import {
   WORKER_USER,
 } from '../__fixtures__/stand-database'
 import { tcpProxy } from '../__fixtures__/tcp-proxy'
+import { Outbox } from '../mail/__fixtures__/outbox'
 
 import { createWorkerRoot, type WorkerRoot, type WorkerRootOptions } from './root'
 
@@ -71,6 +72,7 @@ async function worker(clock: ManualClock, handlers?: JobHandlers, url = standUrl
     credentials: WORKER_USER,
     namespace: SPEC_NAMESPACE,
     database: SPEC_DATABASE,
+    mail: new Outbox(),
     clock,
     log,
     ...(handlers === undefined ? {} : { handlers: () => handlers }),

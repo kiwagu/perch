@@ -39,6 +39,13 @@ builds one over its own connection.
   keeps nothing when the attempt no longer holds the job, and inserts the children unless their
   key's row exists), the lost jobs (`job_status_lease_until`), the seed, the purge
   (`job_status_finished_at`) and the check that the table holds every field it uses.
+  `jobDraftRow(draft)` is a draft as a row of `job`, the one shape every insert of a draft takes.
+  A source that writes a job passes it as `$job` to its own transaction's statement, which calls
+  the schema's `fn::job_enqueue($job)` in the branch that makes its change, so the job commits
+  with the change or not at all and a statement run again adds nothing; `NONE` inserts nothing. A
+  job about an account names it as its payload's `identity`; the table keeps it beside the payload
+  as the column `identity` (index `job_identity`), which the account's teardown deletes its jobs
+  by.
 
 - `./testing`: `insertJobs(db, rows)`, `readJob(db, id)` and `jobKeys(db, kind)`, the `job` rows
   specs of the jobs and of their workers write and read directly.
@@ -47,6 +54,7 @@ builds one over its own connection.
 
 - `bun run test`, `bun run typecheck`, `bun run lint`: the specs run the store on an embedded
   database.
-- `bun run test:db`: the store on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
+- `bun run test:db` (one file at a time: the suites share one namespace of the stand): the store
+  and a source's enqueue on the stand's SurrealDB at `SURREAL_URL` (set by `bun run test:db`
   at the repository root), as a user of one database with the worker's role: index use, two
   connections claiming and ending at once.
