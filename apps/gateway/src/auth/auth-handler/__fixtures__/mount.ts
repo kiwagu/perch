@@ -226,10 +226,10 @@ export const noAccounts: Pick<
   teardown: { addressee: notHere, remove: notHere },
   mails: {
     confirmEmail: () => undefined,
-    passwordChanged: () => undefined,
-    emailChanged: () => undefined,
-    deleteAccount: () => undefined,
-    accountDeleted: () => undefined,
+    passwordChangedJob: () => Promise.resolve(undefined),
+    emailChangedJob: () => Promise.resolve(undefined),
+    deleteAccountJob: () => Promise.resolve(undefined),
+    accountDeletedJob: () => undefined,
   },
   profiles: { queue: () => undefined },
   startingLanguage: noStartingLanguage,
@@ -451,10 +451,10 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
     },
     teardown: {
       addressee: (identity) => teardown.addressee(identity),
-      remove: (identity) => {
+      remove: (identity, notice) => {
         steps.push('rows removed')
 
-        return teardown.remove(identity)
+        return teardown.remove(identity, notice)
       },
     },
     profiles: {
@@ -530,7 +530,7 @@ export async function annsLink(outbox: Outbox, email = ANN): Promise<string> {
     throw new Error('the outbox is not of a mount the fixture opened')
   }
 
-  const seen = outbox.to(email).length
+  const seen = (await outbox.to(email)).length
 
   await auth.api.signUpEmail({
     body: { name: 'Ann', email, password: PASSWORD, locale: 'en' },

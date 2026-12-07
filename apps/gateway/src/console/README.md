@@ -103,8 +103,8 @@ never wait on each other in a circle.
   nothing changed); once the departure is allowed, and before it writes anything, whom the notice
   goes to is read, every session of the account ends and its sockets close with 4001; then it
   leaves its organisations (one it alone belongs to goes with it), its own rows are removed
-  (`AccountTeardown.remove`) and its sockets close with 4001 once more; once it is gone the notice
-  starts to the email it had. One that failed part way is completed by asking for it again.
+  (`AccountTeardown.remove`, which removes every job about the account and queues the notice to
+  the email it had in the same step) and its sockets close with 4001 once more. One that failed part way is completed by asking for it again.
 - A ban and a sign-out everywhere (`ban-handlers.ts`) close the account's sockets only once what
   ended its sessions committed, still in its turn: 4004 (`CLOSE.banned`) after a ban, 4001
   (`CLOSE.revoked`) after a sign-out everywhere, which ends the sessions as the account's own
@@ -112,10 +112,11 @@ never wait on each other in a circle.
 - A reset of the second factor (`two-factor-handler.ts`) takes the key of the two-factor row the
   card showed when its button was pressed; in the account's turn it is written in one step
   (`AccountTwoFactors.reset`), so a factor that is off or is another answers 409
-  `two-factor-changed` with nothing changed and nothing sent. Once it committed, still in the turn,
-  the account's sockets close with 4001 (`CLOSE.revoked`), as after a sign-out everywhere, and the
-  notice starts to its email in its language, linking to the screen that asks for a new password
-  (`AccountMails.twoFactorRemoved`).
+  `two-factor-changed` with nothing changed and nothing queued. The notice to its email in its
+  language, linking to the screen that asks for a new password (`AccountMails.twoFactorRemovedJob`),
+  is queued for the worker in that same step, so it goes out with the reset or not at all. Once it
+  committed, still in the turn, the account's sockets close with 4001 (`CLOSE.revoked`), as after a
+  sign-out everywhere.
 
 A ban, a sign-out, a reset of the second factor and a removal of the operator's own account are
 refused before its turn is asked for and before anything is written.

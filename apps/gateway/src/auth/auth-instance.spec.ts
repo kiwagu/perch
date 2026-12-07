@@ -158,8 +158,8 @@ describe('createAuthInstance', () => {
     await signUp('longest@example.test', passwordOfLength(PASSWORD_LENGTH.max))
     await outbox.next('shortest@example.test')
     await outbox.next('longest@example.test')
-    expect(outbox.to('short@example.test')).toEqual([])
-    expect(outbox.to('long@example.test')).toEqual([])
+    expect(await outbox.to('short@example.test')).toEqual([])
+    expect(await outbox.to('long@example.test')).toEqual([])
   })
 
   it('binds the device and its label to the session row at sign-up', async () => {
@@ -618,7 +618,7 @@ describe('createAuthInstance', () => {
 
     expect([taken.token, fresh.token]).toEqual([null, null])
     expect(taken.user.email).toBe('ann@example.test')
-    expect(outbox.to('ann@example.test')).toHaveLength(1)
+    expect(await outbox.to('ann@example.test')).toHaveLength(1)
     expect(identities.map(({ email }) => email).sort()).toEqual([
       'ann@example.test',
       'bob@example.test',
@@ -738,7 +738,7 @@ describe('createAuthInstance, the verification of an email', () => {
         headers: deviceHeaders('laptop'),
       }),
     ).rejects.toMatchObject({ status: 'FORBIDDEN', body: { code: 'EMAIL_NOT_VERIFIED' } })
-    expect(outbox.to('ann@example.test')).toHaveLength(1)
+    expect(await outbox.to('ann@example.test')).toHaveLength(1)
   })
 
   it('sends the verification mail again for an unverified account, in its language, and alike answers for any email', async () => {
@@ -761,7 +761,7 @@ describe('createAuthInstance, the verification of an email', () => {
 
     expect(mail.subject).toBe('Confirma tu correo para Perch')
     expect(mail.text).toContain('http://localhost/verify-email?token=')
-    expect(outbox.to('nobody@example.test')).toHaveLength(0)
+    expect(await outbox.to('nobody@example.test')).toHaveLength(0)
   })
 
   it('keeps the language of the sign-up, English when it named none, and refuses one it does not speak', async () => {

@@ -2,10 +2,13 @@
 
 ## Role in the architecture
 
-The mails the gateway sends, written once with React Email: a shell every mail shares
+The mails about an account the platform sends, written once with React Email: a shell every mail shares
 (`MailLayout`: the brand line, a card, a rule and a footer of two lines), one template per mail,
 whose strings are props taken from the catalogs in the account's language, and one render
-boundary. The gateway's mail port sends what a render answers; nothing here sends a mail.
+boundary. The worker's mail port sends what a render answers; nothing here sends a mail. A mail
+queued as a job is one `AccountMail` request (its template and what it is written from) with its
+link beside it, and `renderAccountMail` writes any of them, so whoever renders a queued mail renders
+it the same way.
 
 The theme (`mail.theme.ts`) mirrors the web app's light palette as literal sRGB hex: mail clients
 resolve neither CSS variables nor `oklch()`. A mail is rendered as minified HTML, never
@@ -62,7 +65,12 @@ link.
   whose link opens the screen that shows the invitation (`role` is `member` or `admin`).
 - `renderAccountDeletedNotice({ to, name, locale })`: the notice to the email a deleted account
   had, with no link.
-- `RenderedMail` (`{ to, subject, html, text }`, the shape the gateway's mail port sends) and
+- `accountMail` (Zod) and `AccountMail`: one mail by its `template` (`verification`,
+  `reset-password`, `confirm-email`, `delete-account`, `invitation`, `password-changed`,
+  `two-factor-removed`, `email-changed`, `account-deleted`) with `to`, `locale` and the names it
+  shows, but not its link; `renderAccountMail(mail, link)` writes it with its template, answering
+  `mail:LINK_LOST` for a mail with a link given none and `mail:LINK_FOUND` for a notice given one.
+- `RenderedMail` (`{ to, subject, html, text }`, the shape the worker's mail port sends) and
   `MailWriteError`.
 - Inside the package: `MailLayout` (`mail.layout.tsx`), `mailTheme` (`mail.theme.ts`),
   `ActionMail` and `NoticeMail` (`templates/`, with their shared styles in

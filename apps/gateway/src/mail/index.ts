@@ -1,2 +1,1 @@
-export type { MailError, MailMessage, MailPort, MailSetupError } from './mail.port'
-export { SmtpMailer, type SmtpMailerOptions, type SmtpTimeouts } from './smtp-mailer'
+export { type MailJobRow, MailQueue, type MailQueueLog, type MailQueueOptions } from './mail-queue'

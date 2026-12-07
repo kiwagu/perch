@@ -48,6 +48,10 @@ test.describe('Sign in before the email is verified', { tag: '@smoke' }, () => {
     })
 
     await test.step('3. Click [user.sign-in.resend-button]', async () => {
+      // The sign-up's mail has to be in the mailbox before the resend is asked: the worker sends
+      // the mails due at a poll side by side, so a resend's mail asked before it arrived could
+      // come first and pass for the sign-up's.
+      await mailbox.next(data.email, 0)
       await page.getByTestId('user.sign-in.resend-button').click()
       // Expected: After step 3 [user.sign-in.mail-message] carries [code:check-your-mail], the
       //   error of step 2 is gone (no [user.sign-in.error] shows), and [mail:resend-verification]

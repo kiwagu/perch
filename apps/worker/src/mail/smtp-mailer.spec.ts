@@ -23,20 +23,40 @@ const opened = async (options?: SmtpSinkOptions): Promise<SmtpSink> => {
 const mailerOf = (options: SmtpMailerOptions): SmtpMailer =>
   SmtpMailer.create(options)._unsafeUnwrap()
 
-const MAIL = { to: 'ann@example.test', subject: 'Hello', text: 'Hi', html: '<p>Hi</p>' }
+const MAIL = {
+  to: 'ann@example.test',
+  subject: 'Hello',
+  text: 'Hi',
+  html: '<p>Hi</p>',
+}
 
 describe('SmtpMailer', () => {
   it('hands a mail to the SMTP server, from the configured address', async () => {
     const sink = await opened()
-    const mailer = mailerOf({ url: sink.url, from: 'Perch <no-reply@example.test>' })
+    const mailer = mailerOf({
+      url: sink.url,
+      from: 'Perch <no-reply@example.test>',
+    })
 
     expect((await mailer.send(MAIL)).isOk()).toBe(true)
     expect(sink.received()).toContain('Subject: Hello')
     expect(sink.received()).toContain('From: Perch <no-reply@example.test>')
     expect(sink.received()).toContain('To: ann@example.test')
   })
+  it('hands a mail its headers', async () => {
+    const sink = await opened()
+    const mailer = mailerOf({ url: sink.url, from: 'no-reply@example.test' })
+    const headers = { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+
+    expect((await mailer.send({ ...MAIL, headers })).isOk()).toBe(true)
+    expect(sink.received()).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click')
+  })
+
   it('answers mail:SEND_FAILED when no server takes the mail', async () => {
-    const mailer = mailerOf({ url: 'smtp://127.0.0.1:1', from: 'no-reply@example.test' })
+    const mailer = mailerOf({
+      url: 'smtp://127.0.0.1:1',
+      from: 'no-reply@example.test',
+    })
     const sent = await mailer.send(MAIL)
 
     expect(sent._unsafeUnwrapErr().code).toBe('mail:SEND_FAILED')
@@ -46,7 +66,10 @@ describe('SmtpMailer', () => {
     const logged = (['debug', 'error', 'info', 'log', 'warn'] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation(() => undefined),
     )
-    const sent = await mailerOf({ url: sink.url, from: 'no-reply@example.test' }).send(MAIL)
+    const sent = await mailerOf({
+      url: sink.url,
+      from: 'no-reply@example.test',
+    }).send(MAIL)
 
     expect(sink.received()).toContain('RCPT TO:<ann@example.test>')
     expect(sent._unsafeUnwrapErr()).toStrictEqual({
@@ -99,7 +122,10 @@ describe('SmtpMailer', () => {
     expect((await mailerOf({ url: sink.url, from: 'a@example.test' }).verify()).isOk()).toBe(true)
     expect(
       (
-        await mailerOf({ url: 'smtp://127.0.0.1:1', from: 'a@example.test' }).verify()
+        await mailerOf({
+          url: 'smtp://127.0.0.1:1',
+          from: 'a@example.test',
+        }).verify()
       )._unsafeUnwrapErr().code,
     ).toBe('mail:UNREACHABLE')
   })

@@ -199,7 +199,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect((await passkeysOf(mounted, bob.identity)).passkeys).toHaveLength(1)
     expect(await liveOn(mounted, bob, again, ['desk', 'phone'])).toEqual(['session', 'session'])
     expect(mounted.closes).toEqual([])
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 
   it('answers 409 two-factor-changed to an account whose factor is off, its passkeys and sessions kept', async () => {
@@ -217,7 +217,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     ).toMatchObject({ status: 409, body: { code: 'two-factor-changed' } })
     expect((await passkeysOf(mounted, bob.identity)).passkeys).toHaveLength(1)
     expect((await mounted.sessions.read(bob.tokens.get('desk') ?? '')).kind).toBe('session')
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 
   it('shows no factor on the card for a key still waiting for its code, and resets none', async () => {
@@ -317,7 +317,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
       passkeys: await passkeysOf(mounted, bob.identity),
       challenges: await challengeRows(mounted),
     }
-    const mails = mounted.outbox.to(BOB).length
+    const mails = (await mounted.outbox.to(BOB)).length
 
     mounted.closes.splice(0)
     // The reset's last write, the end of the sessions, is refused, after every other one ran.
@@ -336,12 +336,12 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
         .map((row) => row.ended_reason),
     ).toEqual([undefined, undefined])
     expect(mounted.closes).toEqual([])
-    expect(mounted.outbox.to(BOB)).toHaveLength(mails)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(mails)
     expect(mounted.consoleFailures).toHaveLength(1)
     expect(mounted.consoleFailures[0]?.message).toContain('could not be reset')
   })
 
-  it('closes the sockets only once the reset committed, and starts the notice after the close', async () => {
+  it('closes the sockets only once the reset committed, its notice queued with the reset', async () => {
     const atClose: unknown[] = []
     let readAt: ((identity: string) => Promise<unknown>) | undefined
     const mounted = await consoleOnMount({
@@ -366,7 +366,12 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
 
     expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
     expect(atClose).toEqual([{ state: { enabled: false, rows: [] }, passkeys: [] }])
-    expect(mounted.steps).toEqual([`sockets closed ${CLOSE.revoked}`, 'two-factor-removed notice'])
+    expect(mounted.steps).toEqual(['two-factor-removed notice', `sockets closed ${CLOSE.revoked}`])
+    expect(
+      (await mounted.outbox.queued()).filter(
+        (queued) => queued.mail.template === 'two-factor-removed',
+      ),
+    ).toEqual([expect.objectContaining({ identity: bob.identity })])
   })
 
   it("answers 409 own-account to the operator's own account before its turn, changing nothing", async () => {
@@ -427,7 +432,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
       body: { code: 'internal' },
     })
     expect(mounted.closes).toEqual([])
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
     expect(mounted.consoleFailures).toEqual([error])
   })
 })

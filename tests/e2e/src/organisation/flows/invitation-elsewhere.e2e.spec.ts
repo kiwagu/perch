@@ -16,6 +16,9 @@ test.describe("Open an invitation's link elsewhere than in the invited account",
     anotherAccount,
     freshDevice,
   }) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = {
       key: generate.tenantKey(),
       name: generate.organisationName(),

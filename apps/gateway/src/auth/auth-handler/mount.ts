@@ -122,7 +122,11 @@ export interface AuthMountDeps {
    */
   readonly mails: Pick<
     AccountMails,
-    'confirmEmail' | 'passwordChanged' | 'emailChanged' | 'deleteAccount' | 'accountDeleted'
+    | 'confirmEmail'
+    | 'passwordChangedJob'
+    | 'emailChangedJob'
+    | 'deleteAccountJob'
+    | 'accountDeletedJob'
   >
   /** The profile's email, which follows the account's into its private region. */
   readonly profiles: Pick<ProfileEmails, 'queue'>

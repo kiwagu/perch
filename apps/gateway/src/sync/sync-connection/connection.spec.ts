@@ -2229,7 +2229,7 @@ function confirmRequest(token: string): Request {
 async function confirmNewEmail(fixture: Connected) {
   const token = (
     await fixture.emailChanges.ask(fixture.ann.identity.id, ann.email, NEW_EMAIL)
-  )._unsafeUnwrap()
+  )._unsafeUnwrap().token
 
   return fixture.authRoute(confirmRequest(token), '203.0.113.7')
 }
@@ -2362,6 +2362,7 @@ describe('SyncConnection, the email of the profile after a confirmed change', ()
 
     // The email moves, and the gateway stops before the profile's write runs.
     const token = (await fixture.emailChanges.ask(identity, ann.email, NEW_EMAIL))._unsafeUnwrap()
+      .token
     const read = (await fixture.emailChanges.read(token))._unsafeUnwrap()
     const claims = read.kind === 'change' ? read.claims : expect.unreachable('a pending change')
 

@@ -11,6 +11,8 @@
 -- done, and one after it is a new factor the reset never touched. Answers `reset`, `changed`, or
 -- `gone`, changing nothing, when no account has the identity. A failure of any write leaves all
 -- of them undone.
+-- With the reset, the job of its notice $job is queued (`fn::job_enqueue`; NONE queues nothing), so
+-- the notice goes out once, with the reset or not at all.
 BEGIN TRANSACTION;
   LET $account = type::record('identity', $identity);
   LET $on = (
@@ -55,6 +57,7 @@ BEGIN TRANSACTION;
       identity = $identity
       AND ended_at = NONE
     RETURN NONE;
+    fn::job_enqueue($job);
   };
   RETURN $outcome;
 COMMIT TRANSACTION;

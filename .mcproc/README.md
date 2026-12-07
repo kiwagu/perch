@@ -10,11 +10,12 @@ The profiles:
 
 - `dev`: the whole development stand under pm2, the gateway and the web app's watcher included.
 - `services`: the development stand's dedicated services alone, `surrealdb-dev`, `maildev-dev`
-  and `caddy-dev`, for root `bun run dev`, which runs the gateway and the watcher in the
-  foreground through turbo with this checkout's stand (it reads it from `mcproc --json describe`).
-  None of the three depends on the gateway or the watcher, since a start brings an app's
-  dependencies up first. One or the other runs them: `bun run dev` stops when the pm2 `gateway`
-  or `web` runs (`mcproc stop gateway && mcproc stop web` hands them over).
+  and `caddy-dev`, for root `bun run dev`, which runs the gateway, the worker and the watcher in
+  the foreground through turbo with this checkout's stand (it reads it from `mcproc --json
+  describe`). None of the three depends on the gateway, the worker or the watcher, since a start
+  brings an app's dependencies up first. One or the other runs them: `bun run dev` stops when the
+  pm2 `gateway`, `worker` or `web` runs (`mcproc stop gateway && mcproc stop worker && mcproc stop
+  web` hands them over).
 - `e2e`: the tests' stand.
 
 - `surrealdb-dev` (profiles `dev`, `services`): in-memory SurrealDB on 127.0.0.1:8000 for
@@ -42,12 +43,15 @@ The profiles:
   (`exp_backoff_restart_delay`), and the next change brings it back. Both run Better Auth with the
   manifest's stand-only secret, `stand_auth_secret` in `vars`, as `GATEWAY_AUTH_SECRET`, and each
   with its own front's origin as `GATEWAY_PUBLIC_URL` (https://localhost:5443 and
-  https://localhost:5493), its own stand's MailDev as `GATEWAY_SMTP_URL` (smtp://127.0.0.1:1025 and
-  smtp://127.0.0.1:1035) and the manifest's `stand_mail_from` as `GATEWAY_MAIL_FROM`.
+  https://localhost:5493). The gateway knows no mail server: it queues the account mails as jobs,
+  which its stand's worker sends.
 
 - `worker` (profile `dev`) and `worker-e2e` (profile `e2e`, kind `worker`, no port): the jobs
-  worker on each stand's SurrealDB. Each waits until its SurrealDB answers, not for the gateway, and
-  starts through `scripts/stand-worker/cli.ts` with its stand's SurrealDB port from `vars`: it runs
+  worker on each stand's SurrealDB, which sends the account mails. Each waits until its SurrealDB
+  and its MailDev answer, not for the gateway, and starts through `scripts/stand-worker/cli.ts`
+  with its stand's SurrealDB port, its MailDev's SMTP port and `stand_mail_from` from `vars`, as
+  `WORKER_SMTP_URL` (smtp://127.0.0.1:1025 and smtp://127.0.0.1:1035) and `WORKER_MAIL_FROM`; it
+  checks that mail server at start. It runs
   `scripts/stand-operator.ts` (which also defines the user `worker` on `directory`), then becomes
   the worker with the settings `workerSettings` in `scripts/stand-gateway/settings.ts` derives. On
   an empty database it logs `jobs:SCHEMA_PENDING` every five seconds until the gateway has applied
@@ -55,7 +59,8 @@ The profiles:
   JSON at `info` whatever the environment says (`LOG_FORMAT`, `LOG_LEVEL`). pm2 restarts it on a
   change of its sources or of a workspace package it imports, as it does the gateway, and gives a
   stopping worker 15 s before it kills it (`kill_timeout`): the worker waits up to 10 s for its
-  attempts and their endings. Root `bun run dev` runs no worker.
+  attempts and their endings. Root `bun run dev` runs a worker of its own (`bun --watch`) with the
+  same settings, its log's format and level left to the developer.
 
 - `web` (profile `dev`, kind `build`): the web application's build watcher, `vite build
   --watch` in development mode. It listens on no port: every source change rewrites
@@ -85,9 +90,9 @@ http://127.0.0.1:8010 --user root --pass root` opens a shell against the e2e sta
 Every app declares the memory it takes (`memory:`; `containers:` names the docker containers
 counted with it) and `resources` keeps 4G for the host: a start that does not fit waits its turn
 in the host's queue (`mcproc leases`). `mcproc exec -- <command>` runs a command with this
-checkout's stand addresses and what the e2e stand's gateway runs with (`GATEWAY_AUTH_SECRET`,
-`GATEWAY_PUBLIC_URL`, `GATEWAY_SMTP_URL` and `GATEWAY_MAIL_FROM`, so the smoke and the load test
-run a gateway of their own on that stand with the same secret, front origin and mail server) in
+checkout's stand addresses and what the e2e stand's gateway runs with (`GATEWAY_AUTH_SECRET` and
+`GATEWAY_PUBLIC_URL`, so the smoke and the load test run a gateway of their own on that stand with
+the same secret and front origin; the stand's worker sends their mails) in
 its environment, with the mailboxes the suites, the smoke, the load test and the seed read the
 links from: `MAILBOX_URL`, the e2e stand's MailDev REST API, and `MAILBOX_DEV_URL`, the dev
 stand's (`exec.env`): `bun run test:db`, `bun run test:e2e`, `bun run seed` and `bun run

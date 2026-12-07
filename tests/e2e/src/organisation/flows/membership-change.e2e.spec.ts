@@ -23,6 +23,9 @@ test.describe('Deliver an accepted invitation and a removal to a signed-in devic
     anotherAccount,
     freshDevice,
   }, testInfo) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = {
       key: generate.tenantKey(),
       name: generate.organisationName(),

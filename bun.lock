@@ -22,6 +22,7 @@
       "name": "@workspace/gateway",
       "version": "0.1.0",
       "dependencies": {
+        "@better-auth/core": "catalog:",
         "@better-auth/passkey": "catalog:",
         "@better-auth/utils": "catalog:",
         "@workspace/data": "workspace:*",
@@ -29,13 +30,14 @@
         "@workspace/email": "workspace:*",
         "@workspace/i18n": "workspace:*",
         "@workspace/ids": "workspace:*",
+        "@workspace/jobs": "workspace:*",
         "@workspace/kernel": "workspace:*",
         "@workspace/logger": "workspace:*",
+        "@workspace/notifications": "workspace:*",
         "@workspace/replica": "workspace:*",
         "@workspace/zod": "workspace:*",
         "better-auth": "catalog:",
         "neverthrow": "catalog:",
-        "nodemailer": "catalog:",
         "ts-pattern": "catalog:",
       },
       "devDependencies": {
@@ -99,12 +101,15 @@
       "version": "0.1.0",
       "dependencies": {
         "@workspace/data": "workspace:*",
+        "@workspace/email": "workspace:*",
         "@workspace/ids": "workspace:*",
         "@workspace/jobs": "workspace:*",
         "@workspace/logger": "workspace:*",
+        "@workspace/notifications": "workspace:*",
         "@workspace/replica": "workspace:*",
         "@workspace/zod": "workspace:*",
         "neverthrow": "catalog:",
+        "nodemailer": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -208,6 +213,7 @@
         "@react-email/text": "catalog:",
         "@workspace/i18n": "workspace:*",
         "@workspace/kernel": "workspace:*",
+        "@workspace/zod": "workspace:*",
         "neverthrow": "catalog:",
         "parse5": "catalog:",
         "react": "catalog:",
@@ -356,6 +362,22 @@
         "vitest": "catalog:",
       },
     },
+    "packages/notifications": {
+      "name": "@workspace/notifications",
+      "version": "0.1.0",
+      "dependencies": {
+        "@workspace/email": "workspace:*",
+        "@workspace/ids": "workspace:*",
+        "@workspace/jobs": "workspace:*",
+        "@workspace/zod": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "@workspace/data": "workspace:*",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/replica": {
       "name": "@workspace/replica",
       "version": "0.1.0",
@@ -483,6 +505,7 @@
   },
   "catalog": {
     "@base-ui/react": "1.9.0",
+    "@better-auth/core": "1.6.33",
     "@better-auth/passkey": "1.6.33",
     "@better-auth/utils": "0.4.2",
     "@biomejs/biome": "2.5.15",
@@ -1331,6 +1354,8 @@
     "@workspace/mailbox": ["@workspace/mailbox@workspace:packages/mailbox"],
 
     "@workspace/modeling": ["@workspace/modeling@workspace:packages/modeling"],
+
+    "@workspace/notifications": ["@workspace/notifications@workspace:packages/notifications"],
 
     "@workspace/replica": ["@workspace/replica@workspace:packages/replica"],
 

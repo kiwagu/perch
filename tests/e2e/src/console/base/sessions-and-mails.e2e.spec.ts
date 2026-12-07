@@ -25,6 +25,7 @@ test.describe('Sign an account out everywhere and send it its mails', { tag: '@f
     freshDevices,
   }) => {
     // Three accounts sign up and device B signs in again, each waiting for its sync channel.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

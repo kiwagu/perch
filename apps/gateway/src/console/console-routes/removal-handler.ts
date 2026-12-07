@@ -4,6 +4,7 @@ import type { IdentityId } from '@workspace/ids'
 import { CLOSE } from '@workspace/replica/protocol'
 
 import type { DeletedAccount } from '../../auth/account-teardown'
+import type { MailJobRow } from '../../mail'
 import { errorAnswer, refusalAnswer } from '../console-refusal'
 
 import { accountOf, actionDone, inAccountTurn, isOwnAccount } from './account-action'
@@ -50,20 +51,26 @@ export function removalHandler(options: ConsoleRoutesOptions) {
       }
 
       return inAccountTurn(options, identity, async () => {
+        // The notice of the deletion, drafted from whom was read while the account existed, is
+        // queued in the teardown's transaction.
+        let notice: MailJobRow | undefined
         const left = await options.departure.leave<DeletedAccount, never>(identity, {
           before: () =>
             options.teardown
               .addressee(identity)
+              .map((addressee) => {
+                notice = options.mails.accountDeletedJob(addressee)
+
+                return addressee
+              })
               .andThen((addressee) => options.sessions.revokeAll(identity).map(() => addressee))
               .andThen((addressee) => closed(identity).map(() => addressee)),
-          after: () => options.teardown.remove(identity).andThen(() => closed(identity)),
+          after: () => options.teardown.remove(identity, notice).andThen(() => closed(identity)),
         })
 
         if (left.isErr()) {
           return 'kind' in left.error ? refusalAnswer('last-admin') : failed(left.error)
         }
-
-        options.mails.accountDeleted(left.value)
 
         return actionDone()
       })

@@ -13,62 +13,53 @@ const ENV = {
   GATEWAY_SURREAL_PASS: 'gateway-pass',
   GATEWAY_AUTH_SECRET: 'stand-only-auth-secret-not-for-any-deployment-0123456789abcdef',
   GATEWAY_PUBLIC_URL: 'https://localhost:5443',
-  GATEWAY_MAIL_FROM: 'Perch <no-reply@example.test>',
 }
 
-interface Ended {
-  readonly code: number
-  readonly stdout: string
-  readonly stderr: string
-}
-
-/** Starts the gateway's process with `env` and waits for it to end. */
-async function started(env: Readonly<Record<string, string>>): Promise<Ended> {
+/**
+ * Starts the gateway's process with `env` and reads what it logs until a line says `until` (or the
+ * process ends), then stops it.
+ */
+async function startedUntil(
+  env: Readonly<Record<string, string>>,
+  until: string,
+): Promise<{ readonly lines: Array<{ readonly level: number; readonly msg: string }> }> {
   const child = Bun.spawn([process.execPath, 'src/index.ts'], {
     cwd: GATEWAY,
     env,
     stdout: 'pipe',
     stderr: 'pipe',
   })
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ])
+  const lines: Array<{ readonly level: number; readonly msg: string }> = []
+  const decoder = new TextDecoder()
+  let rest = ''
 
-  return { code, stdout, stderr }
-}
+  for await (const chunk of child.stdout) {
+    rest += decoder.decode(chunk)
 
-/** The JSON lines the gateway logged at level fatal. */
-function fatalsOf(stdout: string): unknown[] {
-  return stdout
-    .split('\n')
-    .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line) as { readonly level: number })
-    .filter((line) => line.level === 60)
+    const complete = rest.split('\n')
+
+    rest = complete.pop() ?? ''
+
+    for (const line of complete.filter((each) => each.startsWith('{'))) {
+      lines.push(JSON.parse(line) as { readonly level: number; readonly msg: string })
+    }
+
+    if (lines.some((line) => line.msg === until)) {
+      break
+    }
+  }
+
+  child.kill()
+  await child.exited
+
+  return { lines }
 }
 
 describe('the gateway process', () => {
-  // The mail library refuses a host the URL standard takes for an opaque one (a NUL byte, written
-  // %00), and its error carries the whole URL, the server's password with it. The configuration
-  // refuses such a host first, naming the variable; the mailer's own refusal, `mail:URL_INVALID`,
-  // stays behind it (`mail/smtp-mailer.spec.ts`).
-  it('refuses an SMTP address the mail library cannot use with exit code 1, never with the address', async () => {
-    const marker = `marker-${crypto.randomUUID()}`
-    const { code, stdout, stderr } = await started({
-      ...ENV,
-      GATEWAY_SMTP_URL: `smtp://${marker}-user:${marker}-pass@bad%00.example.test:587`,
-    })
+  it('starts with no mail server: it reads no SMTP setting and checks none, and goes on to its database', async () => {
+    const { lines } = await startedUntil(ENV, 'gateway opening its database')
 
-    expect(code).toBe(1)
-    expect(stdout).not.toContain(marker)
-    expect(stderr).not.toContain(marker)
-    expect(`${stdout}${stderr}`).not.toContain('bad%00')
-    expect(fatalsOf(stdout)).toStrictEqual([
-      expect.objectContaining({
-        msg: 'the gateway configuration is invalid',
-        issues: ['GATEWAY_SMTP_URL: must name the mail server by a domain name or an IP address'],
-      }),
-    ])
+    expect(lines.filter((line) => line.level >= 50)).toEqual([])
+    expect(lines.map((line) => line.msg)).toContain('gateway opening its database')
   }, 30_000)
 })

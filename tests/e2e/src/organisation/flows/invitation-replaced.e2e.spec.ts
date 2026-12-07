@@ -19,6 +19,9 @@ test.describe('Invite the same email again', { tag: '@full' }, () => {
     page,
     anotherAccount,
   }) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = { key: generate.tenantKey(), name: generate.organisationName() }
     const userB = anotherAccount.account
 

@@ -182,7 +182,7 @@ describe('consoleRoutes: POST /console/accounts/:id/email', () => {
     // The account's own request keeps its change as this one does.
     const own = (
       await mounted.emailChanges.ask(bob.identity, BOB, 'own-choice@example.test')
-    )._unsafeUnwrap()
+    )._unsafeUnwrap().token
 
     expect((await mounted.act(bob.identity, 'email', { email: 'first@example.test' })).status).toBe(
       204,
@@ -217,14 +217,14 @@ describe('consoleRoutes: POST /console/accounts/:id/email', () => {
     async ({ email }) => {
       const mounted = await consoleOnMount()
       const bob = await signedInOn(mounted, BOB, ['desk'])
-      const sent = mounted.outbox.sent.length
+      const sent = (await mounted.outbox.sent()).length
 
       expect(await mounted.act(bob.identity, 'email', { email })).toEqual({
         status: 400,
         body: { code: 'email-invalid' },
         retryAfter: null,
       })
-      expect(mounted.outbox.sent).toHaveLength(sent)
+      expect(await mounted.outbox.sent()).toHaveLength(sent)
       // The account's changes within the window are all still there.
       for (let n = 0; n < IDENTITY_EMAIL_CHANGES.limit; n += 1) {
         expect(mounted.limits.emailChangeMail(ELSEWHERE, bob.identity).allowed).toBe(true)
@@ -255,15 +255,15 @@ describe('consoleRoutes: POST /console/accounts/:id/email', () => {
 
       const earlier = (
         await mounted.emailChanges.ask(bob.identity, BOB, 'own-choice@example.test')
-      )._unsafeUnwrap()
-      const sent = mounted.outbox.sent.length
+      )._unsafeUnwrap().token
+      const sent = (await mounted.outbox.sent()).length
 
       expect(await mounted.act(bob.identity, 'email', { email })).toEqual({
         status: 409,
         body: { code: 'email-taken' },
         retryAfter: null,
       })
-      expect(mounted.outbox.sent).toHaveLength(sent)
+      expect(await mounted.outbox.sent()).toHaveLength(sent)
       expect((await confirm(mounted, earlier))?.status).toBe(200)
     },
   )
@@ -292,7 +292,7 @@ describe('consoleRoutes: POST /console/accounts/:id/email', () => {
       body: { code: 'rate-limited' },
       retryAfter: String(IDENTITY_EMAIL_CHANGES.windowMs / 1000),
     })
-    expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+    expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
 
     await mounted.clock.advance(IDENTITY_EMAIL_CHANGES.windowMs)
 
@@ -307,7 +307,7 @@ describe('consoleRoutes: POST /console/accounts/:id/email', () => {
     const changing = mounted.act(bob.identity, 'email', { email: NEW_EMAIL })
 
     await vi.waitFor(() => expect(asked(bob.identity)).toBe(1))
-    expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+    expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
 
     release()
 
@@ -344,7 +344,7 @@ describe("consoleRoutes: an operator's rename and change of email", () => {
         })
       }
 
-      expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+      expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
     },
   )
 
@@ -362,7 +362,7 @@ describe("consoleRoutes: an operator's rename and change of email", () => {
       release()
 
       expect(await acting).toMatchObject({ status: 404, body: { code: 'account-gone' } })
-      expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+      expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
     },
   )
 
@@ -383,7 +383,7 @@ describe("consoleRoutes: an operator's rename and change of email", () => {
         ),
       ).toMatchObject({ status: 403, body: { code: 'not-operator' } })
       expect((await mounted.card(bob.identity))?.name).toBe('Bob')
-      expect(mounted.outbox.to(NEW_EMAIL)).toEqual([])
+      expect(await mounted.outbox.to(NEW_EMAIL)).toEqual([])
     },
   )
 })

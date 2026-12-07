@@ -80,11 +80,14 @@ async function changed(
     }
 
     return await deps.accounts.run(caller.identity, async () => {
+      // The notice of the change commits with it, or not at all.
+      const notice = await deps.mails.passwordChangedJob(caller.identity)
       const change = await deps.passwords.change(
         caller.identity,
         caller.session,
         body.data.currentPassword,
         body.data.password,
+        notice,
       )
 
       if (change.isErr()) {

@@ -15,7 +15,11 @@ import type { RunningServer } from '../../src/server'
 import { SmokeDevice } from './device'
 import type { SignedIn } from './http'
 
-const STEP_TIMEOUT_MS = 5_000
+/**
+ * How long a step may take: a step that waits for a mail waits for the stand's worker, which reads
+ * its due mails every five seconds, once per mail it waits for.
+ */
+const STEP_TIMEOUT_MS = 20_000
 
 /** What the run opened, to close at its end whatever happened. */
 export interface Opened {

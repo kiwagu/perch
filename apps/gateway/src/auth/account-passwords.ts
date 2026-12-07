@@ -7,6 +7,8 @@ import { type DeviceSessionId, type IdentityId, idSchemas } from '@workspace/ids
 import type { Clock } from '@workspace/replica'
 import { z } from '@workspace/zod'
 
+import type { MailJobRow } from '../mail'
+
 import type { AuthInstance } from './auth-instance'
 import { toEndedDevices } from './auth-sessions'
 import { reading, writing } from './device-session-rows'
@@ -180,9 +182,15 @@ export class AccountPasswords {
    * the clock, in one transaction: the link must still be the identity's and live now, else
    * `link-invalid` or `link-expired` and nothing changes; then every reset link of the identity
    * (this one spent with them), its password, every one of its sessions and its pending change of
-   * email change together.
+   * email change together, and `notice`, the job of the notice of a changed password, is queued
+   * with them.
    */
-  reset(identity: IdentityId, token: string, hash: string): ResultAsync<PasswordReset, DataError> {
+  reset(
+    identity: IdentityId,
+    token: string,
+    hash: string,
+    notice?: MailJobRow,
+  ): ResultAsync<PasswordReset, DataError> {
     return writing(
       this.#directory.db
         .query<unknown[]>(passwordResetCommitStatement, {
@@ -190,6 +198,7 @@ export class AccountPasswords {
           link_token: token,
           hash,
           ended_at: new Date(this.#clock.now()),
+          job: notice,
         })
         .retry(),
       `the password of ${identity} could not be reset`,
@@ -207,18 +216,22 @@ export class AccountPasswords {
    * current password is checked against the credential row first, then, in one transaction, the
    * session must still be live and the row must still hold the hash that was checked (else
    * `unauthorized` or `wrong-password`, nothing changed), and the new password, every reset link of
-   * the identity, every one of its other sessions and its pending change of email change together.
+   * the identity, every one of its other sessions and its pending change of email change together,
+   * and `notice`, the job of the notice of a changed password, is queued with them.
    */
   change(
     identity: IdentityId,
     keep: DeviceSessionId,
     current: string,
     password: string,
+    notice?: MailJobRow,
   ): ResultAsync<PasswordChange, DataError> {
     return this.#checked(identity, current).andThen((verified) =>
       verified === undefined
         ? okAsync<PasswordChange, DataError>({ kind: 'wrong-password' })
-        : hashed(password).andThen((hash) => this.#commitChange(identity, keep, verified, hash)),
+        : hashed(password).andThen((hash) =>
+            this.#commitChange(identity, keep, verified, hash, notice),
+          ),
     )
   }
 
@@ -285,6 +298,7 @@ export class AccountPasswords {
     keep: DeviceSessionId,
     verified: string,
     hash: string,
+    notice: MailJobRow | undefined,
   ): ResultAsync<PasswordChange, DataError> {
     return writing(
       this.#directory.db
@@ -294,6 +308,7 @@ export class AccountPasswords {
           verified_hash: verified,
           hash,
           ended_at: new Date(this.#clock.now()),
+          job: notice,
         })
         .retry(),
       `the password of ${identity} could not be changed`,

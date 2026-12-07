@@ -30,7 +30,6 @@ const rootOptions = {
   engines: nodeEngines(),
   authSecret: AUTH_SECRET,
   publicUrl: 'http://localhost',
-  mail: new Outbox(),
 } as const
 
 /**
@@ -38,7 +37,7 @@ const rootOptions = {
  * mail it sent, which signs the laptop in: her identity and raw token.
  */
 async function signUpAnn(root: GatewayRoot) {
-  mailsOf(root.auth, rootOptions.mail, root.sessions)
+  mailsOf(root.auth, new Outbox(root.local), root.sessions)
 
   const { token, user } = await signUpOn(
     root.auth,

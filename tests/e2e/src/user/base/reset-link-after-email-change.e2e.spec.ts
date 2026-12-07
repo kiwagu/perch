@@ -13,6 +13,9 @@ test.describe('Open a reset link after the email changed', { tag: '@full' }, () 
     page,
     freshDevice,
   }) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = {
       ...generate.account(),
       name: generate.name(),

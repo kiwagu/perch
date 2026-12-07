@@ -9,6 +9,8 @@
 -- account are deleted, and its pending two-factor challenges end with the rows counting their
 -- codes (`fn::two_factor_challenges_end`), so no code is taken for a password step of the old
 -- password; the answer is `reset`. A failure of any of these leaves all of them undone.
+-- With the reset, the job of its notice $job is queued (`fn::job_enqueue`; NONE queues nothing), so the
+-- notice goes out once, with the reset or not at all.
 BEGIN TRANSACTION;
 LET $link = (
   SELECT `value` AS identity, expires_at
@@ -57,6 +59,7 @@ IF $outcome = 'reset' {
   DELETE verification WHERE identifier = string::concat('change-email:', $identity) RETURN NONE;
   DELETE verification WHERE identifier = string::concat('delete-account:', $identity) RETURN NONE;
   fn::two_factor_challenges_end($identity);
+  fn::job_enqueue($job);
 };
 RETURN $outcome;
 COMMIT TRANSACTION;

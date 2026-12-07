@@ -33,6 +33,10 @@ test.describe('Open a verification link that does not work', { tag: '@smoke' }, 
     })
 
     await test.step('3. Enter the email into [user.verify-email.email-input] and click [user.verify-email.resend-button]', async () => {
+      // The sign-up's mail has to be in the mailbox before the resend is asked: the worker sends
+      // the mails due at a poll side by side, so a resend's mail asked before it arrived could
+      // come first and pass for the sign-up's.
+      await mailbox.next(data.email, 0)
       await page.getByTestId('user.verify-email.email-input').fill(data.email)
       await page.getByTestId('user.verify-email.resend-button').click()
       // Expected: After step 3 [user.verify-email.message] carries [code:check-your-mail] and

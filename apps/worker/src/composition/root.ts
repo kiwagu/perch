@@ -5,14 +5,16 @@
 
 import type { ResultAsync } from 'neverthrow'
 
-import { connectLocalDb, type DataError, type Engines } from '@workspace/data'
+import { connectLocalDb, type DataError, type Engines, type LocalDb } from '@workspace/data'
 import { JOB_CODES, JOB_LIMITS, JobExecutor, JobHandlers, type JobStore } from '@workspace/jobs'
 import { SurrealJobStore } from '@workspace/jobs/adapters'
 import type { Logger } from '@workspace/logger'
 import type { Clock } from '@workspace/replica'
 
+import { SurrealLinkStates, sendEmail } from '../deliveries'
 import { ExecutorLoop } from '../executor'
 import { jobsPurge } from '../jobs-purge'
+import type { MailPort } from '../mail'
 
 export interface WorkerRootOptions {
   readonly engines: Engines
@@ -22,6 +24,8 @@ export interface WorkerRootOptions {
   readonly credentials?: { readonly username: string; readonly password: string }
   readonly namespace: string
   readonly database: string
+  /** Where the account mails go: the SMTP server the worker checked at start, or a spec's outbox. */
+  readonly mail: MailPort
   readonly clock: Clock
   readonly log: Logger
   /** The handlers the worker runs: the worker's own unless given. */
@@ -39,9 +43,23 @@ export interface WorkerRoot {
   close(): Promise<void>
 }
 
-/** The jobs this worker runs. */
-const workerHandlers = (store: JobStore, clock: Clock): JobHandlers =>
-  new JobHandlers().add(jobsPurge({ store, clock }))
+/** What the worker's own handlers run on. */
+export interface WorkerHandlersOptions {
+  readonly store: JobStore
+  readonly db: LocalDb
+  readonly mail: MailPort
+  readonly clock: Clock
+  readonly log: Logger
+}
+
+/** The jobs this worker runs: the purge of finished jobs, and the mails sent to an address. */
+export function workerHandlers(options: WorkerHandlersOptions): JobHandlers {
+  const { store, db, mail, clock, log } = options
+
+  return new JobHandlers()
+    .add(jobsPurge({ store, clock }))
+    .add(sendEmail({ mail, links: new SurrealLinkStates({ db }), clock, log }))
+}
 
 /**
  * Opens the database as the worker's own user, without the schema step (the gateway owns the
@@ -70,7 +88,9 @@ export function createWorkerRoot(options: WorkerRootOptions): ResultAsync<Worker
   }).map((db) => {
     const { clock, log } = options
     const store = new SurrealJobStore({ db })
-    const handlers = (options.handlers ?? workerHandlers)(store, clock)
+    const handlers = options.handlers
+      ? options.handlers(store, clock)
+      : workerHandlers({ store, db, mail: options.mail, clock, log })
     const executor = new JobExecutor({ store, handlers, clock, log })
     const loop = new ExecutorLoop({ executor, clock, log })
     const state = { closed: false, wake: (): void => undefined }
