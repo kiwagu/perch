@@ -784,9 +784,9 @@ holds, on the device the request names (the Bearer caller, `bearer-caller.ts`):
   (`src/path-id.ts`) answers 400 `bad-request` before any session is looked for; any other id that
   is not one of the caller's sessions answers 404 `no-such-device`.
 - `POST /auth/sign-out-everywhere`: 204 once every live session of the caller has ended, the
-  asking one included, and the sockets of the sessions it ended are closed with 4001
-  (`AuthSessions.revokeAll` answers them): a device signed in once the ending committed keeps its
-  session and its sockets.
+  asking one included (`AuthSessions.revokeAll` answers the sessions it ended), and closed with
+  4001 every socket the identity held when the request began and every socket of a session it
+  ended; a device signed in once the ending committed keeps its session and its sockets.
 - `POST /auth/sign-out`: a device ends its own session with its token and its `X-Perch-Device`,
   and no body. The session is looked up by its token whatever its state, so a device can send a
   token it kept while offline. It answers 204 once the session has ended and, when it was live

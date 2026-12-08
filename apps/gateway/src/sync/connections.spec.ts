@@ -311,45 +311,60 @@ describe('ConnectionRegistry', () => {
     expect(registry.add(ann, 'device-phone', aSession(), connection(), before)).toBeUndefined()
   })
 
-  it("ends the connections of the sessions named, of the identity only, and keeps its other sessions' connections", async () => {
+  it('closes what an ending must: every connection whose hello read the epoch before its mark and every one of a session it ended, of the identity only', async () => {
     const registry = registryHeard()
     const ann = identityIdFactory.create()
     const bob = identityIdFactory.create()
-    const [laptopSession, phoneSession, tabletSession] = [aSession(), aSession(), aSession()]
-    const laptop = connection()
+    const [staleSession, phoneSession, deskSession, tabletSession] = [
+      aSession(),
+      aSession(),
+      aSession(),
+      aSession(),
+    ]
+    const stale = connection()
     const phone = connection()
+    const desk = connection()
     const tablet = connection()
     const bobs = connection()
 
-    registry.add(ann, 'device-laptop', laptopSession, laptop, registry.epoch())
+    // Held when the action began: one whose session had ended earlier, and one it ends.
+    registry.add(ann, 'device-laptop', staleSession, stale, registry.epoch())
     registry.add(ann, 'device-phone', phoneSession, phone, registry.epoch())
-    registry.add(ann, 'device-tablet', tabletSession, tablet, registry.epoch())
-    // A session of another identity is never closed through this one.
-    registry.add(bob, 'device-bobs', laptopSession, bobs, registry.epoch())
+    registry.add(bob, 'device-bobs', aSession(), bobs, registry.epoch())
 
     const before = registry.epoch()
+    const mark = registry.mark()
 
-    await registry.closeSessions(ann, [laptopSession, phoneSession], 4001)
+    // A hello under way across the mark, of a session the ending ends, and one of a session
+    // admitted after the ending.
+    registry.add(ann, 'device-desk', deskSession, desk, registry.epoch())
+    registry.add(ann, 'device-tablet', tabletSession, tablet, registry.epoch())
 
-    expect(laptop.ended).toEqual([4001])
-    expect(phone.ended).toEqual([4001])
+    await registry.closeEnded(ann, mark, [phoneSession, deskSession], 4001)
+
+    expect(mark).toBeGreaterThan(before)
+    expect([stale, phone, desk].map((each) => each.ended)).toEqual([[4001], [4001], [4001]])
     expect(tablet.ended).toEqual([])
     expect(bobs.ended).toEqual([])
-    expect(registry.epoch()).not.toBe(before)
+    expect(registry.epoch()).toBeGreaterThan(mark)
   })
 
-  it('refuses a connection whose session was closed since its epoch was read, and takes another session of its device and identity', () => {
+  it('refuses, after an ending was closed, a hello that began before its mark or of a session it ended, and takes one of a session admitted after it', () => {
     const registry = registryHeard()
     const ann = identityIdFactory.create()
+    const bob = identityIdFactory.create()
     const ended = aSession()
     const before = registry.epoch()
+    const mark = registry.mark()
+    const after = registry.epoch()
 
-    void registry.closeSessions(ann, [ended], 4001)
+    void registry.closeEnded(ann, mark, [ended], 4001)
 
-    expect(registry.add(ann, 'device-laptop', ended, connection(), before)).toBeUndefined()
+    expect(registry.add(ann, 'device-laptop', aSession(), connection(), before)).toBeUndefined()
+    expect(registry.add(ann, 'device-laptop', ended, connection(), after)).toBeUndefined()
     // The device signed in again once the ending committed, into a session it did not end.
-    expect(registry.add(ann, 'device-laptop', aSession(), connection(), before)).toBeDefined()
-    expect(registry.add(ann, 'device-phone', aSession(), connection(), before)).toBeDefined()
+    expect(registry.add(ann, 'device-laptop', aSession(), connection(), after)).toBeDefined()
+    expect(registry.add(bob, 'device-laptop', aSession(), connection(), before)).toBeDefined()
   })
 
   it('reports a connection whose end throws, and still ends the others', async () => {

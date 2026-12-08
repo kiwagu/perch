@@ -43,12 +43,13 @@ import { twoFactorHandler } from './two-factor-handler'
  *   every session of it ended `banned`, in one transaction, and then its sockets closed with 4004;
  *   an account banned already keeps its ban with the reason given now.
  * - `POST /console/accounts/:id/unban`: 204 once its ban and the reason are lifted; nothing ends.
- * - `POST /console/accounts/:id/sign-out`: 204 once every session of the account ended `revoked`
- *   and then its sockets closed with 4001.
+ * - `POST /console/accounts/:id/sign-out`: 204 once every session of the account ended (a live
+ *   one `revoked`, an expired one at its expiry) and then closed with 4001 every socket the account
+ *   held when the action began and every socket of a session it ended.
  * - `POST /console/accounts/:id/two-factor` with `{ factor }` (the key of the two-factor row the
  *   card showed): 204 once, in one step, the factor is off, every passkey of the account gone and
- *   every session of it ended `revoked`, then its sockets closed with 4001 and the notice on its
- *   way to its email; 409 `two-factor-changed` for a factor that is off or is another one, nothing
+ *   every session of it ended, then closed with 4001 every socket the account held when the reset
+ *   began and every socket of a session it ended, and the notice on its way to its email; 409 `two-factor-changed` for a factor that is off or is another one, nothing
  *   changed and nothing sent (`twoFactorHandler`).
  * - `POST /console/accounts/:id/reset`: 204 once the reset mail is on its way to the account's
  *   email; 429 `rate-limited` past that email's three in a quarter of an hour (`mailHandlers`).

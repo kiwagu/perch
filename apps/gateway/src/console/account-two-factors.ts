@@ -66,8 +66,9 @@ export class AccountTwoFactors {
    * Turns the second factor of `identity` off, while it is on and its two-factor row has the key
    * `factor` (a text of another form names none):
    * its key and backup codes, every passkey and pending registration of one, its pending
-   * two-factor challenges, and every session not ended already, ended now as revoked, which the
-   * answer names; `notice`, the job of the notice of the reset, is queued with it.
+   * two-factor challenges, and every session not ended already, ended now (a live one with
+   * `revoked` as its reason, an expired one at its expiry with the reason it had), which the answer
+   * names; `notice`, the job of the notice of the reset, is queued with it.
    */
   reset(
     identity: IdentityId,

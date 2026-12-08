@@ -9,6 +9,7 @@ import { CLOSE } from '@workspace/replica/protocol'
 import { sessionStates } from '../../auth/__fixtures__/account-ban'
 import liveDevicesStatement from '../../auth/__fixtures__/device-sessions-live.surql'
 import { afterEnding, HELLO_TIMINGS, signInWindow } from '../../auth/__fixtures__/sign-in-window'
+import { expiredThenRevoked } from '../../auth/__fixtures__/stale-session'
 import { AccountTeardown } from '../../auth/account-teardown'
 import { tokenOf } from '../../auth/auth-handler/__fixtures__/code-step'
 import {
@@ -146,7 +147,8 @@ async function served(
           live: await liveDevices(auth, identity),
         })
       },
-      closeSessions: async (identity, sessions, code) => {
+      mark: () => 0,
+      closeEnded: async (identity, _mark, sessions, code) => {
         steps.push(`closed ${code}`)
         closes.push({
           identity,
@@ -372,6 +374,45 @@ describe("consoleRoutes: POST /console/accounts/:id/sign-out, beside the account
       expect(mounted.consoleFailures).toEqual([])
     },
   )
+
+  it('closes 4001 a socket whose session ended before the sign-out, a device signed in between it and its close keeping its own', async () => {
+    const mounted = await consoleOnMount()
+    const bob = await signedInOn(mounted, BOB, ['desk', 'phone'])
+
+    await expiredThenRevoked(
+      mounted.local,
+      mounted.sessions,
+      mounted.clock,
+      bob.identity,
+      bob.tokens.get('phone') ?? '',
+    )
+    expect(socketOf(bob, 'phone').ended).toEqual([])
+
+    const window = signInWindow({
+      registry: mounted.registry,
+      sessions: mounted.sessions,
+      identity: bob.identity,
+      device: 'tablet',
+      timing: 'registered before the close',
+      signIn: () => signedInThroughMount(mounted, 'tablet'),
+    })
+    const ending = mounted.sessions.revokeAll.bind(mounted.sessions)
+
+    vi.spyOn(mounted.sessions, 'revokeAll').mockImplementationOnce(
+      afterEnding(ending, window.during),
+    )
+
+    expect((await mounted.act(bob.identity, 'sign-out')).status).toBe(204)
+    expect(['desk', 'phone'].map((device) => socketOf(bob, device).ended)).toEqual([
+      [CLOSE.revoked],
+      [CLOSE.revoked],
+    ])
+
+    const kept = window.socket()
+
+    expect(kept?.ended).toEqual([])
+    expect(mounted.registry.forIdentity(bob.identity)).toEqual([kept])
+  })
 
   it('closes 4001 the sockets of the sessions it ended, a hello that read one before the close refused', async () => {
     const mounted = await consoleOnMount()

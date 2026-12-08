@@ -25,6 +25,7 @@ import deviceSessionRowStatement from '../__fixtures__/device-session-row.surql'
 import identityRoleSetStatement from '../__fixtures__/identity-role-set.surql'
 import { signVerificationToken, verificationKey } from '../account-links'
 import { LAST_PLACE, ONE_SHORT } from '../auth-handler/__fixtures__/devices'
+import { DeviceSessions } from '../device-sessions'
 import { ADMISSION_HEADER } from '../session-hooks'
 
 import type { SessionCaller, SessionRead } from './read'
@@ -571,8 +572,15 @@ describe("AuthSessions, a verification's admission and the ban", () => {
     await opened.clock.advance(MINUTE_MS)
 
     const endedAt = new Date(opened.clock.now())
+    const waiting =
+      (
+        await new DeviceSessions({ directory: opened.local, clock: opened.clock }).byToken(
+          ann.phone,
+        )
+      )._unsafeUnwrap()?.id ?? expect.unreachable('the waiting session')
 
-    ;(await opened.sessions.revokeAll(ann.identity))._unsafeUnwrap()
+    // The ending answers the waiting session among those it ended.
+    expect((await opened.sessions.revokeAll(ann.identity))._unsafeUnwrap()).toContain(waiting)
     await opened.clock.advance(MINUTE_MS)
 
     expect((await opened.sessions.admitVerified(ann.identity, ann.phone))._unsafeUnwrap()).toEqual({

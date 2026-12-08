@@ -1154,10 +1154,11 @@ describe('SyncConnection', () => {
     const helloed = hello(connection, ann.token)
 
     await held.reached
-    // As the route does: every session of the identity first, then the sockets of those it ended.
+    // As the route does: a mark, every session of the identity, then the sockets to close.
+    const mark = connections.mark()
     const ended = (await sessions.revokeAll(ann.identity.id))._unsafeUnwrap()
 
-    await connections.closeSessions(ann.identity.id, ended, CLOSE.revoked)
+    await connections.closeEnded(ann.identity.id, mark, ended, CLOSE.revoked)
     held.release()
     await helloed
 

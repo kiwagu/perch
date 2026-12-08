@@ -405,18 +405,19 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
   })
   const teardown = new AccountTeardown(opened.local)
   /** The registry's closes, each kept in `closes` and in `steps` before it is made. */
-  const connections: Pick<ConnectionRegistry, 'close' | 'closeSessions'> = {
+  const connections: Pick<ConnectionRegistry, 'close' | 'mark' | 'closeEnded'> = {
     close: (identity, device, code) => {
       closes.push([identity, device, code])
       steps.push(`sockets closed ${code}`)
 
       return registry.close(identity, device, code)
     },
-    closeSessions: (identity, sessions, code) => {
+    mark: () => registry.mark(),
+    closeEnded: (identity, mark, sessions, code) => {
       closes.push([identity, sessions, code])
       steps.push(`sockets closed ${code}`)
 
-      return registry.closeSessions(identity, sessions, code)
+      return registry.closeEnded(identity, mark, sessions, code)
     },
   }
   /** What the mount answers with; the console's routes of a spec answer over the same. */

@@ -12,6 +12,7 @@ import passkeyRegistrationsStatement from '../../auth/__fixtures__/passkey-regis
 import passkeyRowStatement from '../../auth/__fixtures__/passkey-row.surql'
 import { type SecondFactor, secondFactorOn, stateOf } from '../../auth/__fixtures__/second-factor'
 import { afterEnding, HELLO_TIMINGS, signInWindow } from '../../auth/__fixtures__/sign-in-window'
+import { expiredThenRevoked } from '../../auth/__fixtures__/stale-session'
 import twoFactorChallengeRowsStatement from '../../auth/__fixtures__/two-factor-challenge-rows.surql'
 import {
   answered,
@@ -374,10 +375,11 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     const mounted = await consoleOnMount({
       connections: (real) => ({
         close: (identity, device, code) => real.close(identity, device, code),
-        closeSessions: async (identity, sessions, code) => {
+        mark: () => real.mark(),
+        closeEnded: async (identity, mark, sessions, code) => {
           atClose.push(await readAt?.(identity))
 
-          return real.closeSessions(identity, sessions, code)
+          return real.closeEnded(identity, mark, sessions, code)
         },
       }),
     })
@@ -513,6 +515,58 @@ describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the accou
       expect(mounted.consoleFailures).toEqual([])
     },
   )
+
+  it('closes 4001 a socket whose session ended before the reset, a device signed in between it and its close keeping its own', async () => {
+    let during = (): Promise<void> => Promise.resolve()
+    const mounted = await consoleOnMount({
+      twoFactors: (real) => ({
+        reset: afterEnding(
+          (identity, factor, notice) => real.reset(identity, factor, notice),
+          () => during(),
+        ),
+      }),
+    })
+    const { bob, shown, sockets } = await bobWithEverything(mounted)
+
+    await expiredThenRevoked(
+      mounted.local,
+      mounted.sessions,
+      mounted.clock,
+      bob.identity,
+      bob.tokens.get('phone') ?? '',
+    )
+    expect(sockets.get('phone')?.ended).toEqual([])
+
+    const window = signInWindow({
+      registry: mounted.registry,
+      sessions: mounted.sessions,
+      identity: bob.identity,
+      device: 'tablet',
+      timing: 'registered before the close',
+      signIn: async () => {
+        const answer = await answered(
+          await mounted.route(signInRequest(BOB, PASSWORD, 'tablet'), ELSEWHERE),
+        )
+
+        expect(answer.status).toBe(200)
+
+        return tokenOf(answer.body)
+      },
+    })
+
+    during = window.during
+
+    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(['desk', 'phone'].map((device) => sockets.get(device)?.ended)).toEqual([
+      [CLOSE.revoked],
+      [CLOSE.revoked],
+    ])
+
+    const kept = window.socket()
+
+    expect(kept?.ended).toEqual([])
+    expect(mounted.registry.forIdentity(bob.identity)).toEqual([kept])
+  })
 
   it('closes 4001 the sockets of the sessions it ended, a hello that read one before the close refused', async () => {
     const mounted = await consoleOnMount()

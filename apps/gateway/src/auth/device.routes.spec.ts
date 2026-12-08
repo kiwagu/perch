@@ -22,6 +22,7 @@ import {
   openAuth,
   signUpOn,
 } from './__fixtures__/auth-instance'
+import moveEndStatement from './__fixtures__/device-session-move-end.surql'
 import { afterEnding, HELLO_TIMINGS, signInWindow } from './__fixtures__/sign-in-window'
 import { liveSession, welcomed } from './auth-handler/__fixtures__/mount'
 import { AuthSessions } from './auth-sessions'
@@ -157,14 +158,15 @@ async function harness() {
   const closed: Array<
     readonly [IdentityId, string | readonly DeviceSessionId[] | undefined, number]
   > = []
-  const connections: Pick<ConnectionRegistry, 'close' | 'closeSessions'> = {
+  const connections: Pick<ConnectionRegistry, 'close' | 'mark' | 'closeEnded'> = {
     close: async (identity, device, code) => {
       closed.push([identity, device, code])
       await registry.close(identity, device, code)
     },
-    closeSessions: async (identity, sessions, code) => {
+    mark: () => registry.mark(),
+    closeEnded: async (identity, mark, sessions, code) => {
       closed.push([identity, sessions, code])
-      await registry.closeSessions(identity, sessions, code)
+      await registry.closeEnded(identity, mark, sessions, code)
     },
   }
   const routes = deviceRoutes(sessions, devices, connections, {
@@ -212,6 +214,7 @@ async function harness() {
 
   return {
     auth,
+    local,
     outbox,
     routes,
     clock,
@@ -406,6 +409,49 @@ describe('deviceRoutes', () => {
       expect(await live(window.token())).toBe(true)
     },
   )
+
+  it('closes 4001 a socket whose session ended before the sign-out everywhere, a device signed in between it and its close keeping its own', async () => {
+    const { ask, local, clock, sessions, registry, signIn, annsPhone, annOnLaptop, annOnPhone } =
+      await harness()
+    const ann = annOnLaptop.identity
+    const [laptopSocket, phoneSocket] = await Promise.all(
+      [annOnLaptop, annOnPhone].map(
+        async ({ token, device }) =>
+          welcomed(registry, ann, device, await liveSession(sessions, token)) ??
+          expect.unreachable('a socket welcomed'),
+      ),
+    )
+    const phoneRow = await annsPhone()
+
+    // The phone stayed connected while its session expired; revoked from the device list then, it
+    // is marked ended and nothing closes.
+    await local.db.query(moveEndStatement, {
+      session_token: annOnPhone.token,
+      ends_at: new Date(clock.now()),
+    })
+    expect(await ask('DELETE', `/devices/${phoneRow.id}`, { as: annOnLaptop })).toEqual(noContent)
+    expect(phoneSocket?.ended).toEqual([])
+
+    const window = signInWindow({
+      registry,
+      sessions,
+      identity: ann,
+      device: tablet.id,
+      timing: 'registered before the close',
+      signIn: async () => (await signIn('ann@example.test', tablet)).token,
+    })
+    const ending = sessions.revokeAll.bind(sessions)
+
+    vi.spyOn(sessions, 'revokeAll').mockImplementationOnce(afterEnding(ending, window.during))
+
+    expect(await ask('POST', '/auth/sign-out-everywhere', { as: annOnLaptop })).toEqual(noContent)
+    expect([laptopSocket?.ended, phoneSocket?.ended]).toEqual([[CLOSE.revoked], [CLOSE.revoked]])
+
+    const kept = window.socket()
+
+    expect(kept?.ended).toEqual([])
+    expect(registry.forIdentity(ann)).toEqual([kept])
+  })
 
   it("closes 4001 the sockets of the sessions the sign-out everywhere ended, a hello that read one before the close refused, and leaves another account's", async () => {
     const { ask, sessions, registry, live, annOnLaptop, annOnPhone, bob } = await harness()

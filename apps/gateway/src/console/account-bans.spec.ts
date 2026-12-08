@@ -278,10 +278,11 @@ async function consoleOver(mounted: Mounted) {
 
         return mounted.registry.close(identity, device, code)
       },
-      closeSessions: (identity, sessions, code) => {
+      mark: () => mounted.registry.mark(),
+      closeEnded: (identity, mark, sessions, code) => {
         closes.push([identity, sessions, code])
 
-        return mounted.registry.closeSessions(identity, sessions, code)
+        return mounted.registry.closeEnded(identity, mark, sessions, code)
       },
     },
     turns: mounted.turns,

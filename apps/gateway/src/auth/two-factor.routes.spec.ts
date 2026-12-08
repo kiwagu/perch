@@ -159,7 +159,7 @@ async function harness(policy: SecondFactorPolicy = accountChoicePolicy) {
   const devices = deviceRoutes(
     sessions,
     new DeviceSessions({ directory: local, clock }),
-    { close: () => Promise.resolve(), closeSessions: () => Promise.resolve() },
+    { close: () => Promise.resolve(), mark: () => 0, closeEnded: () => Promise.resolve() },
     { onFailure: () => undefined, clock },
   )
   const { token, user } = await signUpOn(auth, ANN, deviceHeaders(LAPTOP))

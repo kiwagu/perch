@@ -123,8 +123,9 @@ export interface DeviceRoutesOptions {
  *   `id` value allows, before any session is looked for; 404 `no-such-device` for any
  *   other id that is not one of the caller's sessions.
  * - `POST /auth/sign-out-everywhere`: 204 once every live session of the caller, the asking
- *   one included, has ended and the sockets of the sessions it ended are closed with 4001: a
- *   device signed in once the ending committed keeps its session and its sockets.
+ *   one included, has ended and the sockets are closed with 4001: every socket the identity held
+ *   when the request began and every socket of a session it ended; a device signed in once the
+ *   ending committed keeps its session and its sockets.
  * - `POST /auth/sign-out`, with the device's token and its `X-Perch-Device` and no body: the token
  *   itself is the credential, so a session the device holds can be ended whatever state it is
  *   in. 204 once the session that holds it has ended and that device's sockets are closed with
@@ -142,7 +143,7 @@ export interface DeviceRoutesOptions {
 export function deviceRoutes(
   sessions: Pick<AuthSessions, 'read' | 'signOut' | 'revoke' | 'revokeAll'>,
   devices: Pick<DeviceSessions, 'list' | 'byToken'>,
-  connections: Pick<ConnectionRegistry, 'close' | 'closeSessions'>,
+  connections: Pick<ConnectionRegistry, 'close' | 'mark' | 'closeEnded'>,
   options: DeviceRoutesOptions,
 ): (request: Request, from: string) => Promise<Response | undefined> {
   /** A failure of the gateway answers without its cause, which `onFailure` hears. */
@@ -197,13 +198,14 @@ export function deviceRoutes(
     }
 
   const everywhere: Handler = async ({ identity }) => {
+    const mark = connections.mark()
     const revoked = await sessions.revokeAll(identity)
 
     if (revoked.isErr()) {
       return failed(revoked.error)
     }
 
-    await connections.closeSessions(identity, revoked.value, CLOSE.revoked)
+    await connections.closeEnded(identity, mark, revoked.value, CLOSE.revoked)
 
     return noContent()
   }

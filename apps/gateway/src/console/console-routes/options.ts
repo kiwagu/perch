@@ -58,9 +58,9 @@ export interface ConsoleRoutesOptions {
   readonly teardown: Pick<AccountTeardown, 'addressee' | 'remove'>
   /**
    * The open sync connections of each account, closed once its sessions ended: every one of the
-   * account, or those of the sessions an ending ended.
+   * account, or those an ending must close (`mark` before it, `closeEnded` once it committed).
    */
-  readonly connections: Pick<ConnectionRegistry, 'close' | 'closeSessions'>
+  readonly connections: Pick<ConnectionRegistry, 'close' | 'mark' | 'closeEnded'>
   /**
    * One account's work, one turn at a time: the turns the auth mount's changes of an account take,
    * by its identity's key and by its email in lower case, so an operator's action never runs

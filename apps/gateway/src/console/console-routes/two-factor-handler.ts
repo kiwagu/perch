@@ -30,9 +30,9 @@ const resetBody = z.object({ factor: z.string().min(ID_MIN).max(ID_MAX) })
  * pending registration of one, ends the pending two-factor challenges and every session of the
  * account `revoked`: a factor that is off, or off and on anew, answers 409 `two-factor-changed`
  * with nothing changed and nothing sent, an account gone meanwhile 404 `account-gone`. Once the
- * reset committed, still in the turn, the sockets of the sessions it ended close with 4001
- * (`CLOSE.revoked`), as after a sign-out everywhere, and the notice starts to its email in its
- * language; it answers 204.
+ * reset committed, still in the turn, every socket the account held when the reset began and
+ * every socket of a session it ended close with 4001 (`CLOSE.revoked`), as after a sign-out
+ * everywhere, and the notice starts to its email in its language; it answers 204.
  */
 export function twoFactorHandler(options: ConsoleRoutesOptions) {
   const failed = errorAnswer(options.onFailure)
@@ -58,6 +58,7 @@ export function twoFactorHandler(options: ConsoleRoutesOptions) {
       return options.turns.run(identity, async () => {
         // The notice of the reset commits with it, or not at all.
         const notice = await options.mails.twoFactorRemovedJob(identity)
+        const mark = options.connections.mark()
         const reset = await options.twoFactors.reset(identity, body.data.factor, notice)
 
         if (reset.isErr()) {
@@ -72,7 +73,7 @@ export function twoFactorHandler(options: ConsoleRoutesOptions) {
           return refusalAnswer('two-factor-changed')
         }
 
-        await options.connections.closeSessions(identity, reset.value.ended, CLOSE.revoked)
+        await options.connections.closeEnded(identity, mark, reset.value.ended, CLOSE.revoked)
 
         return actionDone()
       })
