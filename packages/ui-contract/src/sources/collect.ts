@@ -22,6 +22,7 @@
 
 import { type Expression, parseSync, Visitor } from 'oxc-parser'
 
+import { ROW_ATTRIBUTE_PREFIX } from '../anchors'
 import type { Problem } from '../files'
 
 import { type Question, questionOf } from './asked-event'
@@ -72,9 +73,6 @@ export const HOLDS_INPUT_VALUE = `holdsInput is neither a boolean literal nor a 
 export const MARKS_STATE_ANCHOR = `marksState on an element that carries no anchor as a literal or as testIdFor() of two literals: ${LEFT_TO_THE_KIT}`
 
 export const MARKS_STATE_VALUE = `marksState is neither a boolean literal nor a prop passed through: ${LEFT_TO_THE_KIT}`
-
-/** The attribute of a row fact an item's element carries: `data-row-<field>`. */
-const ROW_ATTRIBUTE_PREFIX = 'data-row-'
 
 type LiteralForm = Collected['literals'][number]['form']
 type CodeForm = Collected['codes'][number]['form']

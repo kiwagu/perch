@@ -275,7 +275,10 @@ links to as `contract/REFERENCE.md#<slug>`.
     `settledProblems(contract, settled)`: the e2e harness's check of a `SettledState` against the
     manifest (any `SettledContract`; `contract/REFERENCE.md#rule-settled-state`), an element's
     `with` and `without` and a list with no entries among them
-    (`contract/REFERENCE.md#rule-with-without`, `contract/REFERENCE.md#rule-empty-list`).
+    (`contract/REFERENCE.md#rule-with-without`, `contract/REFERENCE.md#rule-empty-list`), and the
+    entries of a list whose anchors show by their row judged each alone (`manifest/settled-rows.ts`,
+    `contract/REFERENCE.md#rule-entry-conditions`), with the model the manifest carries;
+    `settledStateSchema` (`./anchors`) is the schema of a report, which the harness parses with.
   - The emitted modules (`emit/`): `valuesModuleOf(contract)` is the text of a module of plain
     data, `CONTRACT_VALUES`, every value of the platform and every field of the model as the
     contract resolves it, and `fieldFactsModuleOf(contract)` that of `FIELD_FACTS`, what the

@@ -8,8 +8,9 @@
  * (`decidedBesidesState`: data, or its own rule or that of an anchor it is under, not visible),
  * where only the first holds. A derived part the page shows on demand is held to the first only
  * as well. An anchor of the screen that says when it shows (`with`, `without`), unless it is
- * rendered in each entry of a list, is held to its entries (`withShownProblems`), and a visible
- * list to having an entry (`emptyListProblems`).
+ * rendered in each entry of a list, is held to its entries (`withShownProblems`), a visible
+ * list to having an entry (`emptyListProblems`), and the entries of a list whose anchors show by
+ * their row (`entry`) each by its own row and the page's reader (`rowProblems`).
  */
 
 import {
@@ -36,6 +37,7 @@ import {
 } from '../anchors'
 
 import type { Manifest } from './manifest.types'
+import { rowProblems } from './settled-rows'
 
 /** What the check reads of the manifest: each screen's flow, and every declared anchor. */
 export interface SettledContract {
@@ -50,6 +52,7 @@ export interface SettledContract {
         | 'derived'
         | 'roles'
         | 'own'
+        | 'entry'
         | 'dataId'
         | 'states'
         | 'with'
@@ -58,6 +61,11 @@ export interface SettledContract {
       >
     >
   >
+  /**
+   * The data model the manifest carries, read only for a screen with an anchor that shows by its
+   * row (`entry`), for the owner, the read rule and the abilities of the item's entity.
+   */
+  readonly model?: Readonly<Record<string, unknown>>
 }
 
 /**
@@ -160,7 +168,7 @@ function mayStayAway({ contract, anchors }: SettledPage, name: string, def: Sett
 
 /**
  * Whether something besides its state decides if `anchor` shows, so a state that renders it does
- * not require it on the page: data (`roles`, `own` or a `dataId` on it or on an anchor it is
+ * not require it on the page: data (`roles`, `own`, `entry` or a `dataId` on it or on an anchor it is
  * nested under), or the rule of it, or of an anchor it is nested under or derived from, that may
  * keep that anchor away (`mayStayAway`) while it is not visible; the parts of a base that shows
  * follow their base.
@@ -170,6 +178,7 @@ function decidedBesidesState(page: SettledPage, anchor: string): boolean {
     ([name, def]) =>
       def.roles !== undefined ||
       def.own === true ||
+      def.entry !== undefined ||
       def.dataId !== undefined ||
       (mayStayAway(page, name, def) &&
         !page.anchors.some((each) => each.anchor === name && each.visible)),
@@ -290,5 +299,11 @@ export function settledProblems(contract: SettledContract, settled: SettledState
         : [`${where}: "${anchor}" is hidden, but the state renders it`]
     })
 
-  return [...unrendered, ...unshown, ...withShownProblems(page), ...emptyListProblems(page)]
+  return [
+    ...unrendered,
+    ...unshown,
+    ...withShownProblems(page),
+    ...emptyListProblems(page),
+    ...rowProblems(page, settled),
+  ]
 }

@@ -1,0 +1,313 @@
+/**
+ * The settled check's pass over the entries of a list whose anchors show by their row (`entry`):
+ * each item that holds such an anchor is judged alone, by the row facts it reports
+ * (`data-row-<field>`), the item each anchor reports it sits in, and the reader of the page.
+ *
+ * - Facts: a visible item reports each field the conditions under it read and its entity's owner
+ *   field, each value of an enum one of its values; the state reports its reader; each anchor under
+ *   it reports the item it sits in.
+ * - The right item: an anchor's reported item is the entry the contract places it in, and its id
+ *   that of exactly one visible item of the page.
+ * - The predicate (`entryShows`): over the anchor and every anchor it is declared under, each
+ *   `entry` condition against the row, `roles` against the reader's roles, and `own`: true for the
+ *   row's owner, false for another reader none of whose roles changes any entry (`can`, an
+ *   operation but create on `any`), else undecided. False if any part is, true if all are.
+ * - Absence: an anchor is not visible on an entry where the predicate is false.
+ * - The reader's read: an entity with a read rule shows no row its reader may not read (not its
+ *   owner, none of `read.roles`, and its `visibleBy` field not `organisation`).
+ * - Presence: where the predicate is true and the state renders the anchor, it is visible on that
+ *   entry; waived only on an entry that shows an anchor the state lists, the entry it acts on.
+ *
+ * A screen with no `entry` anchor is left alone, so every other screen settles as before.
+ */
+
+import {
+  admits,
+  ENTRY_KINDS,
+  entryOf,
+  heldRoles,
+  isListed,
+  isRendered,
+  isUnder,
+  type RenderedAnchor,
+  type RenderedAt,
+  type SettledState,
+  VISIBILITY_FIELD_VALUES,
+} from '../anchors'
+import { entityAccessSchema } from '../schemas'
+
+import type { SettledContract } from './settled'
+
+/** What a row of an entity is judged by: its owner field, its read rule, its abilities. */
+interface RowRules {
+  readonly owner?: string
+  readonly read?: { readonly roles: readonly string[]; readonly visibleBy?: string | undefined }
+  readonly can?: Readonly<Record<string, Readonly<Record<string, 'any' | 'own'>>>>
+  /** Each field's enum, by field name, for the fields that have one. */
+  readonly enums: Readonly<Record<string, readonly string[]>>
+}
+
+/** What the pass reads of the settled page. */
+export interface RowPage {
+  readonly contract: SettledContract
+  readonly screen: string
+  readonly at: RenderedAt
+  readonly anchors: readonly RenderedAnchor[]
+  readonly where: string
+}
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The rules of `entity`'s rows in the manifest's `model`; a malformed one throws, naming it. */
+function rowRulesOf(model: Readonly<Record<string, unknown>>, entity: string): RowRules {
+  const definitions = model['$defs']
+  const definition = isRecord(definitions) ? definitions[entity] : undefined
+  const access = entityAccessSchema.safeParse(isRecord(definition) ? definition['x-perch'] : {})
+
+  if (!access.success) {
+    throw new Error(
+      `the model's ${entity} says who reads or changes its rows in a form the check cannot read`,
+    )
+  }
+
+  const properties =
+    isRecord(definition) && isRecord(definition['properties']) ? definition['properties'] : {}
+  const enums = Object.fromEntries(
+    Object.entries(properties).flatMap(([field, value]) =>
+      isRecord(value) && Array.isArray(value['enum']) ? [[field, value['enum'].map(String)]] : [],
+    ),
+  )
+  const { owner, read, can } = access.data
+
+  return {
+    ...(owner === undefined ? {} : { owner }),
+    ...(read === undefined ? {} : { read }),
+    ...(can === undefined ? {} : { can }),
+    enums,
+  }
+}
+
+type Verdict = true | false | 'undecided'
+
+/** Whether `anchor` shows on an entry with `row`, to `reader`, and if not, why. */
+function entryShows(
+  contract: SettledContract,
+  anchor: string,
+  row: Readonly<Record<string, string>>,
+  reader: NonNullable<SettledState['reader']>,
+  rules: RowRules,
+): { verdict: Verdict; why?: string } {
+  const held = heldRoles(true, reader.roles)
+  const owner = rules.owner === undefined ? undefined : row[rules.owner]
+  const changesAny = reader.roles.some((role) =>
+    Object.entries(rules.can?.[role] ?? {}).some(
+      ([operation, scope]) => operation !== 'create' && scope === 'any',
+    ),
+  )
+  let verdict: Verdict = true
+
+  for (const [name, def] of Object.entries(contract.ids).filter(([each]) =>
+    isUnder(each, anchor),
+  )) {
+    for (const [field, values] of Object.entries(def.entry ?? {})) {
+      const value = row[field]
+
+      if (value === undefined || !(rules.enums[field]?.includes(value) ?? true)) {
+        verdict = 'undecided'
+      } else if (!values.includes(value)) {
+        return { verdict: false, why: `its ${field} is ${value}, not ${values.join(' or ')}` }
+      }
+    }
+
+    if (def.roles !== undefined && !admits(def.roles, held)) {
+      return { verdict: false, why: `its reader holds none of ${def.roles.join(', ')} (${name})` }
+    }
+
+    if (def.own === true && owner !== reader.id) {
+      if (owner === undefined || changesAny) {
+        verdict = 'undecided'
+      } else {
+        return {
+          verdict: false,
+          why: `its reader ${reader.id} does not own the row and no role of the reader's changes any entry`,
+        }
+      }
+    }
+  }
+
+  return { verdict }
+}
+
+/**
+ * Whether `reader` may read a row with `row` by the entity's read rule; true too where a fact the
+ * rule reads is missing, which the facts' own problem reports.
+ */
+function mayRead(
+  row: Readonly<Record<string, string>>,
+  reader: NonNullable<SettledState['reader']>,
+  rules: RowRules,
+): boolean {
+  const { read } = rules
+
+  const unknown =
+    (rules.owner !== undefined && row[rules.owner] === undefined) ||
+    (read?.visibleBy !== undefined && row[read.visibleBy] === undefined)
+
+  return (
+    read === undefined ||
+    unknown ||
+    (rules.owner !== undefined && row[rules.owner] === reader.id) ||
+    read.roles.some((role) => reader.roles.includes(role)) ||
+    (read.visibleBy !== undefined && row[read.visibleBy] === VISIBILITY_FIELD_VALUES[1])
+  )
+}
+
+/** The problems of the entries of `item`, whose anchors in `held` some show by their row. */
+function itemProblems(
+  page: RowPage,
+  settled: SettledState,
+  item: string,
+  held: readonly string[],
+  rules: RowRules,
+): string[] {
+  const { contract, at, anchors, where } = page
+  const conditioned = held.filter((anchor) =>
+    Object.entries(contract.ids).some(
+      ([name, def]) => isUnder(name, anchor) && def.entry !== undefined,
+    ),
+  )
+  const items = anchors.filter((each) => each.anchor === item && each.visible)
+  const fields = [
+    ...new Set([
+      ...conditioned.flatMap((anchor) => Object.keys(contract.ids[anchor]?.entry ?? {})),
+      ...(rules.owner === undefined ? [] : [rules.owner]),
+    ]),
+  ].sort()
+  const { reader } = settled
+  const problems: string[] = []
+
+  if (items.length > 0 && reader === undefined) {
+    problems.push(
+      `${where}: the settled state reports no reader, which the entry conditions of ${item} need`,
+    )
+  }
+
+  for (const each of items) {
+    for (const field of fields) {
+      const value = each.row?.[field]
+      const allowed = rules.enums[field]
+
+      if (value === undefined) {
+        problems.push(
+          `${where}: ${item} ${each.dataId ?? ''} reports no ${field} on its row (data-row-${field}), which the entry conditions under it read`,
+        )
+      } else if (allowed !== undefined && !allowed.includes(value)) {
+        problems.push(
+          `${where}: ${item} ${each.dataId ?? ''} reports ${field} "${value}", which is none of ${allowed.join(', ')}`,
+        )
+      }
+    }
+  }
+
+  /** The entries the page shows each anchor of `held` on, by the id of its item. */
+  const on = new Map<string, RenderedAnchor[]>()
+
+  for (const element of anchors.filter((each) => held.includes(each.anchor))) {
+    const { entry } = element
+
+    if (entry === undefined) {
+      problems.push(`${where}: "${element.anchor}" reports no item it sits in`)
+    } else if (entry.anchor !== item) {
+      problems.push(
+        `${where}: "${element.anchor}" reports the item "${entry.anchor}", but it sits in "${item}"`,
+      )
+    } else {
+      const matching = items.filter(({ dataId }) => dataId === entry.id).length
+
+      if (matching === 0) {
+        problems.push(
+          `${where}: "${element.anchor}" reports ${item} ${entry.id}, which no visible item of the page is`,
+        )
+      } else if (matching > 1) {
+        problems.push(
+          `${where}: "${element.anchor}" reports ${item} ${entry.id}, which two visible items of the page are`,
+        )
+      } else {
+        on.set(entry.id, [...(on.get(entry.id) ?? []), element])
+      }
+    }
+  }
+
+  if (reader === undefined) {
+    return problems
+  }
+
+  for (const each of items) {
+    const id = each.dataId ?? ''
+    const row = each.row ?? {}
+    const shownHere = on.get(id) ?? []
+    const actedOn = shownHere.some(({ anchor, visible }) => visible && isListed(at, anchor))
+
+    if (!mayRead(row, reader, rules)) {
+      problems.push(`${where}: ${item} ${id} shows a row its reader may not read`)
+    }
+
+    for (const anchor of conditioned) {
+      const { verdict, why } = entryShows(contract, anchor, row, reader, rules)
+      const visible = shownHere.some((element) => element.anchor === anchor && element.visible)
+
+      if (verdict === false && visible) {
+        problems.push(
+          `${where}: "${anchor}" is visible on ${item} ${id}, where it does not show: ${why}`,
+        )
+      }
+
+      if (verdict === true && !visible && !actedOn && isRendered(at, anchor)) {
+        problems.push(`${where}: "${anchor}" is not visible on ${item} ${id}, where it shows`)
+      }
+    }
+  }
+
+  return problems
+}
+
+/** The problems of the entries of the page's screen whose anchors show by their row. */
+export function rowProblems(page: RowPage, settled: SettledState): string[] {
+  const { contract, screen, where } = page
+  const ids = Object.fromEntries(
+    Object.entries(contract.ids).filter(([, def]) => def.screen === screen),
+  )
+  const items = new Map<string, string[]>()
+
+  for (const anchor of Object.keys(ids)) {
+    const item = entryOf(anchor, ids)
+
+    if (item !== undefined && ENTRY_KINDS.has(ids[item]?.kind ?? '')) {
+      items.set(item, [...(items.get(item) ?? []), anchor])
+    }
+  }
+
+  const holding = [...items].filter(([, held]) =>
+    held.some((anchor) =>
+      Object.entries(ids).some(([name, def]) => isUnder(name, anchor) && def.entry !== undefined),
+    ),
+  )
+
+  if (holding.length === 0) {
+    return []
+  }
+
+  const { model } = contract
+
+  if (model === undefined) {
+    return holding.map(
+      ([item]) =>
+        `${where}: the manifest gives no model, which the entry conditions of ${item} read`,
+    )
+  }
+
+  return holding.flatMap(([item, held]) =>
+    itemProblems(page, settled, item, held, rowRulesOf(model, ids[item]?.dataId ?? '')),
+  )
+}

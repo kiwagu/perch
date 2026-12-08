@@ -7,7 +7,7 @@ export {
   type DescriptionKind,
   descriptionLength,
 } from './description-purposes'
-export { entityDefinitionSchema, entityFieldSchema } from './entity.schema'
+export { entityAccessSchema, entityDefinitionSchema, entityFieldSchema } from './entity.schema'
 export { flatJsonSchema } from './flat-json-schema'
 export { manifestSchema } from './manifest.schema'
 export {

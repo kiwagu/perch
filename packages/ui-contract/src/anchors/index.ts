@@ -32,6 +32,7 @@ export {
   type PerchPageHelper,
   type RenderedAnchor,
   type RenderedPage,
+  ROW_ATTRIBUTE_PREFIX,
   SETTLED_STATE,
   type SettledState,
   type SettledValue,
@@ -57,6 +58,7 @@ export {
 } from './read-rule'
 export { isListed, isRendered, listedBy, type RenderedAt, renderedAt } from './rendered'
 export { admits, admitsAllOf, GUEST, heldRoles, IDENTITY, sameAdmission } from './roles'
+export { settledStateSchema } from './settled-state'
 export { CONTRACT_VERSION } from './version'
 export { VISIBILITY_BASE_KIND, VISIBILITY_BUTTON, VISIBILITY_VALUES } from './visibility'
 export {

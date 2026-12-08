@@ -94,6 +94,16 @@ const entityPerchSchema = z
   })
   .describe('What the contract says about the entity beyond its shape.')
 
+/**
+ * What the settled check reads of an entity's `x-perch` to judge its rows: the owner field, the
+ * read rule and the abilities, as the entity schema declares them; its other keys pass.
+ */
+export const entityAccessSchema = z.looseObject({
+  owner: entityPerchSchema.shape.owner,
+  read: entityPerchSchema.shape.read,
+  can: entityPerchSchema.shape.can,
+})
+
 /** A field of type string, or one without a type whose enum values are all strings. */
 const isStringField = (field: z.output<typeof entityFieldSchema>): boolean =>
   field.type === 'string' ||

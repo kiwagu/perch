@@ -1,0 +1,291 @@
+import { describe, expect, it } from 'vitest'
+
+import { type RenderedAnchor, type SettledState, settledStateSchema } from '../anchors'
+
+import { buildManifest } from './build'
+import { fixtureContract } from './manifest.fixture'
+import { type SettledContract, settledProblems } from './settled'
+
+const FLOW = {
+  initial: 'idle',
+  states: { idle: {}, editing: { meta: { renders: ['x.y.edit-textarea'] } } },
+}
+
+/** A note owned by its author, read by the admins, and by every member once published. */
+const MODEL = {
+  $defs: {
+    note: {
+      type: 'object',
+      'x-perch': {
+        table: 'note',
+        region: 'tenant',
+        id: 'nte',
+        owner: 'author',
+        read: { roles: ['admin'], visibleBy: 'visibility' },
+        can: { member: { create: 'any' }, admin: { create: 'any' } },
+        actions: {},
+      },
+      properties: {
+        author: { type: 'string' },
+        visibility: { type: 'string', enum: ['private', 'organisation'] },
+      },
+    },
+  },
+}
+
+const CONTRACT: SettledContract = {
+  screens: [{ id: 'x.y', flow: FLOW }],
+  ids: {
+    'x.y.list': { screen: 'x.y', kind: 'list' },
+    'x.y.item': { screen: 'x.y', kind: 'item', dataId: 'note' },
+    'x.y.publish-button': {
+      screen: 'x.y',
+      kind: 'button',
+      own: true,
+      entry: { visibility: ['private'] },
+    },
+    'x.y.unpublished-badge': { screen: 'x.y', kind: 'badge', entry: { visibility: ['private'] } },
+    'x.y.edit-textarea': { screen: 'x.y', kind: 'textarea', own: true },
+  },
+  model: MODEL,
+}
+
+const AUTHOR = { id: 'member:a', roles: ['member'] }
+const ADMIN = { id: 'member:b', roles: ['admin'] }
+const MEMBER = { id: 'member:c', roles: ['member'] }
+
+const shown = (anchor: string): RenderedAnchor => ({ anchor, kind: 'x', visible: true })
+
+/** A note's item with the row facts given. */
+const item = (id: string, row?: Record<string, string>): RenderedAnchor => ({
+  anchor: 'x.y.item',
+  kind: 'item',
+  dataId: id,
+  ...(row === undefined ? {} : { row }),
+  visible: true,
+})
+
+/** A private or published note of `author`. */
+const note = (id: string, visibility: string, author = AUTHOR.id) =>
+  item(id, { visibility, author })
+
+/** `anchor` rendered in the item of note `id`. */
+const under = (anchor: string, id: string, entry = 'x.y.item'): RenderedAnchor => ({
+  anchor,
+  kind: 'x',
+  entry: { anchor: entry, id },
+  visible: true,
+})
+
+/** Who reads the page, or `null` for a report that names nobody. */
+type Reader = NonNullable<SettledState['reader']> | null
+
+const settled = (
+  anchors: RenderedAnchor[],
+  reader: Reader,
+  value: SettledState['value'] = 'idle',
+): SettledState => ({
+  screen: 'x.y',
+  value,
+  page: { url: 'https://stand.example.test/org', anchors: [shown('x.y.list'), ...anchors] },
+  ...(reader === null ? {} : { reader }),
+})
+
+const problems = (
+  anchors: RenderedAnchor[],
+  reader: Reader = AUTHOR,
+  value: SettledState['value'] = 'idle',
+  contract: SettledContract = CONTRACT,
+) => settledProblems(contract, settled(anchors, reader, value))
+
+/** The author's page: one private note with its controls, one published. */
+const AUTHORS_PAGE = [
+  note('n1', 'private'),
+  under('x.y.publish-button', 'n1'),
+  under('x.y.unpublished-badge', 'n1'),
+  note('n2', 'organisation'),
+]
+
+describe('a settled state held to the rows of its entries', () => {
+  it('passes the controls and the badge on the private note of its author, none on the published one', () => {
+    expect(problems(AUTHORS_PAGE)).toEqual([])
+  })
+
+  it('refuses a control visible on an entry whose row its condition refuses', () => {
+    expect(problems([...AUTHORS_PAGE, under('x.y.publish-button', 'n2')])).toEqual([
+      'x.y in idle: "x.y.publish-button" is visible on x.y.item n2, where it does not show: its visibility is organisation, not private',
+    ])
+  })
+
+  it('refuses a badge missing on an entry whose row its condition holds', () => {
+    expect(
+      problems([
+        note('n1', 'private'),
+        under('x.y.publish-button', 'n1'),
+        note('n2', 'organisation'),
+      ]),
+    ).toEqual([
+      'x.y in idle: "x.y.unpublished-badge" is not visible on x.y.item n1, where it shows',
+    ])
+  })
+
+  it('holds each entry alone: a control on the first note does not cover the second', () => {
+    expect(
+      problems([...AUTHORS_PAGE, note('n3', 'private'), under('x.y.unpublished-badge', 'n3')]),
+    ).toEqual(['x.y in idle: "x.y.publish-button" is not visible on x.y.item n3, where it shows'])
+  })
+
+  it("wants an admin to see another member's private note with its badge and without its owner's control", () => {
+    const page = [note('n1', 'private'), under('x.y.unpublished-badge', 'n1')]
+
+    expect(problems(page, ADMIN)).toEqual([])
+    expect(problems([...page, under('x.y.publish-button', 'n1')], ADMIN)).toEqual([
+      'x.y in idle: "x.y.publish-button" is visible on x.y.item n1, where it does not show: its reader member:b does not own the row and no role of the reader\'s changes any entry',
+    ])
+  })
+
+  it("refuses a row shown to a reader the entity's read rule does not let read it", () => {
+    expect(problems([note('n1', 'private'), under('x.y.unpublished-badge', 'n1')], MEMBER)).toEqual(
+      ['x.y in idle: x.y.item n1 shows a row its reader may not read'],
+    )
+    expect(problems([note('n2', 'organisation')], MEMBER)).toEqual([])
+  })
+
+  it('refuses an entry that reports no row fact a condition reads, or a value outside its enum', () => {
+    expect(problems([item('n1'), under('x.y.unpublished-badge', 'n1')])).toEqual([
+      'x.y in idle: x.y.item n1 reports no author on its row (data-row-author), which the entry conditions under it read',
+      'x.y in idle: x.y.item n1 reports no visibility on its row (data-row-visibility), which the entry conditions under it read',
+    ])
+    expect(problems([note('n1', ''), under('x.y.unpublished-badge', 'n1')])).toEqual([
+      'x.y in idle: x.y.item n1 reports visibility "", which is none of private, organisation',
+    ])
+  })
+
+  it('refuses a state that reports no reader where an entry condition shows', () => {
+    expect(problems(AUTHORS_PAGE, null)).toEqual([
+      'x.y in idle: the settled state reports no reader, which the entry conditions of x.y.item need',
+    ])
+  })
+
+  it('refuses an anchor tied to no item, to another item, or to an id no visible item has', () => {
+    expect(
+      problems([
+        ...AUTHORS_PAGE,
+        { anchor: 'x.y.publish-button', kind: 'x', visible: true },
+        under('x.y.unpublished-badge', 'n2', 'x.y.other-item'),
+        under('x.y.unpublished-badge', 'n9'),
+      ]),
+    ).toEqual([
+      'x.y in idle: "x.y.publish-button" reports no item it sits in',
+      'x.y in idle: "x.y.unpublished-badge" reports the item "x.y.other-item", but it sits in "x.y.item"',
+      'x.y in idle: "x.y.unpublished-badge" reports x.y.item n9, which no visible item of the page is',
+    ])
+  })
+
+  it('waives presence under the entry the state acts on, and holds every other entry and absence', () => {
+    const editing = [
+      note('n1', 'private'),
+      under('x.y.edit-textarea', 'n1'),
+      note('n3', 'private'),
+      under('x.y.unpublished-badge', 'n3'),
+    ]
+
+    expect(problems(editing, AUTHOR, 'editing')).toEqual([
+      'x.y in editing: "x.y.publish-button" is not visible on x.y.item n3, where it shows',
+    ])
+    expect(
+      problems(
+        [...editing, under('x.y.publish-button', 'n3'), under('x.y.unpublished-badge', 'n1')],
+        AUTHOR,
+        'editing',
+      ),
+    ).toEqual([])
+  })
+
+  it('gives exactly the problems of before for a screen with no entry condition, with or without a model', () => {
+    const { model: _model, ...modelless } = CONTRACT
+    const plain: SettledContract = {
+      ...modelless,
+      ids: {
+        'x.y.list': { screen: 'x.y', kind: 'list' },
+        'x.y.item': { screen: 'x.y', kind: 'item', dataId: 'note' },
+        'x.y.publish-button': { screen: 'x.y', kind: 'button', own: true },
+      },
+    }
+    const page = [item('n1'), shown('x.y.publish-button')]
+
+    expect(problems(page, null, 'idle', plain)).toEqual([])
+    expect(problems(page, null, 'idle', { ...plain, model: MODEL })).toEqual([])
+  })
+
+  it('refuses a screen with an entry condition the manifest gives no model for', () => {
+    const { model: _model, ...modelless } = CONTRACT
+
+    expect(problems(AUTHORS_PAGE, AUTHOR, 'idle', modelless)).toEqual([
+      'x.y in idle: the manifest gives no model, which the entry conditions of x.y.item read',
+    ])
+  })
+
+  it('reads the rules of the rows from a built manifest', () => {
+    const contract = fixtureContract()
+    const document = contract.model.document as { $defs: Record<string, Record<string, unknown>> }
+    const thing = document.$defs['thing'] as { properties: Record<string, unknown> }
+    const screen = contract.screens.screens.find(({ id }) => id === 'sample')
+
+    if (screen === undefined) {
+      throw new Error('the fixture has no sample screen')
+    }
+
+    thing.properties['visibility'] = { type: 'string', enum: ['private', 'organisation'] }
+    screen.anchors['sample.list.row-item'] = { kind: 'item', dataId: 'thing' }
+    screen.anchors['sample.list.draft-badge'] = {
+      kind: 'badge',
+      entry: { visibility: ['private'] },
+    }
+
+    const manifest = buildManifest({
+      ...contract,
+      product: { name: 'sample', version: '0.0.0', commit: null },
+      now: new Date(0),
+    })
+    const report = (anchors: RenderedAnchor[]): SettledState => ({
+      screen: 'sample',
+      value: 'editing',
+      page: { url: 'https://stand.example.test/sample', anchors },
+      reader: AUTHOR,
+    })
+    const row = (visibility: string): RenderedAnchor => ({
+      anchor: 'sample.list.row-item',
+      kind: 'item',
+      dataId: 't1',
+      row: { visibility, author: AUTHOR.id },
+      visible: true,
+    })
+
+    expect(settledProblems(manifest, report([row('private')]))).toContain(
+      'sample in editing: "sample.list.draft-badge" is not visible on sample.list.row-item t1, where it shows',
+    )
+    expect(
+      settledProblems(
+        manifest,
+        report([
+          row('private'),
+          {
+            anchor: 'sample.list.draft-badge',
+            kind: 'badge',
+            entry: { anchor: 'sample.list.row-item', id: 't1' },
+            visible: true,
+          },
+        ]),
+      ).filter((line) => line.includes('row-item t1')),
+    ).toEqual([])
+  })
+})
+
+describe('settledStateSchema', () => {
+  it('keeps what the page reports of each entry and its reader', () => {
+    const report = settled(AUTHORS_PAGE, AUTHOR)
+
+    expect(settledStateSchema.parse(report)).toEqual(report)
+  })
+})

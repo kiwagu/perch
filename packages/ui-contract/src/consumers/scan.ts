@@ -23,6 +23,7 @@ import { join, relative, resolve, sep } from 'node:path'
 
 import { type CallExpression, type Expression, parseSync, Visitor } from 'oxc-parser'
 
+import { ROW_ATTRIBUTE_PREFIX } from '../anchors'
 import { filesUnder, type Problem } from '../files'
 import type { Reference } from '../scenarios'
 
@@ -68,9 +69,6 @@ const SELECTOR = /\[data-(testid|code|state|value)=(["'])(.*?)\2\]/g
 const OPEN_TEST_ID = /\[data-testid=["']?[^\]"'\0]*\0/g
 
 const DATA = 'data-'
-
-/** The attribute of an item's row fact: `data-row-<field>`. */
-const ROW_FACT = 'data-row-'
 
 const TEST_SOURCE = /\.ts$/
 
@@ -191,12 +189,12 @@ export function collectFromTest(text: string, file: string): Consumed {
     const [name, value] = matcher.arguments
     const attribute = foldedText(name)
 
-    if (attribute?.startsWith(ROW_FACT) === true) {
+    if (attribute?.startsWith(ROW_ATTRIBUTE_PREFIX) === true) {
       const written = value === undefined ? undefined : foldedText(value)
       const of = assertedAnchor(matcher)
 
       consumed.rows.push({
-        field: attribute.slice(ROW_FACT.length),
+        field: attribute.slice(ROW_ATTRIBUTE_PREFIX.length),
         line: line(matcher.start),
         ...(written === undefined ? {} : { value: written }),
         ...(of === undefined ? {} : { of }),

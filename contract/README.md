@@ -771,7 +771,9 @@ On a development build, and on a production build made with `PERCH_UI_HOOKS=1` (
 stand's), `window.__perch.ui.anchors()` lists the anchors the page renders now
 ([the helper](REFERENCE.md#rule-page-helper)). An e2e run holds every settled state of a
 screen's machine to the manifest, and a test fails at its end when a state it passed through
-broke it ([the rule](REFERENCE.md#rule-settled-state)).
+broke it ([the rule](REFERENCE.md#rule-settled-state)). An anchor that shows by its row (`entry`)
+is held on each entry by the row facts its item reports (`data-row-<field>`), the item each
+anchor reports it sits in and the page's reader ([the rule](REFERENCE.md#rule-entry-conditions)).
 
 ## Coverage
 
