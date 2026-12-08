@@ -271,7 +271,13 @@ The authored files, edited by hand or by a model in the modeling thread:
   actions, how each field merges). Every action of `x-perch.actions` says the reads of the
   platform it changes under `changes`, as a platform action does, `[]` for none, held by the
   same schema and check: `profile.updateName` changes `accounts.list` and `accounts.read`,
-  where the name shows.
+  where the name shows. An entity of the organisation delivered by rows says who reads its
+  entries under `x-perch.read`, mirrored from the schema's `-- @read`: `roles`, the
+  organisation's roles whose members read every entry (no write grant needed, never `guest` or
+  `identity`), and `visibleBy`, a field declared `{ "type": "string", "enum": ["private",
+  "organisation"], "default": "private" }`, by which every member reads the entries where it
+  is `organisation`. The owner reads and manages its own and is never listed; the entity needs
+  `owner`. A field's `default` is what a new entry takes when its create sets none.
 - `domain/activities/<id>.yaml`: one activity across screens per file, named by its `id`
   (`domain/activities/session.yaml`); the folder is optional (see "Activities").
 

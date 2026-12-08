@@ -59,6 +59,30 @@
             }
           }
         },
+        "read": {
+          "description": "Who reads the entries of a tenant entity delivered by rows, besides the owner, who manages its own. See the rule `model`.",
+          "type": "object",
+          "properties": {
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                "description": "A role of the contract: of its terms file, or of the vocabulary's Roles."
+              },
+              "description": "The organisation's roles whose members read every entry; no write grant needed, and never guest or identity."
+            },
+            "visibleBy": {
+              "description": "A field of the entity, a string of private and organisation, private by default: every member reads the entries where it is organisation.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          },
+          "required": [
+            "roles"
+          ],
+          "additionalProperties": false
+        },
         "actions": {
           "type": "object",
           "propertyNames": {
@@ -157,6 +181,9 @@
             "description": "The values the field takes.",
             "type": "array",
             "items": {}
+          },
+          "default": {
+            "description": "The value a new entry takes when its create sets none; the schema's DEFAULT says the same."
           },
           "x-perch": {
             "type": "object",

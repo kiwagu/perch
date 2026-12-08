@@ -1658,6 +1658,21 @@ The field that names the owner of an entry.
 <a id="model-x-perch-can"></a>
 Per role, per operation: on any entry or only on its own.
 
+### `x-perch.read`
+
+<a id="model-x-perch-read"></a>
+Who reads the entries of a tenant entity delivered by rows, besides the owner, who manages its own. See the rule `model`.
+
+### `x-perch.read.roles`
+
+<a id="model-x-perch-read-roles"></a>
+The organisation's roles whose members read every entry; no write grant needed, and never guest or identity.
+
+### `x-perch.read.visibleBy`
+
+<a id="model-x-perch-read-visibleby"></a>
+A field of the entity, a string of private and organisation, private by default: every member reads the entries where it is organisation.
+
 ### `x-perch.actions`
 
 <a id="model-x-perch-actions"></a>
@@ -1717,6 +1732,11 @@ What the field holds. Its type, its constraints and `x-perch` say the rest, and 
 
 <a id="model-properties-name-enum"></a>
 The values the field takes.
+
+### `properties.<name>.default`
+
+<a id="model-properties-name-default"></a>
+The value a new entry takes when its create sets none; the schema's DEFAULT says the same.
 
 ### `properties.<name>.x-perch`
 
@@ -5527,6 +5547,8 @@ Every action of `leaving` exists and is listed once, every action of `toasts` is
 
 Every mail a platform action declares goes to a parameter of the action or the account, takes its language from one source or the first of a list of sources that has one (a parameter, the account, the organisation of an action that neither a guest nor every signed-in account runs, or, sent to a parameter, its recipient's, never the last; a source after one that always has a language is never reached and refused, as is a last source that may have none, `recipient` or an optional parameter written alone included), and links to a screen whose every route declares the search parameter that carries its token (`mailsProblems`); an action that sends a mail or a notice has no parameter named `account`, and one that sends a mail none named `organisation` or `recipient`. Scenarios name a mail `[mail:<action>]` and a notice `[notice:<action>.<name>]`, and a test holds a mail it reads to what the action declares. Every notice it declares has a name no other notice of the action has, goes and takes its language as a mail does, never its recipient's, and links, when it does, to a screen whose every route needs no parameter: no `$param`, no splat, no required search key (`noticesProblems`). `platformMailSchema` is the mail (`to` and `language`, each a parameter of the action or `ACCOUNT`, the account the action acts on: the signed-in account for an action on its own account, else the one its parameters name, whoever is signed in; the language also `ORGANISATION`, the organisation the action runs in, and `RECIPIENT`, the account whose email the mail goes to, when it has one, or a list of two or more of these sources in order, `languageSources` reading either form as a list; and the `link` with the `screen` it opens and the `search` parameter carrying its token) and `platformNoticeSchema` a notice of the action's `notices`, a mail that only tells, with no token: its kebab-case `name`, `to` and `language` as a mail's, one source, a parameter or `ACCOUNT` (`ORGANISATION` and `RECIPIENT` are a mail's language alone, and on a notice name only a parameter of the action that has one of that name), `to: account` being the account's email as it was before the action changed anything, and an optional plain `link` to a `screen`, never a `search`.
 
+An entity's read rule, `x-perch.read`, is held to the forms modeling takes from `-- @read` (`readRuleProblems`, at its place in the model): an owned entity of the `tenant` region, a role or a `visibleBy` at least, each role once and none that no member of an organisation holds (`guest`, `identity`), and a `visibleBy` field of type `string` with exactly the values `private` and `organisation` and the `default` `private`, not `readonly`; a role needs no write grant, and every role it names is a role of the contract (`vocabularyProblems`).
+
 Every action, of the platform or of the model, writes its `changes`, each name of which is a platform action, never the action itself, that a list, a section or a table of some screen takes as its `source`, written once; the schema refuses an action without them, as it refuses one without `codes` (`changesProblems`, a problem per name at its place in the platform file or the model).
 
 Every parameter of a platform action writes its `type` or its `value`, and a `value` names a value of `platform.values` or a field of the model (`valueProblems`, a problem at the parameter; see the rule `declared-values`). From version 3 every string parameter is bounded and every code of a field concerns a parameter whose value has the constraint the code names (`attributionProblems`; see the rule `attributed-codes`).
@@ -5802,7 +5824,7 @@ Keys it concerns: [`manifest.contract.instructions.bindings`](#manifest-contract
 ### Reading the model
 
 <a id="rule-model"></a>
-`model` is the data model: a JSON Schema 2020-12 document with one `$defs` entry per entity. An entity's `x-perch` says its `table`, its `region` (`private`: the account's own data; `tenant`: the current organisation's), its `id` prefix, its `owner` field, `can` (per role, the actions allowed on any entry or only on its own), its `actions` with their parameters and their `changes` (written on every action, as a platform action writes it), and `unique` and `index`. A field's `x-perch` says whether it is `readonly`, the entity a `record` points at, and its `crdt`: how concurrent edits merge (`text`, `list`, `counter`, or `none` for the last writer). `terms`, when present, says what each of the platform's nouns and each role means, the words the contract never uses for it, and its name in storage where that differs (`storage`).
+`model` is the data model: a JSON Schema 2020-12 document with one `$defs` entry per entity. An entity's `x-perch` says its `table`, its `region` (`private`: the account's own data; `tenant`: the current organisation's), its `id` prefix, its `owner` field, `can` (per role, the actions allowed on any entry or only on its own), `read` when it is delivered by rows (`roles`, the organisation's roles whose members read every entry, no write grant needed and never `guest` or `identity`, and `visibleBy`, a field `{ "type": "string", "enum": ["private", "organisation"], "default": "private" }` whose value `organisation` lets every member read the entry; the owner reads and manages its own, is never listed, and the entity needs `owner` and the `tenant` region), its `actions` with their parameters and their `changes` (written on every action, as a platform action writes it), and `unique` and `index`. A field's `x-perch` says whether it is `readonly`, the entity a `record` points at, and its `crdt`: how concurrent edits merge (`text`, `list`, `counter`, or `none` for the last writer). A field's `default` is the value a new entry takes when its create sets none, as the schema's `DEFAULT` says. `terms`, when present, says what each of the platform's nouns and each role means, the words the contract never uses for it, and its name in storage where that differs (`storage`).
 
 Keys it concerns: [`manifest.contract.instructions.model`](#manifest-contract-instructions-model).
 

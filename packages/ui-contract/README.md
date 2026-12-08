@@ -191,6 +191,11 @@ links to as `contract/REFERENCE.md#<slug>`.
       mails and notices (`contract/REFERENCE.md#rule-check-platform`);
     - `changesProblems`: the reads an action changes
       (`contract/REFERENCE.md#rule-read-after-an-action`);
+    - `readRuleProblems`: an entity's read rule, `x-perch.read`, in the forms modeling takes
+      from `-- @read`: an owned entity of the organisation's region, a source at least, the
+      organisation's roles each once (never `guest` or `identity`, no write grant needed), and a
+      visible field of `private` and `organisation`, `private` by default, not read-only
+      (`contract/REFERENCE.md#rule-model`);
     - `accessProblems`, `pagingProblems`: who a route serves, and a paged list
       (`contract/REFERENCE.md#rule-check-access`, `contract/REFERENCE.md#rule-paged-list`);
     - `scenariosProblems`: bracket references, resolved by `unknownNotice`, and the activity a

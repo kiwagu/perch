@@ -67,7 +67,9 @@ code and the tests follow; the checks hold them to the contract.
    actions keep is an invariant of `platform.invariants`, named under its code by each of them
    and never restated, and a rule the platform keeps by itself, which no action refuses by, is
    one with `system: true` in place of a code, named by no action
-   (`contract/REFERENCE.md#rule-action-outcomes`).
+   (`contract/REFERENCE.md#rule-action-outcomes`). An entity delivered by rows declares who reads
+   its entries under `x-perch.read`: the organisation's roles, never `guest` or `identity` and
+   with no write grant needed, and a visible field (`contract/REFERENCE.md#rule-model`).
 3. **The name.** Follow the grammar of `contract/vocabulary.md`: the screen name, an optional
    segment for the part of the screen, then `<object>-<kind>` with a kind of "Kinds"
    (`organisation.invite.email-input`; `contract/REFERENCE.md#rule-anchor-grammar`). The name

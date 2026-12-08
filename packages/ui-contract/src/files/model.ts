@@ -5,6 +5,7 @@
 
 import { z } from '@workspace/zod'
 
+import type { EntityReadRule } from '../anchors'
 import { DESCRIPTION_PURPOSES, entityDefinitionSchema, type entityFieldSchema } from '../schemas'
 
 import { parseFile } from './parse-file'
@@ -30,6 +31,8 @@ export interface ModelField {
   crdt?: 'text' | 'list' | 'counter' | 'none'
   record?: string
   ref?: string
+  /** The value a new entry takes when its create sets none. */
+  default?: unknown
 }
 
 /** An action of an entity, under `x-perch.actions`. */
@@ -48,6 +51,8 @@ export interface ModelEntity {
   id: string
   owner?: string
   can?: Record<string, Record<string, 'any' | 'own'>>
+  /** Who reads the entries besides the owner: the entity is delivered by rows. */
+  read?: EntityReadRule
   actions: Record<string, ModelAction>
   unique: readonly (readonly string[])[]
   index: readonly (readonly string[])[]
@@ -96,11 +101,12 @@ function fieldOf(field: z.output<typeof entityFieldSchema>): ModelField {
     ...(perch?.crdt === undefined ? {} : { crdt: perch.crdt }),
     ...(perch?.record === undefined ? {} : { record: perch.record }),
     ...(perch?.ref === undefined ? {} : { ref: perch.ref }),
+    ...(field.default === undefined ? {} : { default: field.default }),
   }
 }
 
 function entityOf(name: string, entity: z.output<typeof entityDefinitionSchema>): ModelEntity {
-  const { owner, can, ...perch } = entity['x-perch']
+  const { owner, can, read, ...perch } = entity['x-perch']
 
   return {
     name,
@@ -109,6 +115,14 @@ function entityOf(name: string, entity: z.output<typeof entityDefinitionSchema>)
     id: perch.id,
     ...(owner === undefined ? {} : { owner }),
     ...(can === undefined ? {} : { can }),
+    ...(read === undefined
+      ? {}
+      : {
+          read: {
+            roles: read.roles,
+            ...(read.visibleBy === undefined ? {} : { visibleBy: read.visibleBy }),
+          },
+        }),
     actions: Object.fromEntries(
       Object.entries(perch.actions).map(([action, { description, params, changes }]) => [
         action,

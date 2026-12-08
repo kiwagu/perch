@@ -49,6 +49,11 @@ export {
   SIZE_SELECT,
   searchKeysOf,
 } from './paging'
+export {
+  type EntityReadRule,
+  VISIBILITY_DEFAULT,
+  VISIBILITY_FIELD_VALUES,
+} from './read-rule'
 export { isListed, isRendered, listedBy, type RenderedAt, renderedAt } from './rendered'
 export { admits, admitsAllOf, GUEST, heldRoles, IDENTITY, sameAdmission } from './roles'
 export { CONTRACT_VERSION } from './version'

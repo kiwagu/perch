@@ -133,14 +133,17 @@ function screenProblems(contract: Contract): Problem[] {
   ])
 }
 
-/** The roles of every entity's `x-perch.can`, at their path in the model. */
+/** The roles of every entity's `x-perch.can` and `x-perch.read`, at their path in the model. */
 const modelRoleProblems = ({ vocabulary, model }: Contract): Problem[] =>
   Object.values(model.entities).flatMap((entity) =>
-    Object.keys(entity.can ?? {})
-      .filter((role) => !has(vocabulary.roles, role))
-      .map((role) => ({
+    [
+      ...Object.keys(entity.can ?? {}).map((role) => ({ role, at: ['can', role] })),
+      ...(entity.read?.roles ?? []).map((role, index) => ({ role, at: ['read', 'roles', index] })),
+    ]
+      .filter(({ role }) => !has(vocabulary.roles, role))
+      .map(({ role, at }) => ({
         file: MODEL_FILE,
-        message: `${jsonPath(['$defs', entity.name, 'x-perch', 'can', role])}: "${role}" is not a role of the contract`,
+        message: `${jsonPath(['$defs', entity.name, 'x-perch', ...at])}: "${role}" is not a role of the contract`,
       })),
   )
 

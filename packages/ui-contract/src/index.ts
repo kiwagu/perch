@@ -3,6 +3,7 @@ export {
   ANCHOR_PATTERN,
   baseOf,
   CONTRACT_VERSION,
+  type EntityReadRule,
   isAnchor,
   isKnownAnchor,
   isListed,
@@ -25,6 +26,8 @@ export {
   testIdFor,
   VISIBILITY_BASE_KIND,
   VISIBILITY_BUTTON,
+  VISIBILITY_DEFAULT,
+  VISIBILITY_FIELD_VALUES,
   VISIBILITY_VALUES,
 } from './anchors'
 export {
