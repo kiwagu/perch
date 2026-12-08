@@ -54,8 +54,8 @@ TypeScript or React code.
   that finds the value a parameter backs.
 - `loadSchemaModel`, `parseStructure`: the schema model with its annotations
   (`@region private|public|tenant`, `@replicate none`, `@id`, `@crdt`, `@owner`, `@can`,
-  `@readonly`, `@server-owned`; a name may hold a hyphen) and their problems. Each table also
-  carries `asserts` (the `ASSERT` clause of each field that has one, by field name, worded as the database prints it) and `indexes` (each index
+  `@readonly`, `@server-owned`, `@read`; a name may hold a hyphen) and their problems. Each table also
+  carries `asserts` (the `ASSERT` clause of each field that has one, by field name, worded as the database prints it), `defaults` (the `DEFAULT` of each top-level field that has one, as the database prints it: `'private'`, `time::now()`) and `indexes` (each index
   by name, with its fields and whether it is unique), so a check can hold the schema's limits to
   another model. The result also carries `params`: each parameter the schema defines
   (`DEFINE PARAM`) by name, with the value the database holds as text (`'80'`), so an assert that
@@ -71,6 +71,16 @@ TypeScript or React code.
   creates, changes and deletes, but for the top-level fields it lists, which devices may still
   set in a record that exists; the replica schema carries it as `serverOwned: { deviceFields }`
   and the gateway refuses any other change of a device's batch to such a record.
+  `-- @read <source>[, <source>…]` above a tenant table's DEFINE TABLE says who reads its rows
+  besides the owner, and puts the table on the row path (`read: { roles, visibleBy? }`): a role of
+  the organisation, as `@can` takes it and with no write grant needed, reads every row, and
+  `visible:<field>` lets every member read the rows whose field is `organisation`; the owner is
+  never listed. Its problems: `-- @read belongs to a tenant table (-- @region tenant)`, `… needs
+  -- @owner <field>: …`, `… <source>: a source is a role of the organisation (member, admin) or
+  visible:<field>; …`, `… is declared twice`, `… names <source> twice`, `… names more than one
+  visible:<field>`, `… names no source`, `… visible:<f> needs <f> declared TYPE string DEFAULT
+  'private' ASSERT $value IN ['private', 'organisation']`, `… visible:<f>: <f> is -- @readonly,
+  …`, `-- @read and -- @server-owned do not go together: …`.
   Problems: `-- @owner <field> must name a record<member> field`; `-- @can needs "<member|admin>
   <action>[:own], …", got "<line>"`; `-- @can <role>: unknown action "<item>"`; `-- @can <role>:
   create:own is not allowed, a created record is owned by its author`; `-- @can <role>: <item>
