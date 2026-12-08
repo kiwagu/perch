@@ -94,7 +94,7 @@ async function served(
     bans: new AccountBans({ directory: auth.local, clock: auth.clock }),
     ...unaskedActions,
     // No read closes a socket.
-    connections: { close: async () => {} },
+    connections: { close: async () => {}, closeSessions: async () => {} },
     turns: new KeyedTurns<string>(),
     onFailure: (error) => failures.push(error),
   })

@@ -2,16 +2,28 @@ import { errAsync } from 'neverthrow'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type DataError, dataError } from '@workspace/data'
-import { type IdentityId, identityIdFactory } from '@workspace/ids'
+import { type DeviceSessionId, type IdentityId, identityIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
 import { CLOSE } from '@workspace/replica/protocol'
 
 import { sessionStates } from '../../auth/__fixtures__/account-ban'
 import liveDevicesStatement from '../../auth/__fixtures__/device-sessions-live.surql'
+import { afterEnding, HELLO_TIMINGS, signInWindow } from '../../auth/__fixtures__/sign-in-window'
 import { AccountTeardown } from '../../auth/account-teardown'
-import { holdTurn, turnsAsked } from '../../auth/auth-handler/__fixtures__/mount'
+import { tokenOf } from '../../auth/auth-handler/__fixtures__/code-step'
+import {
+  holdTurn,
+  liveSession,
+  PASSWORD,
+  type SignedInAccount,
+  signedInOn,
+  signInRequest,
+  turnsAsked,
+  welcomed,
+} from '../../auth/auth-handler/__fixtures__/mount'
 import { KeyedTurns } from '../../keyed-turns'
 import { type BanState, banOf } from '../__fixtures__/ban-rows'
+import { type ConsoleMount, consoleOnMount } from '../__fixtures__/console-mount'
 import {
   type Ask,
   type ConsoleAuth,
@@ -35,10 +47,14 @@ const ADDRESS = '203.0.113.1'
 /** The most characters a ban's reason has, as the contract says it. */
 const { maxLength: MAX_REASON } = CONTRACT_VALUES['ban-reason']
 
-/** A close the routes asked for, with what the directory held of the account as it was asked. */
+/**
+ * A close the routes asked for, of every device of the account or of the sessions an ending ended,
+ * with what the directory held of the account as it was asked.
+ */
 interface SeenClose {
   readonly identity: IdentityId
-  readonly device: string | undefined
+  readonly device?: string
+  readonly sessions?: readonly DeviceSessionId[]
   readonly code: number
   readonly account: BanState | undefined
   /** The devices of the account whose session had not ended. */
@@ -124,7 +140,17 @@ async function served(
         steps.push(`closed ${code}`)
         closes.push({
           identity,
-          device,
+          ...(device === undefined ? {} : { device }),
+          code,
+          account: await banOrNone(auth, identity),
+          live: await liveDevices(auth, identity),
+        })
+      },
+      closeSessions: async (identity, sessions, code) => {
+        steps.push(`closed ${code}`)
+        closes.push({
+          identity,
+          sessions,
           code,
           account: await banOrNone(auth, identity),
           live: await liveDevices(auth, identity),
@@ -257,15 +283,16 @@ describe('consoleRoutes: POST /console/accounts/:id/unban', () => {
 })
 
 describe('consoleRoutes: POST /console/accounts/:id/sign-out', () => {
-  it('signs every device of the account out, revoked, and closes its sockets 4001 once that committed', async () => {
+  it('signs every device of the account out, revoked, and closes the sockets of the sessions it ended 4001 once that committed', async () => {
     const { auth, bob, act, closes, failures } = await served()
+    const session = await liveSession(auth.sessions, bob.token)
 
     expect(await act('sign-out')).toEqual({ status: 204, body: undefined, allow: null })
     expect(await endingsOf(auth, bob)).toEqual([[bob.device, 'revoked']])
     expect(closes).toEqual([
       {
         identity: bob.identity,
-        device: undefined,
+        sessions: [session],
         code: CLOSE.revoked,
         account: { banned: false },
         live: [],
@@ -288,6 +315,78 @@ describe('consoleRoutes: POST /console/accounts/:id/sign-out', () => {
     expect(await act('sign-out')).toMatchObject({ status: 500, body: { code: 'internal' } })
     expect(closes).toEqual([])
     expect(failures).toEqual([error])
+  })
+})
+
+/** The account the operator signs out beside its own sign-ins. */
+const BOB = 'bob@example.test'
+
+/** A client address the account's own sign-ins come from. */
+const ELSEWHERE = '203.0.113.20'
+
+/** Bob signs in on `device` through the mount, as the web signs in: his new session's token. */
+async function signedInThroughMount(mounted: ConsoleMount, device: string): Promise<string> {
+  const answer = await mounted.route(signInRequest(BOB, PASSWORD, device), ELSEWHERE)
+
+  expect(answer?.status).toBe(200)
+
+  return tokenOf(await answer?.json())
+}
+
+/** The socket `account` holds on `device`; the test fails when it holds none. */
+function socketOf(account: SignedInAccount, device: string) {
+  return account.sockets.get(device) ?? expect.unreachable('a socket welcomed')
+}
+
+describe("consoleRoutes: POST /console/accounts/:id/sign-out, beside the account's own sign-ins", () => {
+  it.each(HELLO_TIMINGS)(
+    'keeps the socket of a device signed in between the sign-out and its close, its hello %s',
+    async (timing) => {
+      const mounted = await consoleOnMount()
+      const bob = await signedInOn(mounted, BOB, ['desk', 'phone'])
+      const window = signInWindow({
+        registry: mounted.registry,
+        sessions: mounted.sessions,
+        identity: bob.identity,
+        device: 'tablet',
+        timing,
+        signIn: () => signedInThroughMount(mounted, 'tablet'),
+      })
+      const ending = mounted.sessions.revokeAll.bind(mounted.sessions)
+
+      vi.spyOn(mounted.sessions, 'revokeAll').mockImplementationOnce(
+        afterEnding(ending, window.during),
+      )
+
+      expect((await mounted.act(bob.identity, 'sign-out')).status).toBe(204)
+      expect(['desk', 'phone'].map((device) => socketOf(bob, device).ended)).toEqual([
+        [CLOSE.revoked],
+        [CLOSE.revoked],
+      ])
+
+      const kept = window.socket()
+
+      expect(kept?.ended).toEqual([])
+      expect(mounted.registry.forIdentity(bob.identity)).toEqual([kept])
+      expect((await mounted.sessions.read(window.token())).kind).toBe('session')
+      expect(mounted.consoleFailures).toEqual([])
+    },
+  )
+
+  it('closes 4001 the sockets of the sessions it ended, a hello that read one before the close refused', async () => {
+    const mounted = await consoleOnMount()
+    const bob = await signedInOn(mounted, BOB, ['desk', 'phone'])
+    // The phone's hello is under way again: it read the epoch and its session, live, before the
+    // sign-out.
+    const phoneHello = mounted.registry.epoch()
+    const phoneSession = await liveSession(mounted.sessions, bob.tokens.get('phone') ?? '')
+
+    expect((await mounted.act(bob.identity, 'sign-out')).status).toBe(204)
+    expect(socketOf(bob, 'desk').ended).toEqual([CLOSE.revoked])
+    expect(welcomed(mounted.registry, bob.identity, 'phone', phoneSession, phoneHello)).toBe(
+      undefined,
+    )
+    expect(mounted.registry.forIdentity(bob.identity)).toEqual([])
   })
 })
 

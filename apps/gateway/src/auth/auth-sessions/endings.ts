@@ -1,6 +1,7 @@
 import { err, ok, type Result } from 'neverthrow'
 
-import { type DataError, dataError } from '@workspace/data'
+import { type DataError, dataError, fromDriverValue } from '@workspace/data'
+import { type DeviceSessionId, idSchemas } from '@workspace/ids'
 import { z } from '@workspace/zod'
 
 import { type DeviceSessionRow, toDeviceSessionRow } from '../device-session-rows'
@@ -29,6 +30,9 @@ const signOutAnswer = z.array(z.boolean())
 
 /** What an ending of several sessions answers: the device of each session marked, and whether it was live. */
 const endedSessions = z.array(z.object({ device: z.string(), live: z.boolean() }))
+
+/** What an ending of every session of an identity answers: the key of each session it marked. */
+const markedSessions = z.array(idSchemas.device_session.schema)
 
 /**
  * What a sign-in's admission against the limit of devices did: let it in as it is (`admitted`),
@@ -119,6 +123,15 @@ export function toEndedDevices(value: unknown): Result<readonly string[], DataEr
   }
 
   return ok([...new Set(answer.data.filter(({ live }) => live).map(({ device }) => device))])
+}
+
+/** The sessions an ending of every session of an identity marked ended, as the directory answered them. */
+export function toMarkedSessions(value: unknown): Result<readonly DeviceSessionId[], DataError> {
+  const answer = markedSessions.safeParse(fromDriverValue(value))
+
+  return answer.success
+    ? ok(answer.data)
+    : err(dataError('data:QUERY_FAILED', 'the ending of every session has an unknown shape'))
 }
 
 /** A sign-out as the directory answered it. */

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { DataError } from '@workspace/data'
-import { identityIdFactory, tenantIdFactory } from '@workspace/ids'
+import { device_sessionIdFactory, identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership, TenantRole } from '@workspace/replica/protocol'
 
@@ -82,6 +82,9 @@ afterEach(() => {
   expect(reported.splice(0)).toEqual([])
 })
 
+/** A session of its own for each connection a test registers. */
+const aSession = () => device_sessionIdFactory.create()
+
 /** A registry whose failures go to `reported`. */
 function registryHeard(): ConnectionRegistry {
   return new ConnectionRegistry({ onFailure: (error) => reported.push(error) })
@@ -98,10 +101,10 @@ describe('ConnectionRegistry', () => {
     const bobs = connection()
     const epoch = registry.epoch()
 
-    registry.add(ann, 'laptop', older, epoch)
-    registry.add(ann, 'laptop', newer, epoch)
-    registry.add(ann, 'phone', phone, registry.epoch())
-    registry.add(bob, 'laptop', bobs, registry.epoch())
+    registry.add(ann, 'laptop', aSession(), older, epoch)
+    registry.add(ann, 'laptop', aSession(), newer, epoch)
+    registry.add(ann, 'phone', aSession(), phone, registry.epoch())
+    registry.add(bob, 'laptop', aSession(), bobs, registry.epoch())
     registry.supersede(ann, 'laptop', newer)
 
     expect(older.superseded.count).toBe(1)
@@ -113,7 +116,7 @@ describe('ConnectionRegistry', () => {
     const registry = registryHeard()
     const ann = identityIdFactory.create()
     const device = connection()
-    const remove = registry.add(ann, 'device-laptop', device, registry.epoch())
+    const remove = registry.add(ann, 'device-laptop', aSession(), device, registry.epoch())
 
     expect(registry.forIdentity(ann)).toEqual([device])
 
@@ -130,10 +133,10 @@ describe('ConnectionRegistry', () => {
     const laptop = connection()
     const phone = connection()
     const bobs = connection()
-    const removeLaptop = registry.add(ann, 'device-laptop', laptop, registry.epoch())
+    const removeLaptop = registry.add(ann, 'device-laptop', aSession(), laptop, registry.epoch())
 
-    registry.add(ann, 'device-phone', phone, registry.epoch())
-    registry.add(bob, 'device-bobs', bobs, registry.epoch())
+    registry.add(ann, 'device-phone', aSession(), phone, registry.epoch())
+    registry.add(bob, 'device-bobs', aSession(), bobs, registry.epoch())
     removeLaptop?.()
 
     expect(registry.forIdentity(ann)).toEqual([phone])
@@ -149,11 +152,11 @@ describe('ConnectionRegistry', () => {
     const phone = connection(busy.promise)
     const bobs = connection()
 
-    registry.add(ann, 'device-laptop', laptop, registry.epoch())
-    registry.add(ann, 'device-phone', phone, registry.epoch())
+    registry.add(ann, 'device-laptop', aSession(), laptop, registry.epoch())
+    registry.add(ann, 'device-phone', aSession(), phone, registry.epoch())
     const bob = identityIdFactory.create()
 
-    registry.add(bob, 'device-bobs', bobs, registry.epoch())
+    registry.add(bob, 'device-bobs', aSession(), bobs, registry.epoch())
 
     const revoked = registry.revoke(ann, 'tenant:acme')
     const told = registry.tell(ann, [acme])
@@ -192,9 +195,9 @@ describe('ConnectionRegistry', () => {
     const phone = connection(busy.promise)
     const bobs = connection()
 
-    registry.add(ann, 'device-laptop', laptop, registry.epoch())
-    registry.add(ann, 'device-phone', phone, registry.epoch())
-    registry.add(identityIdFactory.create(), 'device-bobs', bobs, registry.epoch())
+    registry.add(ann, 'device-laptop', aSession(), laptop, registry.epoch())
+    registry.add(ann, 'device-phone', aSession(), phone, registry.epoch())
+    registry.add(identityIdFactory.create(), 'device-bobs', aSession(), bobs, registry.epoch())
 
     const reroled = registry.rerole(ann, 'tenant:acme', CONTRACT_ROLES.admin)
     const rerolling = watch(reroled)
@@ -225,10 +228,10 @@ describe('ConnectionRegistry', () => {
     const phone = connection()
     const bobs = connection()
 
-    registry.add(ann, 'device-laptop', laptop, registry.epoch())
-    registry.add(ann, 'device-laptop', laptopAgain, registry.epoch())
-    registry.add(ann, 'device-phone', phone, registry.epoch())
-    registry.add(bob, 'device-laptop', bobs, registry.epoch())
+    registry.add(ann, 'device-laptop', aSession(), laptop, registry.epoch())
+    registry.add(ann, 'device-laptop', aSession(), laptopAgain, registry.epoch())
+    registry.add(ann, 'device-phone', aSession(), phone, registry.epoch())
+    registry.add(bob, 'device-laptop', aSession(), bobs, registry.epoch())
 
     const closed = registry.close(ann, 'device-laptop', 4001)
     const closing = watch(closed)
@@ -252,11 +255,11 @@ describe('ConnectionRegistry', () => {
     const phone = connection()
     const bobs = connection()
 
-    registry.add(ann, 'device-laptop', laptop, registry.epoch())
-    registry.add(ann, 'device-phone', phone, registry.epoch())
+    registry.add(ann, 'device-laptop', aSession(), laptop, registry.epoch())
+    registry.add(ann, 'device-phone', aSession(), phone, registry.epoch())
     const bob = identityIdFactory.create()
 
-    registry.add(bob, 'device-bobs', bobs, registry.epoch())
+    registry.add(bob, 'device-bobs', aSession(), bobs, registry.epoch())
 
     await registry.close(ann, undefined, 4001)
 
@@ -276,9 +279,11 @@ describe('ConnectionRegistry', () => {
 
     void registry.close(ann, 'device-laptop', 4001)
 
-    expect(registry.add(ann, 'device-laptop', laptop, before)).toBeUndefined()
+    expect(registry.add(ann, 'device-laptop', aSession(), laptop, before)).toBeUndefined()
     expect(registry.forIdentity(ann)).toEqual([])
-    expect(typeof registry.add(ann, 'device-laptop', laptop, registry.epoch())).toBe('function')
+    expect(typeof registry.add(ann, 'device-laptop', aSession(), laptop, registry.epoch())).toBe(
+      'function',
+    )
   })
 
   it('refuses every device of an identity closed as a whole since the epoch was read, and only that identity', () => {
@@ -290,9 +295,9 @@ describe('ConnectionRegistry', () => {
     void registry.close(ann, undefined, 4001)
 
     expect(registry.epoch()).not.toBe(before)
-    expect(registry.add(ann, 'device-phone', connection(), before)).toBeUndefined()
-    expect(registry.add(ann, 'device-tablet', connection(), before)).toBeUndefined()
-    expect(registry.add(bob, 'device-phone', connection(), before)).toBeDefined()
+    expect(registry.add(ann, 'device-phone', aSession(), connection(), before)).toBeUndefined()
+    expect(registry.add(ann, 'device-tablet', aSession(), connection(), before)).toBeUndefined()
+    expect(registry.add(bob, 'device-phone', aSession(), connection(), before)).toBeDefined()
   })
 
   it('refuses no other device of the identity on a close of one device', () => {
@@ -302,8 +307,49 @@ describe('ConnectionRegistry', () => {
 
     void registry.close(ann, 'device-phone', 4001)
 
-    expect(registry.add(ann, 'device-tablet', connection(), before)).toBeDefined()
-    expect(registry.add(ann, 'device-phone', connection(), before)).toBeUndefined()
+    expect(registry.add(ann, 'device-tablet', aSession(), connection(), before)).toBeDefined()
+    expect(registry.add(ann, 'device-phone', aSession(), connection(), before)).toBeUndefined()
+  })
+
+  it("ends the connections of the sessions named, of the identity only, and keeps its other sessions' connections", async () => {
+    const registry = registryHeard()
+    const ann = identityIdFactory.create()
+    const bob = identityIdFactory.create()
+    const [laptopSession, phoneSession, tabletSession] = [aSession(), aSession(), aSession()]
+    const laptop = connection()
+    const phone = connection()
+    const tablet = connection()
+    const bobs = connection()
+
+    registry.add(ann, 'device-laptop', laptopSession, laptop, registry.epoch())
+    registry.add(ann, 'device-phone', phoneSession, phone, registry.epoch())
+    registry.add(ann, 'device-tablet', tabletSession, tablet, registry.epoch())
+    // A session of another identity is never closed through this one.
+    registry.add(bob, 'device-bobs', laptopSession, bobs, registry.epoch())
+
+    const before = registry.epoch()
+
+    await registry.closeSessions(ann, [laptopSession, phoneSession], 4001)
+
+    expect(laptop.ended).toEqual([4001])
+    expect(phone.ended).toEqual([4001])
+    expect(tablet.ended).toEqual([])
+    expect(bobs.ended).toEqual([])
+    expect(registry.epoch()).not.toBe(before)
+  })
+
+  it('refuses a connection whose session was closed since its epoch was read, and takes another session of its device and identity', () => {
+    const registry = registryHeard()
+    const ann = identityIdFactory.create()
+    const ended = aSession()
+    const before = registry.epoch()
+
+    void registry.closeSessions(ann, [ended], 4001)
+
+    expect(registry.add(ann, 'device-laptop', ended, connection(), before)).toBeUndefined()
+    // The device signed in again once the ending committed, into a session it did not end.
+    expect(registry.add(ann, 'device-laptop', aSession(), connection(), before)).toBeDefined()
+    expect(registry.add(ann, 'device-phone', aSession(), connection(), before)).toBeDefined()
   })
 
   it('reports a connection whose end throws, and still ends the others', async () => {
@@ -317,8 +363,8 @@ describe('ConnectionRegistry', () => {
     }
     const phone = connection()
 
-    registry.add(ann, 'device-laptop', broken, registry.epoch())
-    registry.add(ann, 'device-phone', phone, registry.epoch())
+    registry.add(ann, 'device-laptop', aSession(), broken, registry.epoch())
+    registry.add(ann, 'device-phone', aSession(), phone, registry.epoch())
 
     await expect(registry.close(ann, undefined, 4001)).resolves.toBe(undefined)
     expect(phone.ended).toEqual([4001])

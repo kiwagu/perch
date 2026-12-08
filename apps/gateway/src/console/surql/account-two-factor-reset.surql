@@ -8,9 +8,10 @@
 -- a live one with `revoked` as its reason for its device's next hello, an expired one at its
 -- expiry, as an operator's sign-out everywhere ends them. So the check and every removal are one
 -- step: a factor turned off, or off and on anew, before it commits answers `changed` with nothing
--- done, and one after it is a new factor the reset never touched. Answers `reset`, `changed`, or
--- `gone`, changing nothing, when no account has the identity. A failure of any write leaves all
--- of them undone.
+-- done, and one after it is a new factor the reset never touched. Answers `{ outcome, ended }`:
+-- `reset` with the key of every session it marked, so the sockets of exactly those close and a
+-- session signed in once it committed keeps its own; `changed`, or `gone` when no account has the
+-- identity, each with none and changing nothing. A failure of any write leaves all of them undone.
 -- With the reset, the job of its notice $job is queued (`fn::job_enqueue`; NONE queues nothing), so
 -- the notice goes out once, with the reset or not at all.
 BEGIN TRANSACTION;
@@ -45,19 +46,27 @@ BEGIN TRANSACTION;
     WHERE string::contains(`value`, string::concat('"userData":{"id":"', $identity, '"'))
     RETURN NONE;
     fn::two_factor_challenges_end($identity);
-    UPDATE device_session SET
-      ended_reason = IF expires_at > $now {
-        'revoked';
-      } ELSE {
-        ended_reason;
-      },
-      ended_at = ended_at ?? time::min([expires_at, $now]),
-      expires_at = time::min([expires_at, $now])
-    WHERE
-      identity = $identity
-      AND ended_at = NONE
-    RETURN NONE;
+  };
+  LET $ended = IF $outcome = 'reset' {
+    (
+      UPDATE device_session SET
+        ended_reason = IF expires_at > $now {
+          'revoked';
+        } ELSE {
+          ended_reason;
+        },
+        ended_at = ended_at ?? time::min([expires_at, $now]),
+        expires_at = time::min([expires_at, $now])
+      WHERE
+        identity = $identity
+        AND ended_at = NONE
+      RETURN VALUE id
+    )
+  } ELSE {
+    []
+  };
+  IF $outcome = 'reset' {
     fn::job_enqueue($job);
   };
-  RETURN $outcome;
+  RETURN { outcome: $outcome, ended: $ended };
 COMMIT TRANSACTION;

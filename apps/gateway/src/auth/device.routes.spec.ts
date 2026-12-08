@@ -2,12 +2,18 @@ import { errAsync } from 'neverthrow'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type DataError, dataError } from '@workspace/data'
-import { device_sessionIdFactory, type IdentityId, idSchemas } from '@workspace/ids'
+import {
+  type DeviceSessionId,
+  device_sessionIdFactory,
+  type IdentityId,
+  idSchemas,
+} from '@workspace/ids'
 import { CONTRACT_VALUES } from '@workspace/kernel'
 import { CLOSE } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
 
 import { linkToken } from '../mail/__fixtures__/outbox'
+import { ConnectionRegistry } from '../sync/connections'
 
 import {
   AUTH_SECRET,
@@ -16,6 +22,8 @@ import {
   openAuth,
   signUpOn,
 } from './__fixtures__/auth-instance'
+import { afterEnding, HELLO_TIMINGS, signInWindow } from './__fixtures__/sign-in-window'
+import { liveSession, welcomed } from './auth-handler/__fixtures__/mount'
 import { AuthSessions } from './auth-sessions'
 import { deviceRoutes } from './device.routes'
 import { DeviceSessions } from './device-sessions'
@@ -25,6 +33,8 @@ const PASSWORD = 'Pass-word-1'
 const laptop = { id: 'laptop', label: 'Firefox on Linux' }
 
 const phone = { id: 'phone', label: 'Safari on iPhone' }
+
+const tablet = { id: 'tablet', label: 'Chrome on Android' }
 
 /** The client address every request comes from. */
 const FROM = '203.0.113.7'
@@ -116,6 +126,11 @@ async function answer(response: Response | undefined): Promise<{ status: number;
   return { status: response.status, body }
 }
 
+/** The keys of the sessions a close named, whatever order it named them in. */
+function sorted(named: unknown): string[] {
+  return [...z.array(z.string()).parse(named)].sort()
+}
+
 /** Makes the next call of `service[method]` fail with `outage`. */
 function failsOnce<T extends object>(service: T, method: keyof T & string): void {
   vi.spyOn(service, method as never).mockReturnValueOnce(errAsync(outage) as never)
@@ -123,8 +138,9 @@ function failsOnce<T extends object>(service: T, method: keyof T & string): void
 
 /**
  * The routes over a Better Auth instance on an embedded directory, with Ann signed up on her
- * laptop and signed in on her phone, and Bob signed up on his laptop. The sockets the routes
- * close are recorded, not closed.
+ * laptop and signed in on her phone, and Bob signed up on his laptop. Each close of sockets the
+ * routes ask for is recorded, then made in a real registry (`registry`), where a spec registers
+ * the sockets it watches.
  */
 async function harness() {
   const { auth, local, clock, outbox, close } = await openAuth()
@@ -133,11 +149,22 @@ async function harness() {
 
   const sessions = new AuthSessions({ auth, directory: local, clock, secret: AUTH_SECRET })
   const devices = new DeviceSessions({ directory: local, clock })
-  /** Each close the routes asked for: the identity, the device (none for every one), the code. */
-  const closed: Array<readonly [IdentityId, string | undefined, number]> = []
-  const connections = {
-    close: async (identity: IdentityId, device: string | undefined, code: number) => {
+  const registry = new ConnectionRegistry({ onFailure: (error) => failures.push(error) })
+  /**
+   * Each close the routes asked for: the identity, what it names (a device, the sessions an ending
+   * ended, or none for every device), the code.
+   */
+  const closed: Array<
+    readonly [IdentityId, string | readonly DeviceSessionId[] | undefined, number]
+  > = []
+  const connections: Pick<ConnectionRegistry, 'close' | 'closeSessions'> = {
+    close: async (identity, device, code) => {
       closed.push([identity, device, code])
+      await registry.close(identity, device, code)
+    },
+    closeSessions: async (identity, sessions, code) => {
+      closed.push([identity, sessions, code])
+      await registry.closeSessions(identity, sessions, code)
     },
   }
   const routes = deviceRoutes(sessions, devices, connections, {
@@ -190,6 +217,7 @@ async function harness() {
     clock,
     sessions,
     devices,
+    registry,
     closed,
     signIn,
     ask,
@@ -306,15 +334,29 @@ describe('deviceRoutes', () => {
   })
 
   it('signs every device of the caller out, its own included', async () => {
-    const { ask, clock, closed, live, signIn, annsDevices, annOnLaptop, annOnPhone, bob } =
-      await harness()
+    const {
+      ask,
+      clock,
+      closed,
+      live,
+      sessions,
+      signIn,
+      annsDevices,
+      annOnLaptop,
+      annOnPhone,
+      bob,
+    } = await harness()
+    const signedIn = await Promise.all(
+      [annOnLaptop, annOnPhone].map(({ token }) => liveSession(sessions, token)),
+    )
 
     await clock.advance(60_000)
 
     const endedAt = new Date(clock.now()).toISOString()
 
     expect(await ask('POST', '/auth/sign-out-everywhere', { as: annOnLaptop })).toEqual(noContent)
-    expect(closed).toEqual([[annOnLaptop.identity, undefined, CLOSE.revoked]])
+    expect(closed).toEqual([[annOnLaptop.identity, expect.any(Array), CLOSE.revoked]])
+    expect(sorted(closed[0]?.[1])).toEqual(sorted(signedIn))
     expect(await live(annOnLaptop.token)).toBe(false)
     expect(await live(annOnPhone.token)).toBe(false)
     expect(await live(bob.token)).toBe(true)
@@ -327,6 +369,63 @@ describe('deviceRoutes', () => {
       { label: laptop.label, revokedAt: null },
       { label: phone.label, revokedAt: endedAt },
     ])
+  })
+
+  it.each(HELLO_TIMINGS)(
+    'keeps the socket of a device signed in between the sign-out everywhere and its close, its hello %s',
+    async (timing) => {
+      const { ask, sessions, registry, signIn, live, annOnLaptop, annOnPhone } = await harness()
+      const ann = annOnLaptop.identity
+      const window = signInWindow({
+        registry,
+        sessions,
+        identity: ann,
+        device: tablet.id,
+        timing,
+        signIn: async () => (await signIn('ann@example.test', tablet)).token,
+      })
+      const ending = sessions.revokeAll.bind(sessions)
+
+      vi.spyOn(sessions, 'revokeAll').mockImplementationOnce(afterEnding(ending, window.during))
+
+      const signedOut = await Promise.all(
+        [annOnLaptop, annOnPhone].map(
+          async ({ token, device }) =>
+            welcomed(registry, ann, device, await liveSession(sessions, token)) ??
+            expect.unreachable('a socket welcomed'),
+        ),
+      )
+
+      expect(await ask('POST', '/auth/sign-out-everywhere', { as: annOnLaptop })).toEqual(noContent)
+      expect(signedOut.map((socket) => socket.ended)).toEqual([[CLOSE.revoked], [CLOSE.revoked]])
+
+      const kept = window.socket()
+
+      expect(kept?.ended).toEqual([])
+      expect(registry.forIdentity(ann)).toEqual([kept])
+      expect(await live(window.token())).toBe(true)
+    },
+  )
+
+  it("closes 4001 the sockets of the sessions the sign-out everywhere ended, a hello that read one before the close refused, and leaves another account's", async () => {
+    const { ask, sessions, registry, live, annOnLaptop, annOnPhone, bob } = await harness()
+    const ann = annOnLaptop.identity
+    const laptopSocket =
+      welcomed(registry, ann, laptop.id, await liveSession(sessions, annOnLaptop.token)) ??
+      expect.unreachable('a socket welcomed')
+    const bobsSocket =
+      welcomed(registry, bob.identity, laptop.id, await liveSession(sessions, bob.token)) ??
+      expect.unreachable('a socket welcomed')
+    // The phone's hello is under way: it read the epoch and its session, live, before the ending.
+    const phoneHello = registry.epoch()
+    const phoneSession = await liveSession(sessions, annOnPhone.token)
+
+    expect(await ask('POST', '/auth/sign-out-everywhere', { as: annOnLaptop })).toEqual(noContent)
+    expect(laptopSocket.ended).toEqual([CLOSE.revoked])
+    expect(welcomed(registry, ann, phone.id, phoneSession, phoneHello)).toBeUndefined()
+    expect(registry.forIdentity(ann)).toEqual([])
+    expect(bobsSocket.ended).toEqual([])
+    expect(await live(bob.token)).toBe(true)
   })
 
   it('signs the device a session token holds out, and answers a repeat 204 again', async () => {

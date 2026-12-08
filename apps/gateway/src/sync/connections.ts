@@ -1,5 +1,5 @@
 import { type DataError, dataError } from '@workspace/data'
-import type { IdentityId } from '@workspace/ids'
+import type { DeviceSessionId, IdentityId } from '@workspace/ids'
 import type { Membership, TenantRole } from '@workspace/replica/protocol'
 
 import type { EndCode } from './sync-connection'
@@ -40,10 +40,12 @@ export interface ConnectionRegistryOptions {
   readonly onFailure: (error: DataError) => void
 }
 
-/** A registered connection, with the identity and the device it belongs to. */
+/** A registered connection, with the identity, the device and the session it belongs to. */
 interface Entry {
   readonly identity: IdentityId
   readonly device: string
+  /** The session the connection's hello read. */
+  readonly session: DeviceSessionId
   readonly connection: MembershipsListener
 }
 
@@ -51,13 +53,14 @@ interface Entry {
  * The open sync connections of each identity and device, so a change of an identity's
  * memberships reaches every device it has connected, and a device signed out from another one,
  * or signed in again, is closed wherever it is connected. Each close moves the registry's
- * revocation epoch and records it against the device, or the whole identity, it names. A hello
- * reads the epoch before it reads its session, when it knows neither the identity nor whether
- * the device is signed in, and registers with it: a close of the device or of its identity that
- * lands from then on, while the session is read, refuses the registration, and one before it is
- * seen by the read (the routes, and a sign-in, end the session before they close the sockets). A
- * device holds one live connection: the one a newer hello registers closes the older ones
- * (`supersede`).
+ * revocation epoch and records it against what it names: a device, the whole identity, or the
+ * sessions an ending of several of them ended, so a session signed in after that ending keeps its
+ * connections. A hello reads the epoch before it reads its session, when it knows neither the
+ * identity nor whether the device is signed in, and registers with it: a close of the device, of
+ * its session or of its identity that lands from then on, while the session is read, refuses the
+ * registration, and one before it is seen by the read (the routes, and a sign-in, end the session
+ * before they close the sockets). A device holds one live connection: the one a newer hello
+ * registers closes the older ones (`supersede`).
  */
 export class ConnectionRegistry {
   readonly #onFailure: (error: DataError) => void
@@ -68,6 +71,8 @@ export class ConnectionRegistry {
   readonly #identityClosedAt = new Map<IdentityId, number>()
   /** The epoch of the last close of each device of an identity, by identity and device. */
   readonly #deviceClosedAt = new Map<string, number>()
+  /** The epoch of the close of each session an ending of several sessions ended. */
+  readonly #sessionClosedAt = new Map<DeviceSessionId, number>()
 
   constructor(options: ConnectionRegistryOptions) {
     this.#onFailure = options.onFailure
@@ -79,25 +84,27 @@ export class ConnectionRegistry {
   }
 
   /**
-   * Registers a connection of `device` of `identity`, whose hello read `epoch`; the answer
-   * removes it again, once. A device closed since that epoch was read, alone or with every device
-   * of its identity, is not registered: `undefined`.
+   * Registers a connection of `device` of `identity` in `session`, whose hello read `epoch`; the
+   * answer removes it again, once. A device closed since that epoch was read, alone or with every
+   * device of its identity, or whose session was closed since, is not registered: `undefined`.
    */
   add(
     identity: IdentityId,
     device: string,
+    session: DeviceSessionId,
     connection: MembershipsListener,
     epoch: number,
   ): (() => void) | undefined {
     if (
       (this.#identityClosedAt.get(identity) ?? 0) > epoch ||
-      (this.#deviceClosedAt.get(deviceKey(identity, device)) ?? 0) > epoch
+      (this.#deviceClosedAt.get(deviceKey(identity, device)) ?? 0) > epoch ||
+      (this.#sessionClosedAt.get(session) ?? 0) > epoch
     ) {
       return undefined
     }
 
     const entries = this.#byIdentity.get(identity) ?? new Set()
-    const entry: Entry = { identity, device, connection }
+    const entry: Entry = { identity, device, session, connection }
 
     entries.add(entry)
     this.#byIdentity.set(identity, entries)
@@ -168,6 +175,33 @@ export class ConnectionRegistry {
     await Promise.all(
       this.#entriesOf(identity)
         .filter((entry) => device === undefined || entry.device === device)
+        .map((entry) => this.#end(entry, code)),
+    )
+  }
+
+  /**
+   * Closes with `code` every live connection of `identity` whose session is one of `sessions`,
+   * the sessions an ending of several sessions of the identity ended, and moves the epoch, recorded
+   * against each of them; resolves once each closed. A session signed in after that ending keeps
+   * its connections, and a hello of it registers. A connection that fails to close is reported and
+   * the others are closed all the same. Never rejects.
+   */
+  async closeSessions(
+    identity: IdentityId,
+    sessions: readonly DeviceSessionId[],
+    code: EndCode,
+  ): Promise<void> {
+    this.#epoch += 1
+
+    for (const session of sessions) {
+      this.#sessionClosedAt.set(session, this.#epoch)
+    }
+
+    const ended = new Set(sessions)
+
+    await Promise.all(
+      this.#entriesOf(identity)
+        .filter((entry) => ended.has(entry.session))
         .map((entry) => this.#end(entry, code)),
     )
   }

@@ -11,6 +11,7 @@ import { deviceHeaders } from '../../auth/__fixtures__/auth-instance'
 import passkeyRegistrationsStatement from '../../auth/__fixtures__/passkey-registrations.surql'
 import passkeyRowStatement from '../../auth/__fixtures__/passkey-row.surql'
 import { type SecondFactor, secondFactorOn, stateOf } from '../../auth/__fixtures__/second-factor'
+import { afterEnding, HELLO_TIMINGS, signInWindow } from '../../auth/__fixtures__/sign-in-window'
 import twoFactorChallengeRowsStatement from '../../auth/__fixtures__/two-factor-challenge-rows.surql'
 import {
   answered,
@@ -19,11 +20,13 @@ import {
   tokenOf,
 } from '../../auth/auth-handler/__fixtures__/code-step'
 import {
+  liveSession,
   PASSWORD,
   type SignedInAccount,
   signedInOn,
   signInRequest,
   turnsAsked,
+  welcomed,
 } from '../../auth/auth-handler/__fixtures__/mount'
 import { TwoFactorRows } from '../../auth/two-factor-rows'
 import { type ConsoleMount, consoleOnMount } from '../__fixtures__/console-mount'
@@ -69,11 +72,24 @@ async function challengeRows(mounted: ConsoleMount): Promise<unknown[]> {
  * Bob signed in on his desk and his phone, his second factor turned on from the desk, with a
  * passkey, a passkey's pending registration and a sign-in on a third device waiting for its code,
  * whose password step went through the gateway's own route. Answers bob, the factor, the key of
- * the two-factor row the card shows, and that sign-in's challenge.
+ * the two-factor row the card shows, that sign-in's challenge, and the socket each of his desk and
+ * phone holds.
  */
 async function bobWithEverything(mounted: ConsoleMount) {
   const bob = await signedInOn(mounted, BOB, ['desk', 'phone'])
   const factor = await secondFactorOn(mounted.auth, 'desk', bob.tokens.get('desk') ?? '')
+  // Better Auth's confirmation of the code gave the desk a new session (the gateway's own routes
+  // never do): the desk says hello again with it, and its new socket takes the older one's place.
+  const deskSocket =
+    welcomed(
+      mounted.registry,
+      bob.identity,
+      'desk',
+      await liveSession(mounted.sessions, factor.token),
+    ) ?? expect.unreachable('a socket welcomed')
+
+  mounted.registry.supersede(bob.identity, 'desk', deskSocket)
+
   const desk = deviceHeaders('desk')
 
   desk.set('authorization', `Bearer ${factor.token}`)
@@ -91,7 +107,12 @@ async function bobWithEverything(mounted: ConsoleMount) {
     return expect.unreachable('the card shows the second factor that is on')
   }
 
-  return { bob, factor, shown, challenge }
+  const sockets = new Map([
+    ['desk', deskSocket],
+    ['phone', bob.sockets.get('phone') ?? expect.unreachable('a socket welcomed')],
+  ])
+
+  return { bob, factor, shown, challenge, sockets }
 }
 
 /** Whether the session of each of `devices` of `account` (by its tokens, `factor`'s for the desk) is live. */
@@ -112,8 +133,13 @@ async function liveOn(
 describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
   it('resets the factor the card showed in one step: off with its codes, every passkey and pending registration gone, the waiting code step ended, every session revoked, then the sockets close 4001 and the notice goes', async () => {
     const mounted = await consoleOnMount()
-    const { bob, factor, shown, challenge } = await bobWithEverything(mounted)
+    const { bob, factor, shown, challenge, sockets } = await bobWithEverything(mounted)
     const before = await passkeysOf(mounted, bob.identity)
+    const signedInSessions = await Promise.all(
+      [factor.token, bob.tokens.get('phone') ?? ''].map((token) =>
+        liveSession(mounted.sessions, token),
+      ),
+    )
 
     expect(before.passkeys).toHaveLength(1)
     expect(before.registrations).toHaveLength(1)
@@ -144,10 +170,11 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
         await mounted.route(codeStep(challenge, '123456', 'kiosk', { email: BOB }), ELSEWHERE),
       ),
     ).toEqual({ status: 401, body: { code: 'code-expired' } })
-    expect(mounted.closes).toEqual([[bob.identity, undefined, CLOSE.revoked]])
+    expect(mounted.closes).toEqual([[bob.identity, expect.any(Array), CLOSE.revoked]])
+    expect([...(mounted.closes[0]?.[1] ?? [])].sort()).toEqual(signedInSessions.sort())
 
     for (const device of ['desk', 'phone']) {
-      expect(bob.sockets.get(device)?.ended).toEqual([CLOSE.revoked])
+      expect(sockets.get(device)?.ended).toEqual([CLOSE.revoked])
     }
 
     expect((await mounted.card(bob.identity))?.twoFactor).toBeUndefined()
@@ -346,10 +373,11 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     let readAt: ((identity: string) => Promise<unknown>) | undefined
     const mounted = await consoleOnMount({
       connections: (real) => ({
-        close: async (identity, device, code) => {
+        close: (identity, device, code) => real.close(identity, device, code),
+        closeSessions: async (identity, sessions, code) => {
           atClose.push(await readAt?.(identity))
 
-          return real.close(identity, device, code)
+          return real.closeSessions(identity, sessions, code)
         },
       }),
     })
@@ -434,5 +462,71 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect(mounted.closes).toEqual([])
     expect(await mounted.outbox.to(BOB)).toHaveLength(1)
     expect(mounted.consoleFailures).toEqual([error])
+  })
+})
+
+describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the account's own sign-ins", () => {
+  it.each(HELLO_TIMINGS)(
+    'keeps the socket of a device signed in between the reset and its close, its hello %s',
+    async (timing) => {
+      let during = (): Promise<void> => Promise.resolve()
+      const mounted = await consoleOnMount({
+        twoFactors: (real) => ({
+          reset: afterEnding(
+            (identity, factor, notice) => real.reset(identity, factor, notice),
+            () => during(),
+          ),
+        }),
+      })
+      const { bob, shown, sockets } = await bobWithEverything(mounted)
+      const window = signInWindow({
+        registry: mounted.registry,
+        sessions: mounted.sessions,
+        identity: bob.identity,
+        device: 'tablet',
+        timing,
+        // The reset turned the factor off: the password alone signs the tablet in.
+        signIn: async () => {
+          const answer = await answered(
+            await mounted.route(signInRequest(BOB, PASSWORD, 'tablet'), ELSEWHERE),
+          )
+
+          expect(answer.status).toBe(200)
+
+          return tokenOf(answer.body)
+        },
+      })
+
+      during = window.during
+
+      expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+      expect(['desk', 'phone'].map((device) => sockets.get(device)?.ended)).toEqual([
+        [CLOSE.revoked],
+        [CLOSE.revoked],
+      ])
+
+      const kept = window.socket()
+
+      expect(kept?.ended).toEqual([])
+      expect(mounted.registry.forIdentity(bob.identity)).toEqual([kept])
+      expect((await mounted.sessions.read(window.token())).kind).toBe('session')
+      expect(mounted.consoleFailures).toEqual([])
+    },
+  )
+
+  it('closes 4001 the sockets of the sessions it ended, a hello that read one before the close refused', async () => {
+    const mounted = await consoleOnMount()
+    const { bob, shown, sockets } = await bobWithEverything(mounted)
+    // The phone's hello is under way again: it read the epoch and its session, live, before the
+    // reset.
+    const phoneHello = mounted.registry.epoch()
+    const phoneSession = await liveSession(mounted.sessions, bob.tokens.get('phone') ?? '')
+
+    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(sockets.get('desk')?.ended).toEqual([CLOSE.revoked])
+    expect(welcomed(mounted.registry, bob.identity, 'phone', phoneSession, phoneHello)).toBe(
+      undefined,
+    )
+    expect(mounted.registry.forIdentity(bob.identity)).toEqual([])
   })
 })

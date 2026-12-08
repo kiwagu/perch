@@ -31,7 +31,9 @@ const banBody = z.object({
  *   (`AccountBans.ban`), then its sockets closed with 4004.
  * - unban: the ban and its reason lifted (`AccountBans.unban`); nothing ends, nothing closes.
  * - sign-out: every session of the account ended `revoked`, as its own sign-out everywhere ends
- *   them (`AuthSessions.revokeAll`), then its sockets closed with 4001.
+ *   them (`AuthSessions.revokeAll`), then the sockets of the sessions it ended closed with 4001:
+ *   the account's own sign-in once that committed, which takes no turn of the account, keeps its
+ *   session and its sockets.
  *
  * A ban and a sign-out of the operator's own account are refused 409 `own-account` before its turn
  * is asked for and before anything is written (its own devices page signs it out everywhere). Each
@@ -123,7 +125,7 @@ export function banHandlers(options: ConsoleRoutesOptions) {
           return failed(revoked.error)
         }
 
-        await options.connections.close(identity, undefined, CLOSE.revoked)
+        await options.connections.closeSessions(identity, revoked.value, CLOSE.revoked)
 
         return actionDone()
       })
