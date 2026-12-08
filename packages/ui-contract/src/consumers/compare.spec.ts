@@ -177,4 +177,18 @@ describe('compareConsumers and the row facts', () => {
       'consumers/rows.ts:3: data-row-visibility is asserted on sample.a-button, which is no item or row: the item of a row tells its facts',
     ])
   })
+
+  it('holds a row fact asserted on a locator the check cannot read to the entities whose rows items tell', () => {
+    expect(
+      rowFacts([
+        "const item = noteItem(page, 'x')",
+        "await expect(item).toHaveAttribute('data-row-visibility', 'private')",
+        "await expect(item).toHaveAttribute('data-row-visiblity', 'private')",
+        "await expect(item).toHaveAttribute('data-row-visibility', 'public')",
+      ]),
+    ).toEqual([
+      'consumers/rows.ts:3: data-row-visiblity: "visiblity" is no field of thing, the entity whose rows the items tell',
+      'consumers/rows.ts:4: data-row-visibility: "public" is no value of thing.visibility: private, organisation',
+    ])
+  })
 })

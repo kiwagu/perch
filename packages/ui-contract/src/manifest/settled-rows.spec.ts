@@ -289,3 +289,114 @@ describe('settledStateSchema', () => {
     expect(settledStateSchema.parse(report)).toEqual(report)
   })
 })
+
+describe('a settled state held to the rows of its entries, the fixes of the first review', () => {
+  /** The flow also has a state that lists the publish button itself. */
+  const LISTING: SettledContract = {
+    ...CONTRACT,
+    screens: [
+      {
+        id: 'x.y',
+        flow: {
+          ...FLOW,
+          states: { ...FLOW.states, offering: { meta: { renders: ['x.y.publish-button'] } } },
+        },
+      },
+    ],
+    ids: {
+      ...CONTRACT.ids,
+      'x.y.new-textarea': { screen: 'x.y', kind: 'textarea' },
+      'x.y.add-button': { screen: 'x.y', kind: 'button' },
+    },
+  }
+
+  it('wants no item of an anchor of the part rendered outside the list, as the create form is', () => {
+    expect(
+      problems(
+        [...AUTHORS_PAGE, shown('x.y.new-textarea'), shown('x.y.add-button')],
+        AUTHOR,
+        'idle',
+        { ...CONTRACT, ids: LISTING.ids },
+      ),
+    ).toEqual([])
+  })
+
+  it('waives presence on no entry for a conditioned anchor the state lists', () => {
+    expect(
+      problems(
+        [...AUTHORS_PAGE, note('n3', 'private'), under('x.y.publish-button', 'n3')],
+        AUTHOR,
+        'offering',
+        LISTING,
+      ),
+    ).toEqual([
+      'x.y in offering: "x.y.unpublished-badge" is not visible on x.y.item n3, where it shows',
+    ])
+  })
+
+  it('waives presence only while one entry shows an anchor the state lists', () => {
+    expect(
+      problems(
+        [
+          note('n1', 'private'),
+          under('x.y.edit-textarea', 'n1'),
+          note('n3', 'private'),
+          under('x.y.edit-textarea', 'n3'),
+        ],
+        AUTHOR,
+        'editing',
+      ),
+    ).toEqual([
+      'x.y in editing: "x.y.publish-button" is not visible on x.y.item n1, where it shows',
+      'x.y in editing: "x.y.unpublished-badge" is not visible on x.y.item n1, where it shows',
+      'x.y in editing: "x.y.publish-button" is not visible on x.y.item n3, where it shows',
+      'x.y in editing: "x.y.unpublished-badge" is not visible on x.y.item n3, where it shows',
+    ])
+  })
+
+  it("refuses a published row shown to a reader who holds no role of the organisation's", () => {
+    expect(problems([note('n2', 'organisation')], { id: 'member:z', roles: [] })).toEqual([
+      'x.y in idle: x.y.item n2 shows a row its reader may not read',
+    ])
+  })
+
+  /** A note of two enum fields, `kind` and `visibility`, its badge shown by `kind`. */
+  function byKind(read: boolean): SettledContract {
+    const note = MODEL.$defs.note
+    const { read: _read, ...perch } = note['x-perch']
+
+    return {
+      screens: CONTRACT.screens,
+      ids: {
+        'x.y.list': { screen: 'x.y', kind: 'list' },
+        'x.y.item': { screen: 'x.y', kind: 'item', dataId: 'note' },
+        'x.y.kind-badge': { screen: 'x.y', kind: 'badge', entry: { kind: ['a'] } },
+      },
+      model: {
+        $defs: {
+          note: {
+            ...note,
+            'x-perch': read ? note['x-perch'] : perch,
+            properties: { ...note.properties, kind: { type: 'string', enum: ['a', 'b'] } },
+          },
+        },
+      },
+    }
+  }
+
+  const kindItem = (row: Record<string, string>): RenderedAnchor[] => [
+    item('n1', row),
+    under('x.y.kind-badge', 'n1'),
+  ]
+
+  it("wants the read rule's visible field and the owner of an entity read by rows, whatever field the condition names", () => {
+    expect(problems(kindItem({ kind: 'a' }), AUTHOR, 'idle', byKind(true))).toEqual([
+      'x.y in idle: x.y.item n1 reports no author on its row (data-row-author), which the entry conditions under it read',
+      'x.y in idle: x.y.item n1 reports no visibility on its row (data-row-visibility), which the entry conditions under it read',
+    ])
+  })
+
+  it('wants no owner where no anchor is own and the entity has no read rule', () => {
+    expect(problems(kindItem({ kind: 'a' }), AUTHOR, 'idle', byKind(false))).toEqual([])
+  })
+})

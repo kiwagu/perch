@@ -23,7 +23,10 @@ export function compareConsumers(consumed: readonly Consumed[], contract: Contra
     consumed.flatMap(({ file, literals, rows, problems }) => [
       ...problems,
       ...rows.flatMap(({ field, value, line, of }) => {
-        const unresolved = of === undefined ? undefined : rowFactProblem(contract, field, value, of)
+        const unresolved =
+          of === undefined
+            ? unplacedRowFactProblem(contract, field, value)
+            : rowFactProblem(contract, field, value, of)
 
         return unresolved === undefined ? [] : [{ file, line, message: unresolved }]
       }),
@@ -73,4 +76,48 @@ function rowFactProblem(
   return value === undefined || allowed === undefined || allowed.includes(value)
     ? undefined
     : `data-row-${field}: "${value}" is no value of ${entity.name}.${field}: ${allowed.join(', ')}`
+}
+
+/**
+ * What is wrong with the row fact `data-row-<field>` asserted on a locator the check cannot read
+ * (a helper's, a variable's): it is held to the entities whose rows an item of a screen tells, by
+ * its `dataId`. The field is a field of one of them, and a value written one of the field's
+ * `enum` values in one that has it; none when it holds.
+ */
+function unplacedRowFactProblem(
+  contract: Contract,
+  field: string,
+  value: string | undefined,
+): string | undefined {
+  const names = [
+    ...new Set(
+      contract.screens.screens.flatMap((screen) =>
+        Object.values(screen.anchors).flatMap(({ kind, dataId }) =>
+          ENTRY_KINDS.has(kind) && dataId !== undefined && own(contract.model.entities, dataId)
+            ? [dataId]
+            : [],
+        ),
+      ),
+    ),
+  ].sort()
+  const holding = names.flatMap((name) => {
+    const declared = own(contract.model.entities, name)?.fields[field]
+
+    return declared === undefined ? [] : [{ name, allowed: declared.enum?.map(String) }]
+  })
+
+  if (holding.length === 0) {
+    return `data-row-${field}: "${field}" is no field of ${names.join(', ')}, the ${names.length === 1 ? 'entity' : 'entities'} whose rows the items tell`
+  }
+
+  if (
+    value === undefined ||
+    holding.some(({ allowed }) => allowed === undefined || allowed.includes(value))
+  ) {
+    return undefined
+  }
+
+  const [first] = holding
+
+  return `data-row-${field}: "${value}" is no value of ${first?.name}.${field}: ${first?.allowed?.join(', ')}`
 }

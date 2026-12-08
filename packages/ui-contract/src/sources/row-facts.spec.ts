@@ -41,7 +41,7 @@ const PUBLISH: Record<string, AnchorDef> = {
 }
 
 /** The sample's model with `thing` owned by `author` and a `visibility` enum, read by rows when given. */
-function model(read?: { roles: string[] }): Model {
+function model(read?: { roles: string[]; visibleBy?: string }): Model {
   const thing = sampleModel.entities['thing']
 
   if (thing === undefined) {
@@ -59,6 +59,7 @@ function model(read?: { roles: string[] }): Model {
           ...thing.fields,
           author: { type: 'string', readonly: true },
           visibility: { type: 'string', enum: ['private', 'organisation'], readonly: false },
+          kind: { type: 'string', enum: ['a', 'b'], readonly: false },
         },
       },
     },
@@ -81,7 +82,7 @@ const view = (rowAttributes: string) =>
 const rowProblems = (
   rowAttributes: string,
   anchors: Record<string, AnchorDef> = PUBLISH,
-  options: { ahead?: boolean; read?: { roles: string[] } } = {},
+  options: { ahead?: boolean; read?: { roles: string[]; visibleBy?: string } } = {},
 ) =>
   compareWithContract([view(rowAttributes)], screensWith(anchors), vocabulary, {
     ...(options.ahead === undefined ? {} : { ahead: options.ahead }),
@@ -122,5 +123,17 @@ describe('the row facts an item renders for the entry conditions under it', () =
     expect(
       rowProblems('', { 'sample.list.publish-button': { kind: 'button', own: true } }),
     ).toEqual([])
+  })
+
+  it("wants the read rule's visible field, whatever field the condition under the item names", () => {
+    expect(
+      rowProblems(
+        ' data-row-kind={thing.kind} data-row-author={thing.author}',
+        { 'sample.list.kind-badge': { kind: 'badge', entry: { kind: ['a'] } } },
+        { read: { roles: ['member'], visibleBy: 'visibility' } },
+      ),
+    ).toEqual([
+      "apps/web/src/thing.tsx:2: sample.list.thing-item renders no data-row-visibility, which the read rule of thing reads: add data-row-visibility={<the row's visibility>}",
+    ])
   })
 })

@@ -14,9 +14,14 @@
  *   operation but create on `any`), else undecided. False if any part is, true if all are.
  * - Absence: an anchor is not visible on an entry where the predicate is false.
  * - The reader's read: an entity with a read rule shows no row its reader may not read (not its
- *   owner, none of `read.roles`, and its `visibleBy` field not `organisation`).
+ *   owner, none of `read.roles`, and not `organisation` in its `visibleBy` field to a reader who
+ *   holds a role of the organisation's, one the entity's `can` or `read.roles` names).
  * - Presence: where the predicate is true and the state renders the anchor, it is visible on that
- *   entry; waived only on an entry that shows an anchor the state lists, the entry it acts on.
+ *   entry; waived only on the one entry that shows an anchor of the item's, not one that shows by
+ *   its row, which the current state lists: the entry it acts on (the note being edited).
+ * - Only an anchor that shows by its row must report the item it sits in; another of the item's
+ *   part may be rendered outside the list (a create form).
+ * - The facts an item reports are those `rowFactsOf` derives, as the sources check wants them.
  *
  * A screen with no `entry` anchor is left alone, so every other screen settles as before.
  */
@@ -26,11 +31,11 @@ import {
   ENTRY_KINDS,
   entryOf,
   heldRoles,
-  isListed,
   isRendered,
   isUnder,
   type RenderedAnchor,
   type RenderedAt,
+  rowFactsOf,
   type SettledState,
   VISIBILITY_FIELD_VALUES,
 } from '../anchors'
@@ -140,6 +145,13 @@ function entryShows(
 }
 
 /**
+ * The roles of the organisation the entity's rules name, in `can` or `read.roles`: a reader that
+ * holds none of them is no member of the organisation, which a published row is shown to.
+ */
+const organisationRoles = (rules: RowRules): ReadonlySet<string> =>
+  new Set([...Object.keys(rules.can ?? {}), ...(rules.read?.roles ?? [])])
+
+/**
  * Whether `reader` may read a row with `row` by the entity's read rule; true too where a fact the
  * rule reads is missing, which the facts' own problem reports.
  */
@@ -159,7 +171,9 @@ function mayRead(
     unknown ||
     (rules.owner !== undefined && row[rules.owner] === reader.id) ||
     read.roles.some((role) => reader.roles.includes(role)) ||
-    (read.visibleBy !== undefined && row[read.visibleBy] === VISIBILITY_FIELD_VALUES[1])
+    (read.visibleBy !== undefined &&
+      row[read.visibleBy] === VISIBILITY_FIELD_VALUES[1] &&
+      reader.roles.some((role) => organisationRoles(rules).has(role)))
   )
 }
 
@@ -178,12 +192,12 @@ function itemProblems(
     ),
   )
   const items = anchors.filter((each) => each.anchor === item && each.visible)
-  const fields = [
-    ...new Set([
-      ...conditioned.flatMap((anchor) => Object.keys(contract.ids[anchor]?.entry ?? {})),
-      ...(rules.owner === undefined ? [] : [rules.owner]),
-    ]),
-  ].sort()
+  const fields = rowFactsOf(
+    conditioned.flatMap((anchor) =>
+      Object.entries(contract.ids).flatMap(([name, def]) => (isUnder(name, anchor) ? [def] : [])),
+    ),
+    rules,
+  )
   const { reader } = settled
   const problems: string[] = []
 
@@ -215,9 +229,14 @@ function itemProblems(
 
   for (const element of anchors.filter((each) => held.includes(each.anchor))) {
     const { entry } = element
+    // Only an anchor that shows by its row must say which entry it is on: another of the item's
+    // part may be rendered outside the list (a create form), and says nothing.
+    const tied = conditioned.includes(element.anchor)
 
     if (entry === undefined) {
-      problems.push(`${where}: "${element.anchor}" reports no item it sits in`)
+      if (tied) {
+        problems.push(`${where}: "${element.anchor}" reports no item it sits in`)
+      }
     } else if (entry.anchor !== item) {
       problems.push(
         `${where}: "${element.anchor}" reports the item "${entry.anchor}", but it sits in "${item}"`,
@@ -243,11 +262,21 @@ function itemProblems(
     return problems
   }
 
+  // The entry the state acts on: the one entry that shows an anchor of the item's, not one that
+  // shows by its row, which the current state lists (the edit form of the note being edited).
+  const listedNow = (anchor: string) => at.rendered.some((name) => isUnder(name, anchor))
+  const actingOn = [...on].filter(([, shown]) =>
+    shown.some(
+      ({ anchor, visible }) => visible && !conditioned.includes(anchor) && listedNow(anchor),
+    ),
+  )
+  const actedOnId = actingOn.length === 1 ? actingOn[0]?.[0] : undefined
+
   for (const each of items) {
     const id = each.dataId ?? ''
     const row = each.row ?? {}
     const shownHere = on.get(id) ?? []
-    const actedOn = shownHere.some(({ anchor, visible }) => visible && isListed(at, anchor))
+    const actedOn = id === actedOnId
 
     if (!mayRead(row, reader, rules)) {
       problems.push(`${where}: ${item} ${id} shows a row its reader may not read`)

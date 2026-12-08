@@ -765,7 +765,9 @@ each entry (the sources check holds them in strict mode):
 >
 ```
 
-A test asserts a row fact on the item: `await expect(item).toHaveAttribute('data-row-visibility',
-'private')`; the consumers check holds the field to the entity and the value to its enum.
+A test asserts a row fact on the item, best on the item's own locator so the check reads which
+item it is: `await expect(page.getByTestId('organisation.notes.item').first()).toHaveAttribute(
+'data-row-visibility', 'private')`; the consumers check holds the field to the item's entity and
+the value to its enum, and an assertion on a helper's locator to the entities items show.
 `contract:diff main` shows `organisation.notes.publish-button visibility private` under `anchor
 entry conditions added`.
