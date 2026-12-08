@@ -734,3 +734,38 @@ what the page shows. The wireframe sketches page 1 (`text: /\d+-\d+ of \d+/`, `l
 no check reads it. `contract:diff main` shows `console.users.list reads platform.accounts.list
 q=search:q paged`.
 
+## 18. A control shown by its row's field
+
+An anchor inside an item shows on the entries whose row holds one of the listed values in each
+field it names (`entry`), together with its `roles` and `own`: a publish button only on the
+author's private notes, a badge on every private note. The item's `dataId` names the entity, and
+each field is an enum of it. Declared in the screen file:
+
+```yaml
+organisation.notes.item:
+  kind: item
+  dataId: note
+organisation.notes.publish-button:
+  kind: button
+  binding: { action: note.setNoteVisibility, params: { id: organisation.notes.item, visibility: { value: organisation } } }
+  own: true
+  entry: { visibility: [ private ] }
+```
+
+The item's element tells its row facts, each field a condition under it names and the owner
+field when one of them is `own` or the entity has a read rule, so the settled check can judge
+each entry (the sources check holds them in strict mode):
+
+```tsx
+<li
+  data-testid="organisation.notes.item"
+  data-id={note.id}
+  data-row-visibility={note.visibility}
+  data-row-author={note.author}
+>
+```
+
+A test asserts a row fact on the item: `await expect(item).toHaveAttribute('data-row-visibility',
+'private')`; the consumers check holds the field to the entity and the value to its enum.
+`contract:diff main` shows `organisation.notes.publish-button visibility private` under `anchor
+entry conditions added`.

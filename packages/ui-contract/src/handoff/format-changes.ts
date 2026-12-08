@@ -17,6 +17,7 @@ const LISTS = [
   ['anchorCodes', 'anchor code', 'anchor codes'],
   ['anchorStates', 'anchor state', 'anchor states'],
   ['anchorRoles', 'anchor role', 'anchor roles'],
+  ['anchorEntries', 'anchor entry condition', 'anchor entry conditions'],
   ['errorFields', 'error field', 'error fields'],
   ['inputs', 'field holding input', 'fields holding input'],
   ['stateColours', 'field without a state colour', 'fields without a state colour'],

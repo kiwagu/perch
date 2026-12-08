@@ -1208,6 +1208,19 @@
                   "description": "Shown to a member only on the entries the member owns: the anchor sits in an entry of a list, and shows on the entries the member owns alone. See the rule `own-entries`.",
                   "type": "boolean"
                 },
+                "entry": {
+                  "description": "Shown only on the entries whose row holds one of these values in each field named, a field of the entity its item names; with roles and own too. See the rule `entry-conditions`.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
                 "holdsInput": {
                   "description": "True when what is typed stays in the field until an action takes it or a flow clears it, so a leave with it typed loses it; false when it holds none. See the rule `field-holds-input`.",
                   "type": "boolean"
@@ -6903,6 +6916,19 @@
           "own": {
             "description": "Shown to a member only on the entries it owns.",
             "type": "boolean"
+          },
+          "entry": {
+            "description": "Shown only on the entries whose row holds one of these values in each field named. See the rule `entry-conditions`.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           },
           "with": {
             "description": "It renders only while each of these renders (an anchor, or one showing these codes).",

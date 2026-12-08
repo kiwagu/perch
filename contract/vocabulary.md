@@ -124,6 +124,7 @@ state of one anchor, never a second anchor.
 |---|---|---|
 | `data-testid` | the element | the anchor of the element |
 | `data-id` | an `item` or `row` | the id of the entity the entry shows (a note, a member's account; a device by its latest session) |
+| `data-row-<field>` | an `item` or `row` that holds an anchor with an `entry` condition | a field of the entry's row, as the settled check reads it: each field a condition under it names, and its entity's owner where one of them is `own` or the entity has a read rule |
 | `data-value` | an `option`, a `badge`, a `button` that switches a mode, a `visibility-button` | the stable key of a choice that is not an entity, one of the rows of "Choice values"; on a `visibility-button`, `show` or `hide`, the values of its suffix; on an option of a paged list's `size-select`, the page size it chooses |
 | `data-state` | a `status`, a `list`, a `section`, an `item`, an `input`, a `textarea`, a `select` | an app, container, row or field state from the tables below |
 | `data-code` | a `message`, `error`, `toast` or `dialog` | the stable code of what the element says, which tests assert instead of the wording |

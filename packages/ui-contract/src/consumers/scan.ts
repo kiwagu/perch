@@ -44,9 +44,20 @@ export interface ConsumedLiteral {
   readonly of?: string
 }
 
+/** A row fact `toHaveAttribute('data-row-<field>', <value>)` asserts, on the anchor the test says. */
+export interface ConsumedRowFact {
+  readonly field: string
+  /** The value as written; none for an expression. */
+  readonly value?: string
+  readonly line: number
+  readonly of?: string
+}
+
 export interface Consumed {
   readonly file: string
   readonly literals: ConsumedLiteral[]
+  /** The row facts its assertions read (`data-row-<field>`). */
+  readonly rows: ConsumedRowFact[]
   readonly problems: Problem[]
 }
 
@@ -57,6 +68,9 @@ const SELECTOR = /\[data-(testid|code|state|value)=(["'])(.*?)\2\]/g
 const OPEN_TEST_ID = /\[data-testid=["']?[^\]"'\0]*\0/g
 
 const DATA = 'data-'
+
+/** The attribute of an item's row fact: `data-row-<field>`. */
+const ROW_FACT = 'data-row-'
 
 const TEST_SOURCE = /\.ts$/
 
@@ -72,7 +86,7 @@ const kindOf = (attribute: string): ConsumedLiteral['kind'] | undefined =>
  * that a `+` chain or an escape spells, only the folded text of each string can.
  */
 export function collectFromTest(text: string, file: string): Consumed {
-  const consumed: Consumed = { file, literals: [], problems: [] }
+  const consumed: Consumed = { file, literals: [], rows: [], problems: [] }
   const line = (offset: number): number => text.slice(0, offset).split('\n').length
   const { program, errors } = parseSync(file, text, { lang: 'ts', sourceType: 'module' })
   const [error] = errors
@@ -176,6 +190,21 @@ export function collectFromTest(text: string, file: string): Consumed {
   const asserted = (matcher: CallExpression): void => {
     const [name, value] = matcher.arguments
     const attribute = foldedText(name)
+
+    if (attribute?.startsWith(ROW_FACT) === true) {
+      const written = value === undefined ? undefined : foldedText(value)
+      const of = assertedAnchor(matcher)
+
+      consumed.rows.push({
+        field: attribute.slice(ROW_FACT.length),
+        line: line(matcher.start),
+        ...(written === undefined ? {} : { value: written }),
+        ...(of === undefined ? {} : { of }),
+      })
+
+      return
+    }
+
     const kind = attribute?.startsWith(DATA) ? kindOf(attribute.slice(DATA.length)) : undefined
 
     if (kind !== undefined && value !== undefined) {

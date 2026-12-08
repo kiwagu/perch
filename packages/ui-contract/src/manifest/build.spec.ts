@@ -146,6 +146,25 @@ describe('buildManifest', () => {
     expect(anchors?.['sample.save-button']).not.toHaveProperty('description')
     expect(manifestSchema.safeParse(built).error?.issues).toBeUndefined()
   })
+  it('carries the entry condition of an anchor inside an item', () => {
+    const conditioned = fixtureContract()
+    const screen = conditioned.screens.screens.find(({ id }) => id === 'sample')
+
+    if (screen === undefined) {
+      throw new Error('the fixture has no sample screen')
+    }
+
+    screen.anchors['sample.list.draft-badge'] = {
+      kind: 'badge',
+      entry: { visibility: ['private'] },
+    }
+
+    const built = buildManifest({ ...conditioned, product: PRODUCT, now: NOW })
+
+    expect(built.ids['sample.list.draft-badge']?.entry).toEqual({ visibility: ['private'] })
+    expect(built.ids['sample.list.row-item']).not.toHaveProperty('entry')
+    expect(manifestSchema.safeParse(built).error?.issues).toBeUndefined()
+  })
   it('carries a ranked message with its codes in their order, the first shown of those raised', () => {
     const ranked = fixtureContract()
     const screen = ranked.screens.screens.find(({ id }) => id === 'sample')

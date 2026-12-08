@@ -107,6 +107,20 @@ const ownEntries: ReferenceRule = {
   ],
 }
 
+const entryConditions: ReferenceRule = {
+  id: 'entry-conditions',
+  title: "When an element shows by its row's fields: entry",
+  text: [
+    "`entry`: Shown only on the entries whose row holds one of the listed values in each field named, all of them: `entry: { visibility: [ private ] }`. The anchor sits inside an item or a row (`entryOf`) whose `dataId` names an entity of the model, and reads that item's own row; each field it names is a field of that entity with an `enum`, each value one of its values, named once (`entryConditionProblems`). Anywhere else, on the item itself or on a list, it is refused. It holds together with `roles` and `own`: the anchor shows on an entry only while all of them hold.",
+    "A state of a flow that renders the anchor holds it only while its condition holds, so the e2e run's settled check judges it per entry: the page reports each item's row facts, `data-row-<field>` on the item's element for each field a condition under it names and for the entity's `owner` field where one of those anchors is `own` or the entity has a read rule, each anchor's entry (the item's anchor and `data-id`) and the reader (its id and roles). The sources check holds a view to render those row facts on the item, in strict mode (ahead mode lets the app lag), and the consumers check holds an e2e test's `toHaveAttribute('data-row-<field>', <value>)` to an item, a field of its entity and one of its values. The hand-over diff lists each condition as `<anchor> <field> <value>` under `anchor entry conditions added` and `removed`, for an anchor added or removed whole too.",
+  ].join('\n\n'),
+  keys: [
+    'screen.anchors.<name>.entry',
+    'manifest.screens.anchors.<name>.entry',
+    'manifest.ids.<name>.entry',
+  ],
+}
+
 const emptyList: ReferenceRule = {
   id: 'empty-list',
   title: 'A list with no entries',
@@ -141,6 +155,7 @@ export const RENDER_RULES: readonly ReferenceRule[] = [
   withWithout,
   anchorRoles,
   ownEntries,
+  entryConditions,
   emptyList,
   emptyCell,
   errorPlacement,

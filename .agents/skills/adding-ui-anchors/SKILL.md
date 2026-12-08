@@ -78,14 +78,17 @@ code and the tests follow; the checks hold them to the contract.
 4. **The screen file.** Declare the anchor under the screen's `anchors`: its `kind`, a
    `description` (what the element is for, in 200 characters at most), its `binding` and, as
    they apply, its other keys: `codes`, `ranked`, `states`, `dataId` or `dataValue`, `derived`,
-   `roles` and `own` (each key's text is in `contract/REFERENCE.md#screen-anchors-name-binding`,
+   `roles`, `own` and `entry` (each key's text is in `contract/REFERENCE.md#screen-anchors-name-binding`,
    `contract/REFERENCE.md#screen-anchors-name-description`,
    `contract/REFERENCE.md#screen-anchors-name-codes`,
    `contract/REFERENCE.md#screen-anchors-name-ranked`,
    `contract/REFERENCE.md#screen-anchors-name-states`,
    `contract/REFERENCE.md#screen-anchors-name-derived`,
-   `contract/REFERENCE.md#screen-anchors-name-roles` and
-   `contract/REFERENCE.md#screen-anchors-name-own`). Add its events to the `flow` and the element
+   `contract/REFERENCE.md#screen-anchors-name-roles`,
+   `contract/REFERENCE.md#screen-anchors-name-own` and
+   `contract/REFERENCE.md#screen-anchors-name-entry`; a control or a badge an item shows by its
+   row's field is `entry`, never prose, `references/patterns.md`, "A control shown by its row's
+   field"). Add its events to the `flow` and the element
    to the `wireframe`. A new code, state or choice value goes into its table of the vocabulary in
    the same change: those tables are business, like the screen file.
    Leave out what the contract says elsewhere ("What a screen leaves out" in

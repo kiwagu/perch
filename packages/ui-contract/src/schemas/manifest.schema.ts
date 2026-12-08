@@ -191,6 +191,12 @@ const idSchema = z
       .optional()
       .describe("The roles that see the element, among those its screen's bindings serve."),
     own: z.boolean().optional().describe('Shown to a member only on the entries it owns.'),
+    entry: z
+      .record(z.string(), z.array(z.string()))
+      .optional()
+      .describe(
+        'Shown only on the entries whose row holds one of these values in each field named. See the rule `entry-conditions`.',
+      ),
     with: z
       .array(withEntrySchema)
       .optional()

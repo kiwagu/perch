@@ -46,6 +46,7 @@ const source = (file: string, part: Partial<Omit<Collected, 'file'>>): Collected
   inputs: [],
   colours: [],
   props: [],
+  rows: [],
   problems: [],
   ...part,
 })

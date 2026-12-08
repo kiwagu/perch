@@ -104,6 +104,7 @@ describe('collectFromTest', () => {
     expect(collectFromTest('const s = `[data-value="${v}"][data-id="thg-1"]`\n', 'a.ts')).toEqual({
       file: 'a.ts',
       literals: [],
+      rows: [],
       problems: [],
     })
   })
@@ -146,6 +147,7 @@ describe('collectFromTest', () => {
     expect(collectFromTest(text, 'a.ts')).toEqual({
       file: 'a.ts',
       literals: [],
+      rows: [],
       problems: [{ file: 'a.ts', line: 2, message: RUNTIME_TEST_ANCHOR }],
     })
   })
@@ -234,6 +236,7 @@ describe('collectFromTest', () => {
     expect(collectFromTest("export const total = 1 + 2 + 'x'\n", 'plain.ts')).toEqual({
       file: 'plain.ts',
       literals: [],
+      rows: [],
       problems: [],
     })
   })

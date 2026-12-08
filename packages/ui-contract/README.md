@@ -155,6 +155,9 @@ links to as `contract/REFERENCE.md#<slug>`.
     of the `Contract`:
     - `versionProblems`: the version `platform.yaml` declares is one this engine reads, at most
       `CONTRACT_VERSION` (`contract/REFERENCE.md#rule-editions-and-migrations`);
+    - `entryConditionProblems`, among `screensProblems`: an anchor's `entry` condition, inside an
+      item whose `dataId` names an entity, each field an enum of it and each value one of its
+      values (`contract/REFERENCE.md#rule-entry-conditions`);
     - `vocabularyProblems`, `screensProblems`, `descriptionsProblems`: the vocabulary's words,
       the anchors' uniqueness and their facets, the descriptions' budget
       (`contract/REFERENCE.md#rule-check-files`);
@@ -230,12 +233,15 @@ links to as `contract/REFERENCE.md#<slug>`.
     refusing in any typed file of the repository a `declare module` that names one, a backslash
     read as a separator (`sources/augmentation.ts`; only a fixture project outside the web app
     and the UI kit with a `tsconfig.json` of its own inside its `__fixtures__` folder is left out);
-    `compareWithContract(collected, screens, vocabulary)` holds them to the contract, with
+    `compareWithContract(collected, screens, vocabulary, { ahead, model })` holds them to the contract, with
     `codesOf(vocabulary, screens)` (the kit takes a field's `holdsInput`, `marksState`, `maxLength`,
     `required` and `type` from the emitted field facts, so a view writes none: `sources/opt-outs.ts` and
     `sources/facets.ts` refuse it, the size select's `holdsInput` included, and
     `sources/kit-facts.ts` a `required` a wrapper fixes, by a literal, a `const`, a default, a local
-    object's member or a fallback, on a field it passes an anchor to); the
+    object's member or a fallback, on a field it passes an anchor to; in strict mode,
+    `sources/row-facts.ts` wants an item that holds an anchor with an `entry` condition to render
+    `data-row-<field>` for each field those conditions read and for its entity's owner, see
+    `contract/REFERENCE.md#rule-entry-conditions`); the
     problem codes are `RUNTIME_ANCHOR`, `RUNTIME_SUFFIX`, `HOLDS_INPUT_VALUE`,
     `HOLDS_INPUT_ANCHOR`, `MARKS_STATE_VALUE`, `MARKS_STATE_ANCHOR` and `REQUIRED_ANCHOR`
     (`contract/REFERENCE.md#rule-check-sources`, `contract/REFERENCE.md#rule-field-holds-input`).
@@ -247,7 +253,9 @@ links to as `contract/REFERENCE.md#<slug>`.
     `scanConsumers(root, tests?)` collects the `.ts` files under `CONSUMER_ROOT`;
     `compareConsumers(consumed, contract)` holds them to the contract, `elementAnchors`
     (`elements.ts`) and `assertedAnchor` (`receiver.ts`) pairing a code, a state or a value with
-    its anchor; an anchor built at runtime is `RUNTIME_TEST_ANCHOR`
+    its anchor, and a row fact `toHaveAttribute('data-row-<field>', <value>)` (`ConsumedRowFact`)
+    with the item it is asserted on, a field of its entity and one of its values; an anchor built
+    at runtime is `RUNTIME_TEST_ANCHOR`
     (`contract/REFERENCE.md#rule-check-consumers`).
   - `sortProblems(problems)`: by file and line, stable.
   - The manifest: `buildManifest({ vocabulary, screens, model, activities, scenarios, product,

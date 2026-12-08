@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Contract } from '../check'
-import type { Effect, Flow, FlowState, FlowTransition } from '../files'
+import type { AnchorDef, Effect, Flow, FlowState, FlowTransition } from '../files'
 import { fixtureContract } from '../manifest/manifest.fixture'
 
 import { diffContracts } from './diff'
@@ -162,6 +162,7 @@ describe('diffContracts', () => {
       anchorCodes: { added: [], removed: [] },
       anchorStates: { added: [], removed: [] },
       anchorRoles: { added: [], removed: [] },
+      anchorEntries: { added: [], removed: [] },
       visibility: { added: [], removed: [], changed: [] },
       errorFields: { added: [], removed: [] },
       inputs: { added: [], removed: [] },
@@ -1531,5 +1532,97 @@ describe('diffContracts and the read rules', () => {
       'read lines added in thing: role admin',
       'read lines removed in thing: role member',
     ])
+  })
+})
+
+describe('diffContracts and the entry conditions', () => {
+  /** The fixture contract with the anchors given added to its sample screen. */
+  function adding(anchors: Record<string, AnchorDef>): Contract {
+    const contract = fixtureContract()
+    const screen = contract.screens.screens.find(({ id }) => id === 'sample')
+
+    if (screen === undefined) {
+      throw new Error('the fixture has no sample screen')
+    }
+
+    Object.assign(screen.anchors, anchors)
+
+    return contract
+  }
+
+  const PUBLISHING: Record<string, AnchorDef> = {
+    'sample.list.publish-button': { kind: 'button', own: true, entry: { visibility: ['private'] } },
+    'sample.list.unpublish-button': {
+      kind: 'button',
+      own: true,
+      entry: { visibility: ['organisation'] },
+    },
+    'sample.list.unpublished-badge': { kind: 'badge', entry: { visibility: ['private'] } },
+  }
+
+  it('lists the conditions of anchors added under an item, each value as a line', () => {
+    expect(diffContracts(fixtureContract(), adding(PUBLISHING)).anchorEntries).toEqual({
+      added: [
+        'sample.list.publish-button visibility private',
+        'sample.list.unpublish-button visibility organisation',
+        'sample.list.unpublished-badge visibility private',
+      ],
+      removed: [],
+    })
+  })
+  it('lists the conditions of an anchor removed, and of one whose condition changes', () => {
+    const { 'sample.list.unpublished-badge': _, ...kept } = PUBLISHING
+
+    expect(diffContracts(adding(PUBLISHING), adding(kept)).anchorEntries).toEqual({
+      added: [],
+      removed: ['sample.list.unpublished-badge visibility private'],
+    })
+    expect(
+      diffContracts(
+        adding(PUBLISHING),
+        adding({
+          ...PUBLISHING,
+          'sample.list.unpublished-badge': {
+            kind: 'badge',
+            entry: { visibility: ['organisation'] },
+          },
+        }),
+      ).anchorEntries,
+    ).toEqual({
+      added: ['sample.list.unpublished-badge visibility organisation'],
+      removed: ['sample.list.unpublished-badge visibility private'],
+    })
+  })
+  it('carries the conditions of a renamed anchor under its new name, and lists nothing for a contract without any', () => {
+    const renamed = {
+      'sample.list.draft-badge': { kind: 'badge', entry: { visibility: ['private'] } },
+    }
+
+    expect(
+      diffContracts(
+        adding({
+          'sample.list.unpublished-badge': { kind: 'badge', entry: { visibility: ['private'] } },
+        }),
+        adding(renamed),
+      ).anchorEntries,
+    ).toEqual({ added: [], removed: [] })
+    expect(diffContracts(fixtureContract(), fixtureContract()).anchorEntries).toEqual({
+      added: [],
+      removed: [],
+    })
+  })
+  it('prints the entry conditions added', () => {
+    expect(
+      formatChanges(
+        diffContracts(
+          fixtureContract(),
+          adding({
+            'sample.list.unpublished-badge': PUBLISHING[
+              'sample.list.unpublished-badge'
+            ] as AnchorDef,
+          }),
+        ),
+      ).split('\n'),
+    ).toContain('anchor entry conditions added: sample.list.unpublished-badge visibility private')
   })
 })

@@ -25,7 +25,7 @@ import type { Activity, Flow, ModelAction, ModelEntity } from '../files'
 
 import { actionLines, changesLines, invariantLines } from './action-lines'
 import { branchesOf } from './activities'
-import { anchorChanges, carriedChanges } from './anchor-changes'
+import { anchorChanges, carriedChanges, declaredChanges } from './anchor-changes'
 import { byName, type Change, changeOf } from './change'
 import { type DescriptionChange, descriptionChanges } from './description-changes'
 import { flowLines } from './flow-lines'
@@ -49,6 +49,12 @@ export interface ContractChanges {
   anchorStates: Change
   /** As `<anchor> <role>`, the roles each anchor both contracts hold is shown to, renamed as above. */
   anchorRoles: Change
+  /**
+   * The entry conditions of every anchor either side declares, as `<anchor> <field> <value>`, one
+   * line per value: an anchor added or removed whole shows its conditions; one renamed is compared
+   * under its new name.
+   */
+  anchorEntries: Change
   visibility: VisibilityChanges
   /** As `<error> <code> -> <field>`, on the errors both contracts hold. */
   errorFields: Change
@@ -308,6 +314,11 @@ export function diffContracts(
     anchorCodes: carriedChanges(before, after, anchors.renamed, (def) => def.codes ?? []),
     anchorStates: carriedChanges(before, after, anchors.renamed, (def) => def.states ?? []),
     anchorRoles: carriedChanges(before, after, anchors.renamed, (def) => def.roles ?? []),
+    anchorEntries: declaredChanges(before, after, anchors.renamed, (def) =>
+      Object.entries(def.entry ?? {}).flatMap(([field, values]) =>
+        values.map((value) => `${field} ${value}`),
+      ),
+    ),
     visibility: visibilityChanges(before, after, anchors.renamed),
     errorFields: carriedChanges(before, after, anchors.renamed, (def) =>
       Object.entries(def.fields ?? {}).map(([code, field]) => `${code} -> ${field}`),

@@ -435,6 +435,7 @@ with its params, a route or a search parameter
 [`states`](REFERENCE.md#screen-anchors-name-states),
 [`derived`](REFERENCE.md#screen-anchors-name-derived),
 [`roles`](REFERENCE.md#screen-anchors-name-roles), [`own`](REFERENCE.md#screen-anchors-name-own),
+[`entry`](REFERENCE.md#screen-anchors-name-entry),
 [`holdsInput`](REFERENCE.md#screen-anchors-name-holdsinput),
 [`secret`](REFERENCE.md#screen-anchors-name-secret),
 [`required`](REFERENCE.md#screen-anchors-name-required),
