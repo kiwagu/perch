@@ -158,8 +158,10 @@ links to as `contract/REFERENCE.md#<slug>`.
     - `vocabularyProblems`, `screensProblems`, `descriptionsProblems`: the vocabulary's words,
       the anchors' uniqueness and their facets, the descriptions' budget
       (`contract/REFERENCE.md#rule-check-files`);
-    - `invariantsProblems`, `behaviourTextsProblems`, `actionFormsProblems`: each invariant an
-      action names exists and refuses with the code it is named under, every invariant is named,
+    - `invariantsProblems`, `behaviourTextsProblems`, `actionFormsProblems`: each invariant says
+      exactly one of `refuses` and `system`, each invariant an action names exists and refuses
+      with the code it is named under, every invariant with `refuses` is named and a `system`
+      one by none,
       each `{name}` of a rule names one of its `values` and each value is named,
       each outcome line, condition and rule keeps the budget, and from version 6
       (`BEHAVIOUR_EDITION`) a `result` of one string keeps it too and an action's codes are a map,

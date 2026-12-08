@@ -1264,22 +1264,27 @@ The screen the link opens, at a route that needs no parameter: the link carries 
 ### `invariants`
 
 <a id="platform-invariants"></a>
-The invariants by name: each a rule said once, named by the actions it limits under the code it refuses with. See the rule `action-outcomes`.
+The invariants by name: each a rule said once, named by the actions it limits under the code it refuses with, or kept by the platform (`system`). See the rule `action-outcomes`.
 
 ### `invariants.<name>`
 
 <a id="platform-invariants-name"></a>
-A rule several actions keep, said once: each names it under the code it refuses with, and the engine derives the actions it limits. See the rule `action-outcomes`.
+A rule said once: kept by actions, each naming it under the code it refuses with (the engine derives them), or with `system` by the platform itself. See the rule `action-outcomes`.
 
 ### `invariants.<name>.rule`
 
 <a id="platform-invariants-name-rule"></a>
-The rule, said once for every action that names it under the code it refuses with. At most 200 characters.
+The rule, said once for every action that names it under the code it refuses with, or for the platform that keeps it itself. At most 200 characters.
 
 ### `invariants.<name>.refuses`
 
 <a id="platform-invariants-name-refuses"></a>
-The code an action refuses with when the rule would break: each action names the invariant under it.
+The code an action refuses with when the rule would break: each action names the invariant under it. Left out only with `system`.
+
+### `invariants.<name>.system`
+
+<a id="platform-invariants-name-system"></a>
+The platform keeps the rule itself: no action refuses by it, so it has no `refuses` code and no action names it. See the rule `action-outcomes`.
 
 ### `invariants.<name>.values`
 
@@ -4210,7 +4215,7 @@ The screen the link opens, at a route that needs no parameter: the link carries 
 ### `platform.invariants`
 
 <a id="manifest-platform-invariants"></a>
-The invariants by name, each once: its rule with its values written in, the code it refuses with, its values and the actions it limits, derived. See the rule `action-outcomes`.
+The invariants by name, each once: its rule with its values written in, the code it refuses with or `system`, its values and the actions it limits, derived. See the rule `action-outcomes`.
 
 ### `platform.invariants.<name>.rule`
 
@@ -4220,7 +4225,12 @@ Derived: the rule as written, each `{name}` of its values written in. See the ru
 ### `platform.invariants.<name>.refuses`
 
 <a id="manifest-platform-invariants-name-refuses"></a>
-The code an action refuses with when the rule would break: each action names the invariant under it.
+The code an action refuses with when the rule would break: each action names the invariant under it. Left out only with `system`.
+
+### `platform.invariants.<name>.system`
+
+<a id="manifest-platform-invariants-name-system"></a>
+The platform keeps the rule itself: no action refuses by it, so it has no `refuses` code and no action names it. See the rule `action-outcomes`.
 
 ### `platform.invariants.<name>.values`
 
@@ -4250,7 +4260,7 @@ The duration in hours.
 ### `platform.invariants.<name>.actions`
 
 <a id="manifest-platform-invariants-name-actions"></a>
-Derived: the actions that name the invariant under the code it refuses with, in the order of the platform file. See the rule `action-outcomes`.
+Derived: the actions that name the invariant under the code it refuses with, in the order of the platform file; none for one the platform keeps. See the rule `action-outcomes`.
 
 ### `platform.events`
 
@@ -5122,9 +5132,18 @@ Keys it concerns: [`platform.values.<name>.format`](#platform-values-name-format
 <a id="rule-action-outcomes"></a>
 A platform action says what it answers in two places. Its `result` is what holds once it runs: one outcome, or a list of outcome lines, the plain success first, then each other outcome under its own condition (`with the second factor on: asks for a code and signs no device in`). Its `codes` map each code a failure shows to when it answers: a condition, as the server judges it when the request is admitted (`invalid-code: the code is wrong or used up`), or the invariants it refuses for, rules several actions keep, each said once under `platform.invariants`: `{ invariant: <name> }`, or `{ invariant: [<name>, <name>] }` for two or more, each once, with `condition: <text>` beside them for a cause of the code that is no invariant (`rate-limited: { invariant: [failed-sign-ins, address-mails], condition: a fourth change by the account within a quarter of an hour }`). Each outcome line, a `result` of one string included, each condition and each rule keeps 200 characters, the budget of a description (`behaviourTextsProblems`). A contract before version 6 may write the older forms, `codes` as a list of their names, which says no condition, and a longer `result` of one string; from version 6 the check refuses both (`actionFormsProblems`, `behaviourTextsProblems`).
 
-An invariant, `platform.invariants.<name>`, writes its `rule` and the code it `refuses` with. A rule that states a number (a limit, a window) declares it under `values`, by a camelCase name, as a count (`limit: 10`) or a duration in one unit (`window: { minutes: 15 }`), and writes it as `{name}` where it says it: `{limit} wrong passwords within {window}`. So a number is said once, and the manifest carries the rule with each value written in (a count as digits, a duration as `15 minutes`) and the values beside it; the engine emits them for code to name (`CONTRACT_INVARIANTS`, see the rule `terms`). An action names it under that code, alone or among others, and nowhere else: the engine derives the actions an invariant limits (`invariantActions`), by name, and the manifest carries them under the invariant as `actions`. `contract:check` holds them (`invariantsProblems`): each invariant an action names exists, and its `refuses` is the code it is named under, both at that code; an invariant no action names is refused, at the invariant; a `{name}` of a rule names one of its values and a brace stands in a `{name}` alone, at the rule, and a value the rule never names, or one code would read by another value's name (a duration `window` is `windowMs`), is refused, at the value. The vocabulary's Codes table keeps what each code means to the user; the rule behind a refusal is its invariant's.
+An invariant, `platform.invariants.<name>`, writes its `rule` and the code it `refuses` with. A rule the platform keeps by itself, which no action refuses by (what a connection is sent, what a replayed command may undo), writes `system: true` in place of `refuses`, and no action names it:
 
-The hand-over diff lists each outcome line as `result: <line>`, by its position when there are several (`result #2: <line>`, so a reorder shows), each code as `code <code>: "<condition>"`, `code <code>: invariant <name>`, `code <code>: invariant <name>, <name>`, or, with a condition beside them, `code <code>: invariant <name>; "<condition>"` (the condition quoted, so a text never reads as the invariants a code names), and each invariant as `invariant lines added in <name>` and `invariant lines removed in <name>`, its `rule: <text>` with its values written in, `refuses <code>` and each value as `value <name>: <value>`, so a changed number shows on its own line.
+```yaml
+invariants:
+  rows-converge:
+    rule: After a write, each open connection holds what its member may read.
+    system: true
+```
+
+A rule that states a number (a limit, a window) declares it under `values`, by a camelCase name, as a count (`limit: 10`) or a duration in one unit (`window: { minutes: 15 }`), and writes it as `{name}` where it says it: `{limit} wrong passwords within {window}`. So a number is said once, and the manifest carries the rule with each value written in (a count as digits, a duration as `15 minutes`) and the values beside it; the engine emits them for code to name (`CONTRACT_INVARIANTS`, see the rule `terms`). An action names it under that code, alone or among others, and nowhere else: the engine derives the actions an invariant limits (`invariantActions`), by name, and the manifest carries them under the invariant as `actions`. `contract:check` holds them (`invariantsProblems`): an invariant says exactly one of `refuses` and `system`, at the invariant; each invariant an action names exists, refuses with a code (a system invariant is named by none), and that code is the one it is named under, all at that code; an invariant with `refuses` that no action names is refused, at the invariant; a `{name}` of a rule names one of its values and a brace stands in a `{name}` alone, at the rule, and a value the rule never names, or one code would read by another value's name (a duration `window` is `windowMs`), is refused, at the value. The vocabulary's Codes table keeps what each code means to the user; the rule behind a refusal is its invariant's.
+
+The hand-over diff lists each outcome line as `result: <line>`, by its position when there are several (`result #2: <line>`, so a reorder shows), each code as `code <code>: "<condition>"`, `code <code>: invariant <name>`, `code <code>: invariant <name>, <name>`, or, with a condition beside them, `code <code>: invariant <name>; "<condition>"` (the condition quoted, so a text never reads as the invariants a code names), and each invariant as `invariant lines added in <name>` and `invariant lines removed in <name>`, its `rule: <text>` with its values written in, `refuses <code>` (or `kept by the platform` for a system invariant) and each value as `value <name>: <value>`, so a changed number shows on its own line.
 
 Keys it concerns: [`platform.actions.<name>.result`](#platform-actions-name-result), [`platform.actions.<name>.codes`](#platform-actions-name-codes), [`platform.invariants`](#platform-invariants), [`platform.invariants.<name>`](#platform-invariants-name), [`manifest.platform.invariants.<name>.actions`](#manifest-platform-invariants-name-actions).
 
@@ -5512,7 +5531,7 @@ Every action, of the platform or of the model, writes its `changes`, each name o
 
 Every parameter of a platform action writes its `type` or its `value`, and a `value` names a value of `platform.values` or a field of the model (`valueProblems`, a problem at the parameter; see the rule `declared-values`). From version 3 every string parameter is bounded and every code of a field concerns a parameter whose value has the constraint the code names (`attributionProblems`; see the rule `attributed-codes`).
 
-Every invariant an action names under a code exists and refuses with that code, and every invariant of `platform.invariants` is named by an action, each `{name}` of its rule names one of its `values` and each value is named (`invariantsProblems`); each outcome line, from version 6 a `result` of one string included, each condition of a code and each rule keeps the budget of a description (`behaviourTextsProblems`); from version 6 the `codes` of an action are a map, never a list (`actionFormsProblems`; see the rule `action-outcomes`).
+Every invariant says exactly one of `refuses` and `system`; every invariant an action names under a code exists and refuses with that code, every invariant with `refuses` is named by an action and a `system` one by none, each `{name}` of its rule names one of its `values` and each value is named (`invariantsProblems`); each outcome line, from version 6 a `result` of one string included, each condition of a code and each rule keeps the budget of a description (`behaviourTextsProblems`); from version 6 the `codes` of an action are a map, never a list (`actionFormsProblems`; see the rule `action-outcomes`).
 
 Keys it concerns: [`platform.leaving`](#platform-leaving), [`platform.toasts`](#platform-toasts), [`platform.unsavedInput`](#platform-unsavedinput), [`platform.actions.<name>.changes`](#platform-actions-name-changes).
 
@@ -5694,7 +5713,7 @@ An effect is written `show <anchor>: <codes>`, `clear <anchor>`, `read <anchor>`
 
 A platform action is listed by its name, and its lines as `platform action lines added in <action>` and `platform action lines removed in <action>`, one per fact it declares (`actionLines(action)`, an internal helper): each parameter with its type or the value it refers to, the constraints it writes, each as JSON, and `optional` when it may be left out (`param email: string`, `param login: value email, maxLength 100`, `param kind: string, enum ["a","b"]`), each line of its result (`result: <the line>`, or `result #<n>: <the line>` by its position when there are several, since the first is the plain success; the prose that stays, since it says what the action answers), each code its failure shows with the invariants it refuses for and the condition it answers on (`code invalid-code: "<the condition>"`, `code device-limit: invariant device-limit`, `code rate-limited: invariant failed-sign-ins, address-mails; "<the condition>"`, the condition quoted; a code of the older list, `code rate-limited`), each role that may run it (`role <role>`), its page sizes when it pages (`paged by 10, 25, 50, 25 by default`), each read it changes (`changes organisations.invitations`), its mail (`mail to email language locale link user.verify-email?token`: who it goes to, the language it speaks, the screen its link opens and the search parameter that carries the token) and each notice (`notice password-changed to account language account link user.forgot-password`). An action added or removed whole shows every line, as nothing else in the summary says its mail.
 
-An invariant of the platform is listed by its name, its lines as `invariant lines added in <name>` and `invariant lines removed in <name>`: its rule with its values written in (`rule: <the text>`), the code it refuses with (`refuses <code>`) and each of its values (`value <name>: <value>`). Which actions it limits shows in their own lines, where each names it.
+An invariant of the platform is listed by its name, its lines as `invariant lines added in <name>` and `invariant lines removed in <name>`: its rule with its values written in (`rule: <the text>`), the code it refuses with (`refuses <code>`, or `kept by the platform` for a system invariant) and each of its values (`value <name>: <value>`). Which actions it limits shows in their own lines, where each names it.
 
 ### Written descriptions: their place and their length in the diff
 

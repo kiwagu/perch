@@ -1403,6 +1403,23 @@ describe('diffContracts and the invariants', () => {
       },
     })
   })
+  it('lists an invariant the platform keeps as kept by the platform, with no code', () => {
+    expect(
+      diffContracts(
+        withInvariants({ limit: LIMIT }),
+        withInvariants({
+          limit: LIMIT,
+          converge: { rule: 'Each connection converges.', system: true },
+        }),
+      ).invariantLines,
+    ).toEqual({
+      converge: {
+        added: ['kept by the platform', 'rule: Each connection converges.'],
+        removed: [],
+      },
+      limit: { added: [], removed: [] },
+    })
+  })
   it('lists nothing for invariants that stay as they were, or a platform with none', () => {
     expect(
       diffContracts(withInvariants({ limit: LIMIT }), withInvariants({ limit: LIMIT }))

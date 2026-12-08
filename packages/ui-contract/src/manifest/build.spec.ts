@@ -519,6 +519,20 @@ describe('the value a field takes', () => {
     expect(base.screens.platform.invariants['device-limit']).not.toHaveProperty('actions')
     expect(manifestSchema.safeParse(built).error?.issues).toBeUndefined()
   })
+  it('carries an invariant the platform keeps with system and no action', () => {
+    const base = fixtureContract()
+
+    base.screens.platform.invariants = {
+      'rows-converge': { rule: 'Each connection converges.', system: true },
+    }
+
+    const built = buildManifest({ ...base, product: PRODUCT, now: NOW })
+
+    expect(built.platform.invariants).toEqual({
+      'rows-converge': { rule: 'Each connection converges.', system: true, actions: [] },
+    })
+    expect(manifestSchema.safeParse(built).error?.issues).toBeUndefined()
+  })
   it("carries an invariant's rule with its values written in, the values beside it", () => {
     const base = fixtureContract()
 

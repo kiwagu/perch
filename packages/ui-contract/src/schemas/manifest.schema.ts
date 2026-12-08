@@ -314,13 +314,13 @@ export const manifestSchema = z
               actions: z
                 .array(platformActionNameSchema)
                 .describe(
-                  'Derived: the actions that name the invariant under the code it refuses with, in the order of the platform file. See the rule `action-outcomes`.',
+                  'Derived: the actions that name the invariant under the code it refuses with, in the order of the platform file; none for one the platform keeps. See the rule `action-outcomes`.',
                 ),
             }),
           )
           .optional()
           .describe(
-            'The invariants by name, each once: its rule with its values written in, the code it refuses with, its values and the actions it limits, derived. See the rule `action-outcomes`.',
+            'The invariants by name, each once: its rule with its values written in, the code it refuses with or `system`, its values and the actions it limits, derived. See the rule `action-outcomes`.',
           ),
       })
       .describe(

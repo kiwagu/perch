@@ -7594,7 +7594,7 @@
           "description": "The platform actions by name: `platform.<name>` in a binding."
         },
         "invariants": {
-          "description": "The invariants by name, each once: its rule with its values written in, the code it refuses with, its values and the actions it limits, derived. See the rule `action-outcomes`.",
+          "description": "The invariants by name, each once: its rule with its values written in, the code it refuses with or `system`, its values and the actions it limits, derived. See the rule `action-outcomes`.",
           "type": "object",
           "propertyNames": {
             "type": "string",
@@ -7609,9 +7609,14 @@
                 "description": "Derived: the rule as written, each `{name}` of its values written in. See the rule `action-outcomes`."
               },
               "refuses": {
+                "description": "The code an action refuses with when the rule would break: each action names the invariant under it. Left out only with `system`.",
                 "type": "string",
-                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-                "description": "The code an action refuses with when the rule would break: each action names the invariant under it."
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "system": {
+                "description": "The platform keeps the rule itself: no action refuses by it, so it has no `refuses` code and no action names it. See the rule `action-outcomes`.",
+                "type": "boolean",
+                "const": true
               },
               "values": {
                 "description": "The numbers the rule states, by camelCase name: a count or a duration; the rule writes each as `{name}`. See the rule `action-outcomes`.",
@@ -7688,12 +7693,11 @@
                   "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
                   "description": "A platform action: `sign-in`, `organisations.create`."
                 },
-                "description": "Derived: the actions that name the invariant under the code it refuses with, in the order of the platform file. See the rule `action-outcomes`."
+                "description": "Derived: the actions that name the invariant under the code it refuses with, in the order of the platform file; none for one the platform keeps. See the rule `action-outcomes`."
               }
             },
             "required": [
               "rule",
-              "refuses",
               "actions"
             ],
             "additionalProperties": false

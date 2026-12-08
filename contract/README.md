@@ -150,7 +150,9 @@ The authored files, edited by hand or by a model in the modeling thread:
   invariant. An invariant, under `invariants`, is a rule
   several actions keep, said once with the code it `refuses` with; each action that keeps it
   names it under that code, and the engine derives the actions it limits, which the manifest
-  carries. A rule that states a number (a limit, a window) declares it under `values`, by a
+  carries. A rule the platform keeps by itself, which no action refuses by (what a connection is
+  sent, what a replayed command may undo), writes `system: true` in place of `refuses`, and no
+  action names it; the check refuses an invariant with both or neither. A rule that states a number (a limit, a window) declares it under `values`, by a
   camelCase name, as a count or a duration in one unit, and writes it as `{name}`: a number is
   said once, the manifest carries the rule with each value written in (`10`, `15 minutes`), the
   check refuses a `{name}` that names no value, a brace outside a `{name}`, a value the rule
@@ -172,6 +174,9 @@ The authored files, edited by hand or by a model in the modeling thread:
     address-mails:
       rule: A network address is charged 200 mail requests a quarter of an hour at most.
       refuses: rate-limited
+    rows-converge:
+      rule: After a write, each open connection holds what its member may read.
+      system: true
   actions:
     sign-in:
       # description, params, changes
@@ -849,8 +854,8 @@ opens and the search parameter that carries the token) and each notice (`notice
 password-changed to account language account link user.forgot-password`). An action added or
 removed whole shows every line, as nothing else in the summary says its mail. An invariant is
 listed by its name, as `invariant lines added in <name>` and `invariant lines removed in
-<name>`, its rule with its values written in (`rule: <the text>`), its code (`refuses <code>`)
-and each value (`value limit: 10`, `value window: 15 minutes`), so a changed number shows. The reads an
+<name>`, its rule with its values written in (`rule: <the text>`), its code (`refuses <code>`,
+or `kept by the platform` for a system invariant) and each value (`value limit: 10`, `value window: 15 minutes`), so a changed number shows. The reads an
 action of the model changes are listed by the entity and the action, as `model action lines
 added in <entity>.<action>` and `model action lines removed in <entity>.<action>`, a line each
 in the same form (`model action lines added in profile.updateName: changes accounts.list,
