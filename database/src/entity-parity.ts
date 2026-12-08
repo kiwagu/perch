@@ -69,6 +69,22 @@ export function candidateOf(contract: DeclaringContract, name: string): Candidat
       }
 }
 
+/**
+ * Each field of each candidate by `<entity>.<field>`, with the value its own contract resolves: the
+ * values the schema's length parameters back, held to the candidate the table is held to.
+ */
+export function candidateValues(candidates: readonly Candidate[]): Record<string, ResolvedValue> {
+  return Object.fromEntries(
+    candidates.flatMap((held) =>
+      Object.keys(held.entity.fields).flatMap((field) => {
+        const value = held.valueOf(field)
+
+        return value === undefined ? [] : [[`${held.entity.name}.${field}`, value]]
+      }),
+    ),
+  )
+}
+
 /** What a value limits a field to, in the form an assert is read in. */
 export function valueLimits(value: ResolvedValue): Limits {
   return {
@@ -180,6 +196,18 @@ export function entityMismatches(
       .filter((set) => !unique.includes(set))
       .map((set): Mismatch => ({ aspect: 'unique', expected: set, actual: undefined })),
     ...unless('read', readOf(entity.read), readOf(table.read)),
+    ...fields.flatMap(([name, field]): Mismatch[] =>
+      field.default !== undefined && table.fields[name]?.kind === 'option'
+        ? [
+            {
+              aspect: 'defaults',
+              field: name,
+              expected: 'a column that always holds a value, as its default says',
+              actual: 'option',
+            },
+          ]
+        : [],
+    ),
     ...fields.flatMap(([name, field]): Mismatch[] =>
       field.default === undefined ||
       isDeepStrictEqual(literalDefault(table.defaults?.[name]), field.default)

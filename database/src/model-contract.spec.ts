@@ -37,6 +37,7 @@ import { readAssert } from './assert-limits'
 import {
   type Candidate,
   candidateOf,
+  candidateValues,
   entityMismatches,
   type ParityAspect,
   valueLimits,
@@ -197,7 +198,12 @@ describe('the length bounds of the schema', () => {
     const { tables, params } = await schema
 
     expect(
-      lengthBoundProblems({ tables, params, values: VALUES, literal: NO_CONTRACT_VALUE }),
+      lengthBoundProblems({
+        tables,
+        params,
+        values: { ...VALUES, ...candidateValues(candidates) },
+        literal: NO_CONTRACT_VALUE,
+      }),
     ).toEqual([])
   })
 

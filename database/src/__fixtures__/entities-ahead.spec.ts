@@ -256,6 +256,24 @@ describe('heldCandidates', () => {
     )
   })
 
+  it('refuses a column added early that may hold nothing, where the contract gives it a default', () => {
+    const optional: TableModel = {
+      ...EARLY_COLUMN,
+      fields: {
+        ...EARLY_COLUMN.fields,
+        visibility: { kind: 'option', inner: { kind: 'scalar', name: 'string' } },
+      },
+      asserts: {
+        ...EARLY_COLUMN.asserts,
+        visibility: "$value = NONE OR $value INSIDE ['private', 'organisation']",
+      },
+    }
+
+    expect(held(optional, AHEAD).mismatches).toContainEqual(
+      expect.objectContaining({ aspect: 'defaults', field: 'visibility' }),
+    )
+  })
+
   it('still fails a lagging table that also differs from the base in what the commit did not change', () => {
     const { isCurrent, mismatches } = held({ ...TABLE_BEFORE, region: 'private' }, AHEAD)
 

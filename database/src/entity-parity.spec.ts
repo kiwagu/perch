@@ -9,6 +9,7 @@ import { ADMIN, candidate, MEMBER, NOTE, TABLE, TEXT, VALUES } from './__fixture
 import {
   type Candidate,
   candidateOf,
+  candidateValues,
   entityMismatches,
   literalDefault,
   type ParityAspect,
@@ -125,6 +126,43 @@ describe('entityMismatches', () => {
         actual: undefined,
       },
     ])
+  })
+})
+
+describe('entityMismatches and a column that may hold nothing', () => {
+  it('finds a field the contract gives a default stored in a column that may be NONE', () => {
+    expect(
+      entityMismatches(
+        candidate(),
+        {
+          ...TABLE,
+          fields: {
+            ...TABLE.fields,
+            visibility: { kind: 'option', inner: { kind: 'scalar', name: 'string' } },
+          },
+          asserts: {
+            ...TABLE.asserts,
+            visibility: "$value = NONE OR $value INSIDE ['private', 'organisation']",
+          },
+        },
+        {},
+      ).filter(({ aspect }) => aspect === 'defaults'),
+    ).toEqual([
+      {
+        aspect: 'defaults',
+        field: 'visibility',
+        expected: 'a column that always holds a value, as its default says',
+        actual: 'option',
+      },
+    ])
+  })
+})
+
+describe('candidateValues', () => {
+  it('gives each field of each candidate the value its own contract resolves, by entity and field', () => {
+    expect(candidateValues([candidate()])).toEqual(
+      Object.fromEntries(Object.entries(VALUES).map(([field, value]) => [`note.${field}`, value])),
+    )
   })
 })
 
