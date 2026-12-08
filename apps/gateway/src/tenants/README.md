@@ -265,7 +265,8 @@ statuses, and `organisation-http.ts` the answers both route folders share.
 ## Commands
 
 - `bun run test` in `apps/gateway` runs this module's specs (`organisations/service.spec.ts`,
-  `account-departure.spec.ts`, `organisation-routes/routes.spec.ts`,
+  `account-departure.spec.ts` (a departing identity's organisations counted through the
+  memberships' organisation index, as `EXPLAIN` shows), `organisation-routes/routes.spec.ts`,
   `organisation-routes/limits.spec.ts`, `invitation-routes/routes.spec.ts`,
   `organisation-rows.spec.ts`, `region-databases.spec.ts`, `tenant-databases.spec.ts`,
   `organisations/invitations.spec.ts`, `invitations/token.spec.ts`, `invitations/pending.spec.ts`,

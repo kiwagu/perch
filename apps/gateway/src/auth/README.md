@@ -391,7 +391,8 @@ nothing changed.
 A sign-in takes no turn of the account, so it runs alike, and as soon, whether its email has an
 account and whatever work of that account is under way (`auth-handler/sign-in.ts`). It reads the
 email's account and the hash of its password before Better Auth checks the password
-(`AccountPasswords.credentialOf`, the same read for an email that has no account) and again once
+(`AccountPasswords.credentialOf`, the same read for an email that has no account, each row of the
+account found through its identity index) and again once
 Better Auth wrote the session, and the sign-in stands only when both reads found the very account
 Better Auth signed in (its answer's `user.id`), with a password, the same one
 (`signInStands`). Otherwise (a reset or a change gave the account a new password, or
@@ -1165,8 +1166,9 @@ its challenge cookie carried by the device as `challenge`.
   free to sign up again, and Better Auth's `/delete-user` out of reach;
   `account-links/reset-links.spec.ts`,
   `account-links/email-changes.spec.ts`, `account-links/account-deletions.spec.ts`,
-  `account-links/deletion-token.spec.ts`, `account-mails.spec.ts`, `account-passwords.spec.ts`,
-  `account-teardown.spec.ts` (every row of an account removed in one transaction and none of
+  `account-links/deletion-token.spec.ts`, `account-mails.spec.ts`, `account-passwords.spec.ts`
+  (a sign-in's credential row, profile and settings read through their identity indexes, as
+  `EXPLAIN` shows), `account-teardown.spec.ts` (every row of an account removed in one transaction and none of
   another's, its second factor, passkeys and pending challenges included, a second removal changing nothing, a membership refusing it, the addressee),
   `reset-mail.spec.ts`, `profile-emails.spec.ts` (the profile read through its identity index, as
   `EXPLAIN` shows), `auth-instance.spec.ts`, `auth-log.spec.ts`,
