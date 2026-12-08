@@ -62,6 +62,27 @@ function isVisibilityAssert(assert: string | undefined): boolean {
   )
 }
 
+/** The form a read rule's visible field takes, as a table declares it. */
+export const VISIBLE_FIELD_FORM = `TYPE string DEFAULT '${VISIBILITY_VALUES[0]}' ASSERT $value IN ['${VISIBILITY_VALUES[0]}', '${VISIBILITY_VALUES[1]}']`
+
+/**
+ * Whether a field is in the form a read rule's visible field takes (`VISIBLE_FIELD_FORM`): `kind`
+ * is its type (`string`, never `option<string>`), `default` and `assert` as the database prints
+ * them. Modeling holds `-- @read visible:<field>` to it, and the parity spec a column the
+ * implementation adds early for the field a contract's `read.visibleBy` names.
+ */
+export function isVisibleFieldForm(field: {
+  readonly kind: string
+  readonly default?: string | undefined
+  readonly assert?: string | undefined
+}): boolean {
+  return (
+    field.kind === 'string' &&
+    field.default === `'${VISIBILITY_VALUES[0]}'` &&
+    isVisibilityAssert(field.assert)
+  )
+}
+
 /**
  * The `-- @read <source>[, <source>…]` annotation among a table's own (`own`, the `-- @name value`
  * lines above its DEFINE TABLE, by name): each source is a role of the organisation, whose members
@@ -151,16 +172,8 @@ export function annotatedReadRule(
 
   const field = context.fields.find(({ name }) => name === visibleBy)
 
-  if (
-    field === undefined ||
-    visibleBy.includes('.') ||
-    field.kind !== 'string' ||
-    field.default !== `'${VISIBILITY_VALUES[0]}'` ||
-    !isVisibilityAssert(field.assert)
-  ) {
-    return problem(
-      `${VISIBLE}${visibleBy} needs ${visibleBy} declared TYPE string DEFAULT '${VISIBILITY_VALUES[0]}' ASSERT $value IN ['${VISIBILITY_VALUES[0]}', '${VISIBILITY_VALUES[1]}']`,
-    )
+  if (field === undefined || visibleBy.includes('.') || !isVisibleFieldForm(field)) {
+    return problem(`${VISIBLE}${visibleBy} needs ${visibleBy} declared ${VISIBLE_FIELD_FORM}`)
   }
 
   if (context.readonlyFields.includes(visibleBy)) {

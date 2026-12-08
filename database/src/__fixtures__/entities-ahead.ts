@@ -105,7 +105,8 @@ export interface HeldCandidatesInput {
 /**
  * The base's candidate extended by each field the current one declares, the base's lacks and the
  * table already has, that field held to the current contract: a column the implementation adds
- * early is held to the contract that asks for it, never left unchecked.
+ * early is held to the contract that asks for it, never left unchecked; the one the current read
+ * rule names visible, to the form modeling takes for it (`visibleField`).
  */
 function extended(
   base: Candidate,
@@ -113,6 +114,7 @@ function extended(
   mismatchesOf: HeldCandidatesInput['mismatchesOf'],
 ): Candidate {
   const added = Object.keys(current.entity.fields).filter((field) => !(field in base.entity.fields))
+  const visible = current.entity.read?.visibleBy
   const withAll = (fields: readonly string[]): Candidate => ({
     entity: {
       ...base.entity,
@@ -128,6 +130,7 @@ function extended(
       },
     },
     valueOf: (field) => (fields.includes(field) ? current : base).valueOf(field),
+    ...(visible !== undefined && fields.includes(visible) ? { visibleField: visible } : {}),
   })
   const absent = new Set(
     mismatchesOf(withAll(added)).flatMap(({ aspect, field }) =>

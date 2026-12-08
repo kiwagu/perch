@@ -129,32 +129,42 @@ describe('entityMismatches', () => {
   })
 })
 
-describe('entityMismatches and a column that may hold nothing', () => {
-  it('finds a field the contract gives a default stored in a column that may be NONE', () => {
+/** The note's table with its visibility column declared `type`, asserting `assert`. */
+const visibilityColumn = (type: TableModel['fields'][string], assert: string): TableModel => ({
+  ...TABLE,
+  fields: { ...TABLE.fields, visibility: type },
+  asserts: { ...TABLE.asserts, visibility: assert },
+})
+
+const STRING = { kind: 'scalar', name: 'string' } as const
+const NONE_GUARDED = "$value = NONE OR $value INSIDE ['private', 'organisation']"
+
+describe('entityMismatches and the visible field of a read rule', () => {
+  it('holds the field the read rule names visible to the form modeling takes for it', () => {
+    const visibleForm = (table: TableModel) =>
+      entityMismatches(candidate(), table, {}).filter(
+        ({ aspect, field }) => aspect === 'read' && field === 'visibility',
+      )
+
+    expect(visibleForm(TABLE)).toEqual([])
+    expect(visibleForm(visibilityColumn({ kind: 'option', inner: STRING }, NONE_GUARDED))).toEqual([
+      expect.objectContaining({ aspect: 'read', field: 'visibility' }),
+    ])
+    expect(visibleForm(visibilityColumn(STRING, NONE_GUARDED))).toEqual([
+      expect.objectContaining({ aspect: 'read', field: 'visibility' }),
+    ])
+  })
+
+  it('takes a column that may be NONE for a field with a default that no read rule names', () => {
+    const { read: _read, ...unread } = NOTE
+
     expect(
       entityMismatches(
-        candidate(),
-        {
-          ...TABLE,
-          fields: {
-            ...TABLE.fields,
-            visibility: { kind: 'option', inner: { kind: 'scalar', name: 'string' } },
-          },
-          asserts: {
-            ...TABLE.asserts,
-            visibility: "$value = NONE OR $value INSIDE ['private', 'organisation']",
-          },
-        },
+        candidate(unread),
+        visibilityColumn({ kind: 'option', inner: STRING }, NONE_GUARDED),
         {},
       ).filter(({ aspect }) => aspect === 'defaults'),
-    ).toEqual([
-      {
-        aspect: 'defaults',
-        field: 'visibility',
-        expected: 'a column that always holds a value, as its default says',
-        actual: 'option',
-      },
-    ])
+    ).toEqual([])
   })
 })
 

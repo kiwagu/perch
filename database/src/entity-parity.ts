@@ -12,7 +12,7 @@
 
 import { isDeepStrictEqual } from 'node:util'
 
-import type { TableModel } from '@workspace/modeling'
+import { isVisibleFieldForm, type TableModel, VISIBLE_FIELD_FORM } from '@workspace/modeling'
 import {
   type Contract,
   type EntityReadRule,
@@ -27,6 +27,12 @@ import { type Limits, readAssert, unquote } from './assert-limits'
 export interface Candidate {
   readonly entity: ModelEntity
   readonly valueOf: (field: string) => ResolvedValue | undefined
+  /**
+   * A field the table must hold in the form a read rule's visible field takes, though the entity's
+   * own read rule does not name it: the current contract's `visibleBy`, which a lagging table
+   * added early (`heldCandidates`). The entity's own `read.visibleBy` is held to it anyway.
+   */
+  readonly visibleField?: string
 }
 
 export type ParityAspect =
@@ -134,6 +140,33 @@ const unless = (aspect: ParityAspect, expected: unknown, actual: unknown): Misma
   isDeepStrictEqual(expected, actual) ? [] : [{ aspect, expected, actual }]
 
 /**
+ * The visible field `name` of a read rule, held to the form modeling takes for `-- @read
+ * visible:<field>` (`isVisibleFieldForm`); none when the entity or the table lacks the field, which
+ * the fields' own mismatch reports.
+ */
+function visibleFieldMismatches(
+  name: string | undefined,
+  entity: ModelEntity,
+  table: TableModel,
+): Mismatch[] {
+  const type = name === undefined ? undefined : table.fields[name]
+
+  if (name === undefined || !(name in entity.fields) || type === undefined) {
+    return []
+  }
+
+  const column = {
+    kind: type.kind === 'scalar' ? type.name : type.kind,
+    default: table.defaults?.[name],
+    assert: table.asserts[name],
+  }
+
+  return isVisibleFieldForm(column)
+    ? []
+    : [{ aspect: 'read', field: name, expected: VISIBLE_FIELD_FORM, actual: column }]
+}
+
+/**
  * Each way `table` differs from the candidate's entity, by aspect; a missing table is one
  * mismatch of the fields. `params` are the schema's parameters, which a length bound may name.
  */
@@ -196,18 +229,7 @@ export function entityMismatches(
       .filter((set) => !unique.includes(set))
       .map((set): Mismatch => ({ aspect: 'unique', expected: set, actual: undefined })),
     ...unless('read', readOf(entity.read), readOf(table.read)),
-    ...fields.flatMap(([name, field]): Mismatch[] =>
-      field.default !== undefined && table.fields[name]?.kind === 'option'
-        ? [
-            {
-              aspect: 'defaults',
-              field: name,
-              expected: 'a column that always holds a value, as its default says',
-              actual: 'option',
-            },
-          ]
-        : [],
-    ),
+    ...visibleFieldMismatches(candidate.visibleField ?? entity.read?.visibleBy, entity, table),
     ...fields.flatMap(([name, field]): Mismatch[] =>
       field.default === undefined ||
       isDeepStrictEqual(literalDefault(table.defaults?.[name]), field.default)
