@@ -454,4 +454,62 @@ describe('a settled state held to the rows of its entries, the fixes of the firs
       }),
     ).toEqual(['x.y in idle: x.y.item n2 shows a row its reader may not read'])
   })
+
+  it('wants every visible item it holds to report its own data-id, each once', () => {
+    const bare: RenderedAnchor = {
+      anchor: 'x.y.item',
+      kind: 'item',
+      row: { visibility: 'organisation', author: AUTHOR.id },
+      visible: true,
+    }
+
+    expect(problems([...AUTHORS_PAGE, bare])).toEqual([
+      'x.y in idle: a visible x.y.item reports no data-id, which tells its row apart',
+    ])
+    expect(problems([...AUTHORS_PAGE, note('n2', 'organisation')])).toEqual([
+      'x.y in idle: two visible x.y.item report the data-id n2',
+    ])
+  })
+
+  it("judges an anchor's with and without on the entry it is on", () => {
+    const locking: SettledContract = {
+      ...CONTRACT,
+      ids: {
+        ...CONTRACT.ids,
+        'x.y.locked-badge': { screen: 'x.y', kind: 'badge' },
+        'x.y.publish-button': {
+          screen: 'x.y',
+          kind: 'button',
+          own: true,
+          entry: { visibility: ['private'] },
+          without: ['x.y.locked-badge'],
+        },
+      },
+    }
+    const locked = [
+      note('n1', 'private'),
+      under('x.y.unpublished-badge', 'n1'),
+      under('x.y.locked-badge', 'n1'),
+      note('n3', 'private'),
+      under('x.y.unpublished-badge', 'n3'),
+      under('x.y.publish-button', 'n3'),
+    ]
+
+    expect(problems(locked, AUTHOR, 'idle', locking)).toEqual([])
+    expect(
+      problems([...locked, under('x.y.publish-button', 'n1')], AUTHOR, 'idle', locking),
+    ).toEqual([
+      'x.y in idle: "x.y.publish-button" is visible on x.y.item n1, where it does not show: its with or without does not hold there',
+    ])
+    expect(
+      problems(
+        locked.filter(
+          ({ anchor, entry }) => !(anchor === 'x.y.publish-button' && entry?.id === 'n3'),
+        ),
+        AUTHOR,
+        'idle',
+        locking,
+      ),
+    ).toEqual(['x.y in idle: "x.y.publish-button" is not visible on x.y.item n3, where it shows'])
+  })
 })

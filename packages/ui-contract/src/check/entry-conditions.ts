@@ -53,6 +53,15 @@ export function entryConditionProblems({ screens, model }: Contract): Problem[] 
       ]
     }
 
+    if (Object.keys(entry).length === 0) {
+      return [
+        inScreens(
+          here,
+          `names no field: name a field of ${entity.name} with the values it shows under, or remove entry`,
+        ),
+      ]
+    }
+
     return Object.entries(entry).flatMap(([name, values]) => {
       const field = own(entity.fields, name)
 

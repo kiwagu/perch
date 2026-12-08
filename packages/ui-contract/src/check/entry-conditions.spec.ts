@@ -95,6 +95,12 @@ describe('entryConditionProblems', () => {
     ])
   })
 
+  it('refuses a condition that names no field', () => {
+    expect(printed({ 'sample.a-badge': { kind: 'badge', entry: {} } })).toEqual([
+      `${FILE}: anchors["sample.a-badge"].entry: names no field: name a field of thing with the values it shows under, or remove entry`,
+    ])
+  })
+
   it('runs among the rules of the screens check', () => {
     expect(
       screensProblems(

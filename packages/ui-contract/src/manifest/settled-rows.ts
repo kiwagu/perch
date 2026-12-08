@@ -21,7 +21,8 @@
  *   entry; waived only on the one entry that shows an anchor of the item's, not one that shows by
  *   its row, which the current state lists: the entry it acts on (the note being edited).
  * - Only an anchor that shows by its row must report the item it sits in; another of the item's
- *   part may be rendered outside the list (a create form).
+ *   part may be rendered outside the list (a create form). Each visible item reports its own
+ *   `data-id`, each once; `with` and `without` are judged on the entry the anchor is on.
  * - The facts an item reports are those `rowFactsOf` derives, as the sources check wants them.
  *
  * A screen with no `entry` anchor is left alone, so every other screen settles as before.
@@ -31,6 +32,7 @@ import {
   admits,
   ENTRY_KINDS,
   entryOf,
+  entryShowsOn,
   GUEST,
   heldRoles,
   IDENTITY,
@@ -180,6 +182,33 @@ function mayRead(
   )
 }
 
+/**
+ * Whether the `with` and `without` of `anchor` and of every anchor it is declared under hold on
+ * `scope` (the anchors of one entry and those of the page outside the item): each `with` entry
+ * shows and no `without` entry does; undecided where the page does not tell.
+ */
+function withHolds(
+  contract: SettledContract,
+  anchor: string,
+  scope: readonly RenderedAnchor[],
+): Verdict {
+  const defs = Object.entries(contract.ids).flatMap(([name, def]) =>
+    isUnder(name, anchor) ? [def] : [],
+  )
+  const holds = [
+    ...defs.flatMap((def) => def.with ?? []).map((entry) => entryShowsOn(entry, scope)),
+    ...defs
+      .flatMap((def) => def.without ?? [])
+      .map((entry) => {
+        const shows = entryShowsOn(entry, scope)
+
+        return shows === undefined ? undefined : !shows
+      }),
+  ]
+
+  return holds.includes(false) ? false : holds.every((each) => each === true) ? true : 'undecided'
+}
+
 /** The problems of the entries of `item`, whose anchors in `held` some show by their row. */
 function itemProblems(
   page: RowPage,
@@ -203,6 +232,21 @@ function itemProblems(
   )
   const { reader } = settled
   const problems: string[] = []
+  const counted = new Map<string, number>()
+
+  for (const { dataId } of items) {
+    if (dataId === undefined || dataId === '') {
+      problems.push(`${where}: a visible ${item} reports no data-id, which tells its row apart`)
+    } else {
+      counted.set(dataId, (counted.get(dataId) ?? 0) + 1)
+    }
+  }
+
+  for (const [id, count] of counted) {
+    if (count > 1) {
+      problems.push(`${where}: two visible ${item} report the data-id ${id}`)
+    }
+  }
 
   if (items.length > 0 && reader === undefined) {
     problems.push(
@@ -277,9 +321,17 @@ function itemProblems(
 
   for (const each of items) {
     const id = each.dataId ?? ''
+
+    if (id === '') {
+      continue
+    }
+
     const row = each.row ?? {}
     const shownHere = on.get(id) ?? []
     const actedOn = id === actedOnId
+    // What a `with` or `without` of an anchor on this entry is judged on: the anchors on the same
+    // entry, and the page's anchors outside the item.
+    const scope = [...shownHere, ...anchors.filter((element) => !held.includes(element.anchor))]
 
     if (!mayRead(row, reader, rules)) {
       problems.push(`${where}: ${item} ${id} shows a row its reader may not read`)
@@ -288,14 +340,15 @@ function itemProblems(
     for (const anchor of conditioned) {
       const { verdict, why } = entryShows(contract, anchor, row, reader, rules)
       const visible = shownHere.some((element) => element.anchor === anchor && element.visible)
+      const together = withHolds(contract, anchor, scope)
 
-      if (verdict === false && visible) {
+      if ((verdict === false || together === false) && visible) {
         problems.push(
-          `${where}: "${anchor}" is visible on ${item} ${id}, where it does not show: ${why}`,
+          `${where}: "${anchor}" is visible on ${item} ${id}, where it does not show: ${verdict === false ? why : 'its with or without does not hold there'}`,
         )
       }
 
-      if (verdict === true && !visible && !actedOn && isRendered(at, anchor)) {
+      if (verdict === true && together === true && !visible && !actedOn && isRendered(at, anchor)) {
         problems.push(`${where}: "${anchor}" is not visible on ${item} ${id}, where it shows`)
       }
     }
