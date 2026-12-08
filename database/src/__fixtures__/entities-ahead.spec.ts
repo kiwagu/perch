@@ -5,16 +5,26 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { TableModel } from '@workspace/modeling'
 import { loadContract, MODEL_FILE } from '@workspace/ui-contract'
 
-import { type DeclaredEntity, entitiesAhead } from './entities-ahead'
+import { type Candidate, entityMismatches } from '../entity-parity'
+
+import {
+  baseCandidates,
+  type DeclaredEntity,
+  entitiesAhead,
+  heldCandidates,
+} from './entities-ahead'
+import { candidate, NOTE_BEFORE, TABLE, TABLE_BEFORE, VISIBILITY_COLUMN } from './note-candidates'
 
 /**
  * `entitiesAhead` names the entities a branch's model declares before the schema stores them: in
  * the pre-commit hook's ahead mode, those the model declares now and did not declare at the
  * branch's merge base with `main`, while the schema defines no table of theirs; outside it, none.
  * The sample is the repository's own contract committed as the base, and the model now is that
- * one plus a new entity.
+ * one plus a new entity. `heldCandidates` is held over the note-shaped candidates and tables of
+ * `note-candidates.ts`, so no business commit to the repository's model changes what it proves.
  */
 
 const ROOT = join(import.meta.dirname, '../../..')
@@ -171,6 +181,134 @@ describe('entitiesAhead', () => {
         root,
         env: { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: 'broken' },
       }),
+    ).toThrow('the contract at broken does not load')
+  })
+})
+
+/** The note's table with the visibility column as a business commit asks for it, nothing else. */
+const EARLY_COLUMN: TableModel = { ...TABLE_BEFORE, ...VISIBILITY_COLUMN }
+
+/**
+ * The candidate `heldCandidates` holds the note's `table` to, with the note as the current
+ * contract declares it and, unless `base` is false, as the branch's base declared it.
+ */
+function held(table: TableModel, env: Readonly<Record<string, string | undefined>>, base = true) {
+  const current = candidate()
+  const mismatchesOf = (each: Candidate) => entityMismatches(each, table, {})
+  const chosen = heldCandidates({
+    current: [current],
+    baseOf: (name) => (base && name === 'note' ? candidate(NOTE_BEFORE) : undefined),
+    mismatchesOf,
+    env,
+  }).get('note')
+
+  if (chosen === undefined) {
+    throw new Error('no candidate held for the note')
+  }
+
+  return {
+    chosen,
+    isCurrent: chosen === current,
+    fields: Object.keys(chosen.entity.fields).sort(),
+    mismatches: mismatchesOf(chosen),
+  }
+}
+
+describe('heldCandidates', () => {
+  it('holds a table that follows the current contract to it', () => {
+    expect(held(TABLE, AHEAD)).toMatchObject({ isCurrent: true, mismatches: [] })
+  })
+
+  it("holds a table that still matches the base's entity to the base, in the ahead mode", () => {
+    const { isCurrent, chosen, mismatches } = held(TABLE_BEFORE, AHEAD)
+
+    expect(isCurrent).toBe(false)
+    expect(chosen.entity.read).toBeUndefined()
+    expect(mismatches).toEqual([])
+  })
+
+  it('holds a column the implementation added early to the current contract that asks for it', () => {
+    const { isCurrent, fields, mismatches } = held(EARLY_COLUMN, AHEAD)
+
+    expect(isCurrent).toBe(false)
+    expect(fields).toContain('visibility')
+    expect(mismatches).toEqual([])
+  })
+
+  it('refuses a column added early in another form than the current contract asks for', () => {
+    const third = {
+      ...EARLY_COLUMN,
+      asserts: {
+        ...EARLY_COLUMN.asserts,
+        visibility: "$value INSIDE ['private', 'organisation', 'team']",
+      },
+    }
+    const organisation = {
+      ...EARLY_COLUMN,
+      defaults: { ...EARLY_COLUMN.defaults, visibility: "'organisation'" },
+    }
+
+    expect(held(third, AHEAD).mismatches).toContainEqual(
+      expect.objectContaining({ aspect: 'limits', field: 'visibility' }),
+    )
+    expect(held(organisation, AHEAD).mismatches).toContainEqual(
+      expect.objectContaining({ aspect: 'defaults', field: 'visibility' }),
+    )
+  })
+
+  it('still fails a lagging table that also differs from the base in what the commit did not change', () => {
+    const { isCurrent, mismatches } = held({ ...TABLE_BEFORE, region: 'private' }, AHEAD)
+
+    expect(isCurrent).toBe(true)
+    expect(mismatches).toContainEqual(expect.objectContaining({ aspect: 'place' }))
+  })
+
+  it.each([
+    ['without the ahead mode', {}],
+    ['with the ahead mode but no base', { CONTRACT_AHEAD: '1' }],
+    ['with the ahead mode and an empty base', { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: '' }],
+    ['with a base but the ahead mode off', { CONTRACT_AHEAD: '0', CONTRACT_AHEAD_BASE: 'base' }],
+  ] as const)('holds a lagging table to the current contract %s', (_, env) => {
+    const { isCurrent, mismatches } = held(TABLE_BEFORE, env)
+
+    expect(isCurrent).toBe(true)
+    expect(mismatches).toContainEqual(expect.objectContaining({ aspect: 'read' }))
+  })
+
+  it('holds a lagging table to the current contract when the base declares no such entity', () => {
+    expect(held(TABLE_BEFORE, AHEAD, false).isCurrent).toBe(true)
+  })
+})
+
+describe('baseCandidates', () => {
+  it("gives each entity as the base's contract declares it, in the ahead mode", () => {
+    const root = sample()
+    const [first] = entitiesOf(root)
+
+    expect(first).toBeDefined()
+    expect(baseCandidates(root, AHEAD)(first?.name ?? '')?.entity.name).toBe(first?.name)
+    expect(baseCandidates(root, AHEAD)('probe_added')).toBeUndefined()
+  })
+
+  it('gives none outside the ahead mode, or when the base has no contract', () => {
+    const root = sample()
+    const [first] = entitiesOf(root)
+
+    expect(baseCandidates(root, {})(first?.name ?? '')).toBeUndefined()
+    expect(
+      baseCandidates(root, { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: 'bare' })(first?.name ?? ''),
+    ).toBeUndefined()
+  })
+
+  it('fails when the base names no commit, or its contract does not load', () => {
+    const root = sample()
+
+    expect(() =>
+      baseCandidates(root, { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: 'nowhere' }),
+    ).toThrow('"nowhere" names no commit')
+    breakModel(root)
+    expect(() =>
+      baseCandidates(root, { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: 'broken' }),
     ).toThrow('the contract at broken does not load')
   })
 })

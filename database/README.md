@@ -94,7 +94,12 @@ only the gateway's own writes change it (the profile's email through the confirm
   `ASSERT` of each field states the limits the entity's own contract resolves for the field
   (enum members, `minLength`, `maxLength`, `format: email`, `pattern`), no more and no less; on
   `main` those equal the kernel's generated values (`CONTRACT_VALUES`), which their own spec
-  holds there. In the ahead mode an entity the model declares now and did not
+  holds there. In the ahead mode an entity the branch's base declared is held to the base's form
+  of it, each field's limits from the base's own contract, while its table still matches that
+  exactly (`heldCandidates`, with a column the current contract adds and the table already has
+  held to the current contract), so a business commit may give an existing entity a read rule, a
+  field or other abilities before its table changes; any other difference still fails. In the
+  same mode an entity the model declares now and did not
   declare at the branch's merge base waits while the schema lacks the table the model names for
   it (`src/__fixtures__/entities-ahead.ts`, with its spec), so a business commit may add an entity
   before the implementation adds its table, which is then held like any other; on `main` and in

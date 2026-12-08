@@ -2,10 +2,10 @@ import { join } from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
 import type { TableModel } from '@workspace/modeling'
 import { loadContract, type ModelEntity, type ResolvedValue } from '@workspace/ui-contract'
 
+import { ADMIN, candidate, MEMBER, NOTE, TABLE, TEXT, VALUES } from './__fixtures__/note-candidates'
 import {
   type Candidate,
   candidateOf,
@@ -15,75 +15,6 @@ import {
 } from './entity-parity'
 
 const ROOT = join(import.meta.dirname, '../..')
-
-const { admin: ADMIN, member: MEMBER } = CONTRACT_ROLES
-
-const TEXT: ResolvedValue = { type: 'string', minLength: 1, maxLength: 500 }
-const VISIBILITY: ResolvedValue = { type: 'string', enum: ['private', 'organisation'] }
-const PLAIN: ResolvedValue = { type: 'string' }
-
-/** A note-shaped entity, owned by its author, that members read and publish. */
-const NOTE: ModelEntity = {
-  name: 'note',
-  table: 'note',
-  region: 'tenant',
-  id: 'nte',
-  owner: 'author',
-  can: { [MEMBER]: { create: 'any' } },
-  read: { roles: [ADMIN, MEMBER], visibleBy: 'visibility' },
-  actions: {},
-  unique: [],
-  index: [],
-  fields: {
-    id: { type: 'string', readonly: true },
-    author: { type: 'string', readonly: true, record: 'member' },
-    text: { type: 'string', minLength: 1, maxLength: 500, readonly: false, crdt: 'text' },
-    visibility: {
-      type: 'string',
-      enum: ['private', 'organisation'],
-      default: 'private',
-      readonly: false,
-      crdt: 'none',
-    },
-    created_at: { type: 'string', format: 'date-time', readonly: true },
-  },
-}
-
-/** The values of the note's fields, as its own contract resolves them. */
-const VALUES: Readonly<Record<string, ResolvedValue>> = {
-  id: PLAIN,
-  author: PLAIN,
-  text: TEXT,
-  visibility: VISIBILITY,
-  created_at: PLAIN,
-}
-
-const candidate = (entity: ModelEntity = NOTE, values = VALUES): Candidate => ({
-  entity,
-  valueOf: (field) => values[field],
-})
-
-/** The note's table as the database reports it when it matches the note above. */
-const TABLE: TableModel = {
-  fields: {
-    author: { kind: 'record', tables: ['member'] },
-    text: { kind: 'scalar', name: 'string' },
-    visibility: { kind: 'scalar', name: 'string' },
-    created_at: { kind: 'scalar', name: 'datetime' },
-  },
-  asserts: {
-    text: 'string::len($value) >= 1 AND string::len($value) <= 500',
-    visibility: "$value INSIDE ['private', 'organisation']",
-  },
-  indexes: {},
-  region: 'tenant',
-  idPrefix: 'nte',
-  crdt: { text: 'text' },
-  readonlyFields: ['author', 'created_at'],
-  abilities: { owner: 'author', can: { [MEMBER]: { create: 'any' } } },
-  read: { roles: [MEMBER, ADMIN], visibleBy: 'visibility' },
-  defaults: { visibility: "'private'", created_at: 'time::now()' },
-}
 
 const of = (aspect: ParityAspect, table: TableModel | undefined, held = candidate()) =>
   entityMismatches(held, table, {}).filter((mismatch) => mismatch.aspect === aspect)
@@ -213,9 +144,6 @@ describe('literalDefault', () => {
   })
 })
 
-/** The kernel's generated values by name, as the parity spec reads them. */
-const KERNEL_VALUES: Readonly<Record<string, ResolvedValue>> = CONTRACT_VALUES
-
 describe('candidateOf', () => {
   const { contract } = loadContract(ROOT)
 
@@ -223,19 +151,22 @@ describe('candidateOf', () => {
     throw new Error('the contract does not load')
   }
 
-  it("gives each field of the repository's model the value the kernel's generated values hold", () => {
-    const differ = Object.values(contract.model.entities).flatMap(({ name, fields }) =>
-      Object.keys(fields).filter(
-        (field) =>
-          JSON.stringify(candidateOf(contract, name)?.valueOf(field)) !==
-          JSON.stringify(KERNEL_VALUES[`${name}.${field}`]),
-      ),
-    )
+  /** The contract's platform with a model of the note alone, as a contract declaring it. */
+  const declaring = {
+    model: { document: {}, entities: { note: NOTE } },
+    screens: { platform: contract.screens.platform },
+  }
 
-    expect(differ).toEqual([])
+  it('gives each field of the entity the value its own contract resolves for it', () => {
+    const held = candidateOf(declaring, 'note')
+
+    expect(held?.entity).toBe(NOTE)
+    expect(held?.valueOf('text')).toMatchObject(TEXT)
+    expect(held?.valueOf('visibility')).toMatchObject({ enum: ['private', 'organisation'] })
+    expect(held?.valueOf('nothing')).toBeUndefined()
   })
 
   it('gives no candidate for an entity the contract does not declare', () => {
-    expect(candidateOf(contract, 'nothing')).toBeUndefined()
+    expect(candidateOf(declaring, 'nothing')).toBeUndefined()
   })
 })

@@ -17,7 +17,10 @@
  * parameters are generated from those values (`lengthBoundProblems`). On a branch
  * (`CONTRACT_AHEAD=1`) an entity the model declares now and did not declare at the branch's merge
  * base waits while the schema lacks the table the model names for it (`entities-ahead.ts`), and is
- * held once that table exists; on `main` and in `bun run check` every entity is held.
+ * held once that table exists; an entity the base declared is held to the base's form of it, with
+ * its own limits, while its table still matches that exactly, so a business commit may change an
+ * existing entity before its table, and any other difference still fails. On `main` and in
+ * `bun run check` every entity is held to the current contract.
  */
 
 import { join } from 'node:path'
@@ -29,7 +32,7 @@ import { CONTRACT_VALUES } from '@workspace/kernel'
 import { loadSchemaModel, type TableModel } from '@workspace/modeling'
 import { loadContract, type ResolvedValue } from '@workspace/ui-contract'
 
-import { entitiesAhead } from './__fixtures__/entities-ahead'
+import { baseCandidates, entitiesAhead, heldCandidates } from './__fixtures__/entities-ahead'
 import { readAssert } from './assert-limits'
 import {
   type Candidate,
@@ -95,6 +98,7 @@ if (contract === undefined) {
 }
 
 const schema = loadSchema()
+const schemaNow = await schema
 
 /** The entities a business commit of the branch declared before their tables, while none exists. */
 const waiting = entitiesAhead({
@@ -104,10 +108,21 @@ const waiting = entitiesAhead({
   env: process.env,
 })
 
-/** Each entity the schema is held to, as the current contract declares it. */
-const candidates: readonly Candidate[] = Object.keys(contract.model.entities)
-  .filter((name) => !waiting.has(name))
-  .flatMap((name) => candidateOf(contract, name) ?? [])
+/**
+ * Each entity the schema is held to: as the current contract declares it, or, in the ahead mode,
+ * as the branch's base declared it while its table still matches that exactly (`heldCandidates`).
+ */
+const candidates: readonly Candidate[] = [
+  ...heldCandidates({
+    current: Object.keys(contract.model.entities)
+      .filter((name) => !waiting.has(name))
+      .flatMap((name) => candidateOf(contract, name) ?? []),
+    baseOf: baseCandidates(ROOT, process.env),
+    mismatchesOf: (held) =>
+      entityMismatches(held, schemaNow.tables.get(held.entity.table), schemaNow.params),
+    env: process.env,
+  }).values(),
+]
 
 async function tableOf(name: string): Promise<TableModel> {
   const table = (await schema).tables.get(name)

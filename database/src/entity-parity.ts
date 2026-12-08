@@ -50,8 +50,14 @@ export interface Mismatch {
 /** The record's own id: every table has it without a field definition, so the structure lists none. */
 const RECORD_ID = 'id'
 
+/** What a candidate reads of a contract: its model and its platform, which values resolve against. */
+export interface DeclaringContract {
+  readonly model: Contract['model']
+  readonly screens: { readonly platform: Contract['screens']['platform'] }
+}
+
 /** The entity `name` as `contract` declares it, each field's value resolved against `contract`. */
-export function candidateOf(contract: Contract, name: string): Candidate | undefined {
+export function candidateOf(contract: DeclaringContract, name: string): Candidate | undefined {
   const entity = contract.model.entities[name]
 
   return entity === undefined

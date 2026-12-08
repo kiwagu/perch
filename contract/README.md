@@ -752,7 +752,8 @@ changed); `contract:check` passes an older contract and names it in one line
 Beside them, `bun run e2e:coverage` pairs every scenario with its test, and
 `bun run contract:coverage:check` holds the block of `COVERAGE.md` to what
 `contract:coverage --write` writes (see "Coverage"). On a branch the hook lets the contract
-run ahead of the app, and a commit on `main` takes the full check
+run ahead of the app's machines and routes and of the schema's tables, which may still match an
+entity as the branch's base declared it, and a commit on `main` takes the full check
 ([ahead mode](REFERENCE.md#rule-ahead-mode)). The hooks hold the contract trunk to the business
 layer, a take on a branch to its form and a landing on `main` to the squash of one branch
 ([the trunk](REFERENCE.md#rule-trunk-commits), [a take](REFERENCE.md#rule-take-form),
