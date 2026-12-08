@@ -861,7 +861,10 @@ password-changed to account language account link user.forgot-password`). An act
 removed whole shows every line, as nothing else in the summary says its mail. An invariant is
 listed by its name, as `invariant lines added in <name>` and `invariant lines removed in
 <name>`, its rule with its values written in (`rule: <the text>`), its code (`refuses <code>`,
-or `kept by the platform` for a system invariant) and each value (`value limit: 10`, `value window: 15 minutes`), so a changed number shows. The reads an
+or `kept by the platform` for a system invariant) and each value (`value limit: 10`, `value window: 15 minutes`), so a changed number shows. An entity's read
+rule is listed by the entity, as `read lines added in <entity>` and `read lines removed in
+<entity>`: each role that reads every entry (`role admin`) and its visible field (`visible by
+visibility`); an entity with no read rule on either side shows none. The reads an
 action of the model changes are listed by the entity and the action, as `model action lines
 added in <entity>.<action>` and `model action lines removed in <entity>.<action>`, a line each
 in the same form (`model action lines added in profile.updateName: changes accounts.list,

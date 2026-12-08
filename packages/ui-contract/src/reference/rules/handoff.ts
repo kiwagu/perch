@@ -24,6 +24,7 @@ const contractDiff: ReferenceRule = {
       '- per activity both sides hold, the transitions added and removed as `<state> on <anchor> -> <target>`;',
       '- per screen both sides hold with a flow on either side, the lines of its flow (see the rule `contract-diff-lines`);',
       '- the platform actions by name, and per platform action either side holds the lines of the action (see the rule `contract-diff-lines`);',
+      '- per entity whose read rule either side holds, the lines of the rule as `role <role>` and `visible by <field>`, listed as `read lines added in <entity>` and `read lines removed in <entity>` (`read lines added in note: role admin, visible by visibility`), so a read rule added to an existing entity, or changed, shows;',
       '- per action of the model either side holds, by `<entity>.<action>`, the reads its `changes` names, as `changes <read>`, added and removed (an action one side lacks names none), listed as `model action lines added in <entity>.<action>` (`model action lines added in profile.updateName: changes accounts.list, changes accounts.read`); an action added or removed whole shows each read it changes;',
       '- last, the descriptions changed (see the rule `description-places`).',
     ].join('\n'),

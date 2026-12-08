@@ -190,6 +190,7 @@ describe('diffContracts', () => {
       actions: { added: [], removed: [] },
       actionLines: { 'sign-out': { added: [], removed: [] } },
       invariantLines: {},
+      readLines: {},
       modelActionLines: {
         'thing.createThing': { added: [], removed: [] },
         'thing.updateThing': { added: [], removed: [] },
@@ -1481,5 +1482,54 @@ describe("diffContracts and the order of an action's outcome lines", () => {
       added: ['result #1: this device signs out', 'result #2: with unsent changes: asks first'],
       removed: ['result: this device signs out'],
     })
+  })
+})
+
+describe('diffContracts and the read rules', () => {
+  /** The fixture contract with the read rule of `thing` set as given, or none. */
+  function reading(read?: { roles: string[]; visibleBy?: string }): Contract {
+    const contract = fixtureContract()
+    const thing = contract.model.entities['thing']
+
+    if (thing === undefined) {
+      throw new Error('the fixture lost thing')
+    }
+
+    if (read !== undefined) {
+      thing.read = read
+    }
+
+    return contract
+  }
+
+  it('lists the roles and the visible field of a read rule added to an existing entity', () => {
+    expect(diffContracts(reading(), reading({ roles: ['member'] })).readLines).toEqual({
+      thing: { added: ['role member'], removed: [] },
+    })
+  })
+  it('lists the lines of a read rule that changes', () => {
+    expect(
+      diffContracts(
+        reading({ roles: ['member'] }),
+        reading({ roles: ['admin'], visibleBy: 'visibility' }),
+      ).readLines,
+    ).toEqual({
+      thing: { added: ['role admin', 'visible by visibility'], removed: ['role member'] },
+    })
+  })
+  it('lists nothing for entities with no read rule on either side, an older contract included', () => {
+    expect(diffContracts(reading(), reading()).readLines).toEqual({})
+    expect(diffContracts(undefined, reading()).readLines).toEqual({})
+  })
+  it('prints the read lines changed in each entity', () => {
+    expect(
+      formatChanges(
+        diffContracts(reading({ roles: ['member'] }), reading({ roles: ['admin'] })),
+      ).split('\n'),
+    ).toEqual([
+      'contract changes: 1 read line added in thing, 1 read line removed in thing',
+      'read lines added in thing: role admin',
+      'read lines removed in thing: role member',
+    ])
   })
 })

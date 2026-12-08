@@ -417,7 +417,8 @@ links to as `contract/REFERENCE.md#<slug>`.
   stop holding input or having to be filled, the messages that rank their codes with their order, the leaving
   actions, how each leave asks, the activities and the
   transitions changed in each, the lines changed in each screen's flow, the platform
-  actions with the lines changed in each, its mail among them, the reads each action of the
+  actions with the lines changed in each, its mail among them, the lines of each entity's read
+  rule (`role <role>`, `visible by <field>`), the reads each action of the
   model comes to change or stops changing, and each written description
   added, removed or changed with its length before and after, included; prints
   the hand-over block, or the changes as JSON with `--json`). A change to the contract
