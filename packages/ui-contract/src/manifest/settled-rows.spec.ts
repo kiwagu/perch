@@ -471,6 +471,40 @@ describe('a settled state held to the rows of its entries, the fixes of the firs
     ])
   })
 
+  it('judges a with an anchor inherits from one outside the entries on the whole page', () => {
+    const nested: SettledContract = {
+      screens: CONTRACT.screens,
+      model: MODEL,
+      ids: {
+        'x.y.list': { screen: 'x.y', kind: 'list', with: ['x.y.list.unpublished-badge'] },
+        'x.y.list.item': { screen: 'x.y', kind: 'item', dataId: 'note' },
+        'x.y.list.unpublish-button': {
+          screen: 'x.y',
+          kind: 'button',
+          own: true,
+          entry: { visibility: ['organisation'] },
+        },
+        'x.y.list.unpublished-badge': {
+          screen: 'x.y',
+          kind: 'badge',
+          entry: { visibility: ['private'] },
+        },
+      },
+    }
+    const entry = (id: string, visibility: string): RenderedAnchor => ({
+      ...note(id, visibility),
+      anchor: 'x.y.list.item',
+    })
+    const page = [
+      entry('n1', 'private'),
+      under('x.y.list.unpublished-badge', 'n1', 'x.y.list.item'),
+      entry('n2', 'organisation'),
+      under('x.y.list.unpublish-button', 'n2', 'x.y.list.item'),
+    ]
+
+    expect(problems(page, AUTHOR, 'idle', nested)).toEqual([])
+  })
+
   it("judges an anchor's with and without on the entry it is on", () => {
     const locking: SettledContract = {
       ...CONTRACT,

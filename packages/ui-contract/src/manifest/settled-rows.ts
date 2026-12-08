@@ -22,7 +22,8 @@
  *   its row, which the current state lists: the entry it acts on (the note being edited).
  * - Only an anchor that shows by its row must report the item it sits in; another of the item's
  *   part may be rendered outside the list (a create form). Each visible item reports its own
- *   `data-id`, each once; `with` and `without` are judged on the entry the anchor is on.
+ *   `data-id`, each once; `with` and `without` are judged on the entry the anchor is on, or, for
+ *   one inherited from an anchor outside the entries, on the whole page.
  * - The facts an item reports are those `rowFactsOf` derives, as the sources check wants them.
  *
  * A screen with no `entry` anchor is left alone, so every other screen settles as before.
@@ -32,7 +33,6 @@ import {
   admits,
   ENTRY_KINDS,
   entryOf,
-  entryShowsOn,
   GUEST,
   heldRoles,
   IDENTITY,
@@ -46,6 +46,7 @@ import {
 } from '../anchors'
 import { entityAccessSchema } from '../schemas'
 
+import { type Verdict, withHolds } from './entry-with'
 import type { SettledContract } from './settled'
 
 /** What a row of an entity is judged by: its owner field, its read rule, its abilities. */
@@ -97,8 +98,6 @@ function rowRulesOf(model: Readonly<Record<string, unknown>>, entity: string): R
     enums,
   }
 }
-
-type Verdict = true | false | 'undecided'
 
 /** Whether `anchor` shows on an entry with `row`, to `reader`, and if not, why. */
 function entryShows(
@@ -180,33 +179,6 @@ function mayRead(
       row[read.visibleBy] === VISIBILITY_FIELD_VALUES[1] &&
       isMember(reader))
   )
-}
-
-/**
- * Whether the `with` and `without` of `anchor` and of every anchor it is declared under hold on
- * `scope` (the anchors of one entry and those of the page outside the item): each `with` entry
- * shows and no `without` entry does; undecided where the page does not tell.
- */
-function withHolds(
-  contract: SettledContract,
-  anchor: string,
-  scope: readonly RenderedAnchor[],
-): Verdict {
-  const defs = Object.entries(contract.ids).flatMap(([name, def]) =>
-    isUnder(name, anchor) ? [def] : [],
-  )
-  const holds = [
-    ...defs.flatMap((def) => def.with ?? []).map((entry) => entryShowsOn(entry, scope)),
-    ...defs
-      .flatMap((def) => def.without ?? [])
-      .map((entry) => {
-        const shows = entryShowsOn(entry, scope)
-
-        return shows === undefined ? undefined : !shows
-      }),
-  ]
-
-  return holds.includes(false) ? false : holds.every((each) => each === true) ? true : 'undecided'
 }
 
 /** The problems of the entries of `item`, whose anchors in `held` some show by their row. */
@@ -340,7 +312,7 @@ function itemProblems(
     for (const anchor of conditioned) {
       const { verdict, why } = entryShows(contract, anchor, row, reader, rules)
       const visible = shownHere.some((element) => element.anchor === anchor && element.visible)
-      const together = withHolds(contract, anchor, scope)
+      const together = withHolds(contract, anchor, item, scope, anchors)
 
       if ((verdict === false || together === false) && visible) {
         problems.push(
