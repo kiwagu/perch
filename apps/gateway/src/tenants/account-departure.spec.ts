@@ -304,6 +304,37 @@ describe('AccountDeparture', () => {
     expect((await departure.blocked(ann))._unsafeUnwrapErr()).toMatchObject(unknown)
     expect((await organisations.leaveAll(ann))._unsafeUnwrapErr()).toMatchObject(unknown)
   })
+
+  it("counts an organisation's memberships and admins through the membership_tenant index, never by reading every membership", async () => {
+    const { directory, ann } = await departureHarness()
+    // A departure counts the memberships and the admins of each organisation of the identity, so
+    // a read of the whole table would grow with every organisation's members. The plan of the
+    // statement's own text shows its read of the identity's memberships; each count reads in a
+    // block, whose plan that one hides, so each is explained alone with the block's key bound to
+    // an organisation.
+    const [plan] = await directory.db.query<[string]>(`EXPLAIN ${departingMembershipsStatement}`, {
+      identity: recordId('identity', ann),
+    })
+
+    expect(plan).not.toContain('TableScan')
+    expect(plan).toContain('index: membership_identity_tenant')
+
+    const tenant = tenantIdFactory.create()
+    const organisation = recordId('tenant', tenant)
+    const counts = await Promise.all(
+      [...departingMembershipsStatement.matchAll(/\(\s*(SELECT\b[^)]*)\)/g)].map(
+        async ([, read]) =>
+          (await directory.db.query<[string]>(`EXPLAIN ${read}`, { organisation }))[0],
+      ),
+    )
+
+    expect(counts).toHaveLength(2)
+    for (const count of counts) {
+      expect(count).not.toContain('TableScan')
+      expect(count).toContain('index: membership_tenant')
+      expect(count).toContain(tenant)
+    }
+  })
 })
 
 describe('AccountDeparture beside other changes of the same organisation', () => {
