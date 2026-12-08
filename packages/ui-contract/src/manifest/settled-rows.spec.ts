@@ -399,4 +399,25 @@ describe('a settled state held to the rows of its entries, the fixes of the firs
   it('wants no owner where no anchor is own and the entity has no read rule', () => {
     expect(problems(kindItem({ kind: 'a' }), AUTHOR, 'idle', byKind(false))).toEqual([])
   })
+
+  it('shows a published row to a member of the organisation that holds neither a read nor a write grant', () => {
+    const noteDef = MODEL.$defs.note
+    const { can: _can, ...perch } = noteDef['x-perch']
+    const visibleOnly: SettledContract = {
+      ...CONTRACT,
+      model: {
+        $defs: {
+          note: {
+            ...noteDef,
+            'x-perch': { ...perch, read: { roles: [], visibleBy: 'visibility' } },
+          },
+        },
+      },
+    }
+
+    expect(problems([note('n2', 'organisation')], MEMBER, 'idle', visibleOnly)).toEqual([])
+    expect(
+      problems([note('n2', 'organisation')], { id: 'member:z', roles: [] }, 'idle', visibleOnly),
+    ).toEqual(['x.y in idle: x.y.item n2 shows a row its reader may not read'])
+  })
 })

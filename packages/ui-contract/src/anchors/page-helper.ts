@@ -65,7 +65,10 @@ export interface SettledState {
   screen: string
   value: SettledValue
   page: RenderedPage
-  /** Who reads the page: the signed-in member's id, as a row's owner field holds it, and its roles. */
+  /**
+   * Who reads the page: the signed-in member's id, as a row's owner field holds it, and its roles
+   * in the organisation whose rows the page shows, none when it belongs to none.
+   */
   reader?: { readonly id: string; readonly roles: readonly string[] }
 }
 

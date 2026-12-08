@@ -14,8 +14,8 @@
  *   operation but create on `any`), else undecided. False if any part is, true if all are.
  * - Absence: an anchor is not visible on an entry where the predicate is false.
  * - The reader's read: an entity with a read rule shows no row its reader may not read (not its
- *   owner, none of `read.roles`, and not `organisation` in its `visibleBy` field to a reader who
- *   holds a role of the organisation's, one the entity's `can` or `read.roles` names).
+ *   owner, none of `read.roles`, and not `organisation` in its `visibleBy` field to a member of
+ *   the organisation: the reader's `roles` are its roles in the organisation the page shows).
  * - Presence: where the predicate is true and the state renders the anchor, it is visible on that
  *   entry; waived only on the one entry that shows an anchor of the item's, not one that shows by
  *   its row, which the current state lists: the entry it acts on (the note being edited).
@@ -30,7 +30,9 @@ import {
   admits,
   ENTRY_KINDS,
   entryOf,
+  GUEST,
   heldRoles,
+  IDENTITY,
   isRendered,
   isUnder,
   type RenderedAnchor,
@@ -145,11 +147,11 @@ function entryShows(
 }
 
 /**
- * The roles of the organisation the entity's rules name, in `can` or `read.roles`: a reader that
- * holds none of them is no member of the organisation, which a published row is shown to.
+ * Whether the reader belongs to the organisation whose rows the page shows: its `roles` are its
+ * roles there, so it holds one (`guest` and `identity` are no role in an organisation).
  */
-const organisationRoles = (rules: RowRules): ReadonlySet<string> =>
-  new Set([...Object.keys(rules.can ?? {}), ...(rules.read?.roles ?? [])])
+const isMember = (reader: NonNullable<SettledState['reader']>): boolean =>
+  reader.roles.some((role) => role !== GUEST && role !== IDENTITY)
 
 /**
  * Whether `reader` may read a row with `row` by the entity's read rule; true too where a fact the
@@ -173,7 +175,7 @@ function mayRead(
     read.roles.some((role) => reader.roles.includes(role)) ||
     (read.visibleBy !== undefined &&
       row[read.visibleBy] === VISIBILITY_FIELD_VALUES[1] &&
-      reader.roles.some((role) => organisationRoles(rules).has(role)))
+      isMember(reader))
   )
 }
 
