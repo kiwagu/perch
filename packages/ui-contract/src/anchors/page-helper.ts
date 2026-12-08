@@ -66,10 +66,16 @@ export interface SettledState {
   value: SettledValue
   page: RenderedPage
   /**
-   * Who reads the page: the signed-in member's id, as a row's owner field holds it, and its roles
-   * in the organisation whose rows the page shows, none when it belongs to none.
+   * Who reads the page: the signed-in member's id, as a row's owner field holds it; every role
+   * the device holds (`identity`, its role in the organisation, a role of the platform), which an
+   * anchor's `roles` are judged by; and its roles in the organisation whose rows the page shows,
+   * none when it belongs to none, which a row's read rule is judged by.
    */
-  reader?: { readonly id: string; readonly roles: readonly string[] }
+  reader?: {
+    readonly id: string
+    readonly roles: readonly string[]
+    readonly organisationRoles: readonly string[]
+  }
 }
 
 declare global {

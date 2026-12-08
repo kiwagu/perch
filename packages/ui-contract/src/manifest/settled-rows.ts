@@ -15,7 +15,8 @@
  * - Absence: an anchor is not visible on an entry where the predicate is false.
  * - The reader's read: an entity with a read rule shows no row its reader may not read (not its
  *   owner, none of `read.roles`, and not `organisation` in its `visibleBy` field to a member of
- *   the organisation: the reader's `roles` are its roles in the organisation the page shows).
+ *   the organisation), by the reader's `organisationRoles`, its roles in the organisation the page
+ *   shows; an anchor's `roles` are judged by every role it holds (`roles`), a platform role too.
  * - Presence: where the predicate is true and the state renders the anchor, it is visible on that
  *   entry; waived only on the one entry that shows an anchor of the item's, not one that shows by
  *   its row, which the current state lists: the entry it acts on (the note being edited).
@@ -147,11 +148,11 @@ function entryShows(
 }
 
 /**
- * Whether the reader belongs to the organisation whose rows the page shows: its `roles` are its
- * roles there, so it holds one (`guest` and `identity` are no role in an organisation).
+ * Whether the reader belongs to the organisation whose rows the page shows: it holds a role there
+ * (`organisationRoles`; `guest` and `identity` are no role in an organisation).
  */
 const isMember = (reader: NonNullable<SettledState['reader']>): boolean =>
-  reader.roles.some((role) => role !== GUEST && role !== IDENTITY)
+  reader.organisationRoles.some((role) => role !== GUEST && role !== IDENTITY)
 
 /**
  * Whether `reader` may read a row with `row` by the entity's read rule; true too where a fact the
@@ -172,7 +173,7 @@ function mayRead(
     read === undefined ||
     unknown ||
     (rules.owner !== undefined && row[rules.owner] === reader.id) ||
-    read.roles.some((role) => reader.roles.includes(role)) ||
+    read.roles.some((role) => reader.organisationRoles.includes(role)) ||
     (read.visibleBy !== undefined &&
       row[read.visibleBy] === VISIBILITY_FIELD_VALUES[1] &&
       isMember(reader))

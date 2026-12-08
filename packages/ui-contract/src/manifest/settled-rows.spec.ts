@@ -50,9 +50,11 @@ const CONTRACT: SettledContract = {
   model: MODEL,
 }
 
-const AUTHOR = { id: 'member:a', roles: ['member'] }
-const ADMIN = { id: 'member:b', roles: ['admin'] }
-const MEMBER = { id: 'member:c', roles: ['member'] }
+const AUTHOR = { id: 'member:a', roles: ['identity', 'member'], organisationRoles: ['member'] }
+const ADMIN = { id: 'member:b', roles: ['identity', 'admin'], organisationRoles: ['admin'] }
+const MEMBER = { id: 'member:c', roles: ['identity', 'member'], organisationRoles: ['member'] }
+/** A signed-in reader who belongs to no organisation the page shows. */
+const OUTSIDER = { id: 'member:z', roles: ['identity'], organisationRoles: [] }
 
 const shown = (anchor: string): RenderedAnchor => ({ anchor, kind: 'x', visible: true })
 
@@ -355,7 +357,7 @@ describe('a settled state held to the rows of its entries, the fixes of the firs
   })
 
   it("refuses a published row shown to a reader who holds no role of the organisation's", () => {
-    expect(problems([note('n2', 'organisation')], { id: 'member:z', roles: [] })).toEqual([
+    expect(problems([note('n2', 'organisation')], OUTSIDER)).toEqual([
       'x.y in idle: x.y.item n2 shows a row its reader may not read',
     ])
   })
@@ -416,8 +418,40 @@ describe('a settled state held to the rows of its entries, the fixes of the firs
     }
 
     expect(problems([note('n2', 'organisation')], MEMBER, 'idle', visibleOnly)).toEqual([])
+    expect(problems([note('n2', 'organisation')], OUTSIDER, 'idle', visibleOnly)).toEqual([
+      'x.y in idle: x.y.item n2 shows a row its reader may not read',
+    ])
+  })
+
+  it("judges an anchor's roles by every role the reader holds, a platform role included", () => {
+    const operatorOnly: SettledContract = {
+      ...CONTRACT,
+      ids: {
+        ...CONTRACT.ids,
+        'x.y.audit-badge': {
+          screen: 'x.y',
+          kind: 'badge',
+          roles: ['operator'],
+          entry: { visibility: ['private'] },
+        },
+      },
+    }
+    const page = [...AUTHORS_PAGE, under('x.y.audit-badge', 'n1')]
+    const operator = { ...AUTHOR, roles: ['identity', 'member', 'operator'] }
+
+    expect(problems(page, operator, 'idle', operatorOnly)).toEqual([])
+    expect(problems(page, AUTHOR, 'idle', operatorOnly)).toEqual([
+      'x.y in idle: "x.y.audit-badge" is visible on x.y.item n1, where it does not show: its reader holds none of operator (x.y.audit-badge)',
+    ])
+  })
+
+  it("judges a reader's membership by its roles in the organisation, never by a platform role", () => {
     expect(
-      problems([note('n2', 'organisation')], { id: 'member:z', roles: [] }, 'idle', visibleOnly),
+      problems([note('n2', 'organisation')], {
+        id: 'member:o',
+        roles: ['identity', 'operator'],
+        organisationRoles: [],
+      }),
     ).toEqual(['x.y in idle: x.y.item n2 shows a row its reader may not read'])
   })
 })

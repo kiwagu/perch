@@ -30,5 +30,11 @@ export const settledStateSchema: z.ZodType<SettledState> = z.object({
   screen: z.string(),
   value: valueSchema,
   page: z.object({ url: z.string(), anchors: z.array(renderedAnchorSchema) }),
-  reader: z.object({ id: z.string(), roles: z.array(z.string()) }).exactOptional(),
+  reader: z
+    .object({
+      id: z.string(),
+      roles: z.array(z.string()),
+      organisationRoles: z.array(z.string()),
+    })
+    .exactOptional(),
 })
