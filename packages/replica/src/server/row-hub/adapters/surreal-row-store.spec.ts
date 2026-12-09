@@ -1,7 +1,8 @@
 import { LoroDoc } from 'loro-crdt'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { errAsync } from 'neverthrow'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { LocalDb } from '@workspace/data'
+import { dataError, type LocalDb } from '@workspace/data'
 import { openTestDb, readSchema } from '@workspace/data/testing'
 
 import memoTable from '../../../__fixtures__/memo.surql'
@@ -69,6 +70,17 @@ describe('SurrealRowStore', () => {
     })
     expect(read?.values['created_at']).toEqual(expect.stringMatching(/^\d{4}-\d\d-\d\dT/))
     expect(read?.documents['body']).toEqual(bodyDocument('hello'))
+  })
+
+  it('answers a write with the row as its own transaction left it, reading nothing after the commit', async () => {
+    const afterCommit = vi
+      .spyOn(store, 'row')
+      .mockReturnValue(errAsync(dataError('data:QUERY_FAILED', 'the database went away')))
+    const written = (await store.write(acme, annCreates('mmo_a', 'hello')))._unsafeUnwrap()
+
+    afterCommit.mockRestore()
+    expect(written).toEqual((await store.row(acme, 'memo', 'mmo_a'))._unsafeUnwrap())
+    expect(written).toMatchObject({ id: 'mmo_a', version: 1, values: { body: 'hello' } })
   })
 
   it('updates a row with its sets and document and moves its version one past the stored one', async () => {

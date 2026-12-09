@@ -54,6 +54,11 @@ export class RowHub {
   readonly #options: RowHubOptions
   readonly #frameBytes: number
   readonly #subscriptions = new Subscriptions()
+  /**
+   * The subscribes of each connection still waiting for their turn: a connection that goes while
+   * one waits (`forget`) leaves this map, and the answer then registers nothing for it.
+   */
+  readonly #waiting = new Map<string, Set<RowsSubscribe>>()
 
   readonly #commandHub: CommandHub
   readonly #membershipHub: MembershipHub
@@ -84,8 +89,17 @@ export class RowHub {
    * read of the directory or of the rows is reported and closes the connection (`#inTurn`).
    */
   subscribe(subscriber: RowSubscriber, message: RowsSubscribe): void {
+    const waiting = this.#waiting.get(subscriber.id) ?? new Set<RowsSubscribe>()
+
+    waiting.add(message)
+    this.#waiting.set(subscriber.id, waiting)
     this.#subscriptions.drop(subscriber.id, message.region)
-    this.#inTurn(subscriber, message, (turn, ref) => this.#answer(turn, ref, subscriber, message))
+    this.#inTurn(
+      subscriber,
+      message,
+      (turn, ref) => this.#answer(turn, ref, subscriber, message),
+      () => this.#settled(subscriber.id, message),
+    )
   }
 
   /**
@@ -140,7 +154,19 @@ export class RowHub {
 
   /** The connection is gone: its subscriptions stop and go. */
   forget(subscriber: string): void {
+    this.#waiting.delete(subscriber)
     this.#subscriptions.forget(subscriber)
+  }
+
+  /** The subscribe `message` of connection `subscriber` left its turn, answered or failed. */
+  #settled(subscriber: string, message: RowsSubscribe): void {
+    const waiting = this.#waiting.get(subscriber)
+
+    waiting?.delete(message)
+
+    if (waiting?.size === 0) {
+      this.#waiting.delete(subscriber)
+    }
   }
 
   /** Stops every subscription. */
@@ -161,12 +187,14 @@ export class RowHub {
     subscriber: RowSubscriber,
     message: RowsSubscribe | RowCommand,
     step: (turn: TenantTurn, ref: RegionRef) => ResultAsync<void, DataError>,
+    settled: () => void = () => {},
   ): void {
     const ref = regionRefOf(message.region)
     const key = ref === undefined ? undefined : tenantKeyOf(ref)
 
     if (ref === undefined || key === undefined) {
       this.#refuse(subscriber, message, 'forbidden')
+      settled()
 
       return
     }
@@ -174,8 +202,9 @@ export class RowHub {
     void this.#options.authority
       .inTurn(key, (turn) => step(turn, ref))
       .match(
-        () => {},
+        () => settled(),
         (error) => {
+          settled()
           this.#options.onError(error)
           subscriber.close('failed')
         },
@@ -208,6 +237,11 @@ export class RowHub {
    * last frame marked complete, which completes the subscription once it was handed over.
    */
   #start(subscriber: RowSubscriber, message: RowsSubscribe, visible: VisibleRows): void {
+    if (this.#waiting.get(subscriber.id)?.has(message) !== true) {
+      // The connection went while its rows were read: nothing to register, nothing to send.
+      return
+    }
+
     const envelope: Envelope = {
       region: message.region,
       generation: message.generation,

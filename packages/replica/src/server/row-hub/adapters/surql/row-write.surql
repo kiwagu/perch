@@ -3,7 +3,8 @@
 -- them: one bound to another identity, or the server's own ($server_peer), refuses the whole
 -- write. A create ($create) makes the row from $content at version 1, the fields it leaves unset
 -- taking their defaults; any other write needs the row, merges $content into it and moves its
--- version one past the stored one. The table's ASSERTs judge the merged row.
+-- version one past the stored one. The table's ASSERTs judge the merged row. Its last statement
+-- answers the row as the transaction left it, so the write's post-state needs no read after it.
 BEGIN TRANSACTION;
   FOR $peer IN $peers {
     IF $peer = $server_peer {
@@ -33,4 +34,5 @@ BEGIN TRANSACTION;
     UPDATE $row MERGE $content RETURN NONE;
     UPDATE $row SET row_version += 1 RETURN NONE;
   };
+  SELECT * FROM ONLY $row;
 COMMIT TRANSACTION;

@@ -21,7 +21,7 @@ import { type Judgement, judgeCommand } from './command-judge'
 import { effectiveRead } from './effective-read'
 import { fanOut } from './fan-out'
 import type { RowSubscriber } from './outbound'
-import type { TenantTurn } from './row-authority.port'
+import type { TenantMember, TenantTurn } from './row-authority.port'
 import type { RowStore, StoredRow } from './row-store.port'
 import { enqueueRows, type Subscription, type Subscriptions } from './subscriptions'
 
@@ -129,21 +129,22 @@ function carryOut(
   const ack = (outcome: 'written' | 'deleted') => {
     enqueueRows(sender, single({ type: 'row-ack', ...sender.envelope, cid: message.cid, outcome }))
   }
-  const changed = (row: StoredRow | undefined) =>
-    turn.members().map((members) => {
-      fanOut({
-        subscriptions: hub.subscriptions.ofRegion(message.region),
-        members: new Map(members.map((member) => [member.identity, member])),
-        schema: hub.schema,
-        table: message.table,
-        id: message.id,
-        row,
-        frameBytes: hub.frameBytes,
-      })
-      ack(row === undefined ? 'deleted' : 'written')
-
-      return undefined
+  // The roster is read before the write: once the write committed, nothing is left to fail
+  // between it and the fan-out, so no device is left behind a committed change it never received.
+  const changed = (members: readonly TenantMember[], row: StoredRow | undefined) => {
+    fanOut({
+      subscriptions: hub.subscriptions.ofRegion(message.region),
+      members: new Map(members.map((member) => [member.identity, member])),
+      schema: hub.schema,
+      table: message.table,
+      id: message.id,
+      row,
+      frameBytes: hub.frameBytes,
     })
+    ack(row === undefined ? 'deleted' : 'written')
+
+    return undefined
+  }
 
   switch (judgement.kind) {
     case 'no-change':
@@ -151,19 +152,25 @@ function carryOut(
 
       return okAsync(undefined)
     case 'remove':
-      return store.remove(ref, message.table, message.id).andThen(() => changed(undefined))
-    case 'write':
-      return store
-        .write(ref, judgement.write)
-        .map((row): StoredRow | RowRefusalReason => row)
-        .orElse((error) =>
-          error.code === 'data:WRITE_REJECTED'
-            ? okAsync<StoredRow | RowRefusalReason, DataError>(
-                error.message.startsWith('peer') ? 'forbidden' : 'invalid',
-              )
-            : errAsync(error),
+      return turn
+        .members()
+        .andThen((members) =>
+          store.remove(ref, message.table, message.id).map(() => changed(members, undefined)),
         )
-        .andThen((written) => (typeof written === 'string' ? okAsync(written) : changed(written)))
+    case 'write':
+      return turn.members().andThen((members) =>
+        store
+          .write(ref, judgement.write)
+          .map((row): StoredRow | RowRefusalReason => row)
+          .orElse((error) =>
+            error.code === 'data:WRITE_REJECTED'
+              ? okAsync<StoredRow | RowRefusalReason, DataError>(
+                  error.message.startsWith('peer') ? 'forbidden' : 'invalid',
+                )
+              : errAsync(error),
+          )
+          .map((written) => (typeof written === 'string' ? written : changed(members, written))),
+      )
   }
 }
 

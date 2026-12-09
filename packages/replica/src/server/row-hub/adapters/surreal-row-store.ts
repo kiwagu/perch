@@ -33,6 +33,10 @@ import tableRowsStatement from './surql/table-rows.surql'
 
 const stamps = z.record(z.string(), stamp)
 
+/** Whether a statement's answer is a row: an object, not NONE or a list. */
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 export interface SurrealRowStoreOptions {
   readonly databases: RegionDatabases
   readonly schema: ReplicaSchema
@@ -93,7 +97,7 @@ export class SurrealRowStore implements RowStore {
       region,
       `could not write ${write.table}:${write.id}`,
       (local) =>
-        local.db.query(rowWriteStatement, {
+        local.db.query<unknown[]>(rowWriteStatement, {
           region: region.id,
           identity: write.identity,
           peers: write.peers,
@@ -110,14 +114,16 @@ export class SurrealRowStore implements RowStore {
           ? error
           : acceptRefusal(region.id, error.cause, `${write.table}:${write.id}`),
       )
-      .andThen(() => this.row(region, write.table, write.id))
-      .andThen((row) =>
-        row === undefined
-          ? err(
+      .andThen((results) => {
+        // The transaction's statements answer NONE or lists, but its closing SELECT the row.
+        const row = results.findLast(isRecord)
+
+        return isRecord(row)
+          ? this.#stored(write.table, row)
+          : err(
               dataError('data:WRITE_FAILED', `${write.table}:${write.id} is gone after its write`),
             )
-          : ok(row),
-      )
+      })
   }
 
   remove(region: RegionRef, table: string, id: string): ResultAsync<void, DataError> {

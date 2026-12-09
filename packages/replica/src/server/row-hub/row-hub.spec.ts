@@ -40,6 +40,7 @@ let store: SurrealRowStore
 let clock: ManualClock
 let members: Map<string, TenantMember>
 let lookupFails: boolean
+let rosterFails: boolean
 let failures: unknown[]
 
 beforeEach(async () => {
@@ -50,6 +51,7 @@ beforeEach(async () => {
   clock = manualClock()
   members = new Map([[ann.identity, ann]])
   lookupFails = false
+  rosterFails = false
   failures = []
   running.clear()
 })
@@ -65,7 +67,10 @@ const turn: TenantTurn = {
     lookupFails
       ? errAsync(dataError('data:QUERY_FAILED', 'the directory is down'))
       : okAsync(members.get(identity)),
-  members: () => okAsync([...members.values()]),
+  members: () =>
+    rosterFails
+      ? errAsync(dataError('data:QUERY_FAILED', 'the directory is down'))
+      : okAsync([...members.values()]),
   pendingPurges: () => okAsync([]),
 }
 
@@ -340,6 +345,34 @@ describe('RowHub.subscribe', () => {
     expect(closed).toEqual(['failed'])
   })
 
+  it('registers nothing for a connection that closed while its subscribe waited for the turn', async () => {
+    await memo('mmo_a', ann.identity, 'one')
+
+    let open: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const rows = new RowHub({
+      store,
+      authority: tracked({
+        inTurn: (_key, step) => ResultAsync.fromSafePromise(gate).andThen(() => step(turn)),
+      }),
+      schema: memoSchema,
+      clock,
+      onError: (error) => failures.push(error),
+    })
+    const { socket, sent } = subscriber()
+
+    rows.subscribe(socket, subscribe())
+    rows.forget(socket.id)
+    open()
+    await settle()
+
+    expect(sent).toEqual([])
+    expect(rows.projected(socket.id, region).size).toBe(0)
+    expect(rows.held(socket.id, region).size).toBe(0)
+  })
+
   it('sends a document larger than a frame as parts of a frame each', async () => {
     await memo('mmo_a', ann.identity, 'x'.repeat(1500))
 
@@ -572,6 +605,23 @@ describe('RowHub.command', () => {
 
     expect(a.sent.slice(answered)).toEqual([])
     expect(failures).toEqual([expect.objectContaining({ code: 'data:WRITE_FAILED' })])
+    expect(a.closed).toEqual(['failed'])
+  })
+
+  it('writes nothing for a command whose roster read failed: no device is left behind a write it never received', async () => {
+    const { rows, a, b } = await annAndBob()
+    const command = await annCreates('hello')
+    const [answeredA, answeredB] = [a.sent.length, b.sent.length]
+
+    rosterFails = true
+    rows.command(a.socket, command)
+    await settle()
+
+    expect(
+      (await store.row({ kind: 'tenant', id: region }, 'memo', command.id))._unsafeUnwrap(),
+    ).toBe(undefined)
+    expect(a.sent.slice(answeredA)).toEqual([])
+    expect(b.sent.slice(answeredB)).toEqual([])
     expect(a.closed).toEqual(['failed'])
   })
 
