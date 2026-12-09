@@ -42,6 +42,7 @@ import { leavingProblems } from './leaving'
 import { mailsProblems } from './mails'
 import { noticesProblems } from './notices'
 import { pagingProblems } from './paging'
+import { readRuleProblems } from './read-rules'
 import { routesProblems } from './routes'
 import { runsProblems } from './runs'
 import { scenariosProblems } from './scenarios'
@@ -140,6 +141,7 @@ const RULES: ReadonlyArray<(contract: Contract) => Problem[]> = [
   attributionProblems,
   actionFormsProblems,
   invariantsProblems,
+  readRuleProblems,
   searchProblems,
   keyProblems,
   mailsProblems,

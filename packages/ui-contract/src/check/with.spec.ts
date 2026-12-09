@@ -170,6 +170,21 @@ describe('withProblems', () => {
     ])
   })
 
+  it('wants the entries of an entry itself to name anchors outside it', () => {
+    const contract = board()
+
+    anchorOf(contract, 'board.list.entry-item').with = ['board.list.current-badge']
+    anchorOf(contract, 'board.list.entry-item').without = [
+      'board.list.ended-cell',
+      'board.page.status',
+    ]
+
+    expect(printed(contract)).toEqual([
+      `${at('board.list.entry-item', 'with[0]')}: "board.list.current-badge" is an anchor of the entry "board.list.entry-item" itself: an entry's with and without name anchors outside it; condition the anchors in the entry instead (their with, without or entry)`,
+      `${at('board.list.entry-item', 'without[0]')}: "board.list.ended-cell" is an anchor of the entry "board.list.entry-item" itself: an entry's with and without name anchors outside it; condition the anchors in the entry instead (their with, without or entry)`,
+    ])
+  })
+
   it('lets an anchor outside the entries name one of them, and the list name what is outside', () => {
     const contract = board()
 

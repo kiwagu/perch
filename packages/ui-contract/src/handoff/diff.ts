@@ -21,11 +21,11 @@
  */
 
 import { type Contract, codesOf } from '../check'
-import type { Activity, Flow, ModelAction } from '../files'
+import type { Activity, Flow, ModelAction, ModelEntity } from '../files'
 
 import { actionLines, changesLines, invariantLines } from './action-lines'
 import { branchesOf } from './activities'
-import { anchorChanges, carriedChanges } from './anchor-changes'
+import { anchorChanges, carriedChanges, declaredChanges } from './anchor-changes'
 import { byName, type Change, changeOf } from './change'
 import { type DescriptionChange, descriptionChanges } from './description-changes'
 import { flowLines } from './flow-lines'
@@ -49,6 +49,12 @@ export interface ContractChanges {
   anchorStates: Change
   /** As `<anchor> <role>`, the roles each anchor both contracts hold is shown to, renamed as above. */
   anchorRoles: Change
+  /**
+   * The entry conditions of every anchor either side declares, as `<anchor> <field> <value>`, one
+   * line per value: an anchor added or removed whole shows its conditions; one renamed is compared
+   * under its new name.
+   */
+  anchorEntries: Change
   visibility: VisibilityChanges
   /** As `<error> <code> -> <field>`, on the errors both contracts hold. */
   errorFields: Change
@@ -120,6 +126,11 @@ export interface ContractChanges {
    */
   invariantLines: Record<string, Change>
   /**
+   * Per entity whose read rule (`x-perch.read`) either contract holds, by its name, its lines
+   * (`role <role>`, `visible by <field>`); an entity with no read rule on either side is left out.
+   */
+  readLines: Record<string, Change>
+  /**
    * Per action of the model either contract holds, by `<entity>.<action>`, the reads its
    * `changes` names, as `changes <read>`, an action one side lacks naming none.
    */
@@ -156,6 +167,28 @@ function invariantLineChanges(
 
   return Object.fromEntries(
     names.map((name) => [name, changeOf(invariantLines(was[name]), invariantLines(is[name]))]),
+  )
+}
+
+/** The lines of an entity's read rule: each role that reads every entry, and its visible field. */
+const readLinesOf = (entity: ModelEntity | undefined): string[] => [
+  ...(entity?.read?.roles ?? []).map((role) => `role ${role}`),
+  ...(entity?.read?.visibleBy === undefined ? [] : [`visible by ${entity.read.visibleBy}`]),
+]
+
+/** Per entity whose read rule either contract holds, by its name, the lines added and removed. */
+function readLineChanges(
+  before: Contract | undefined,
+  after: Contract | undefined,
+): ContractChanges['readLines'] {
+  const was = before?.model.entities ?? {}
+  const is = after?.model.entities ?? {}
+  const names = [...new Set([...Object.keys(was), ...Object.keys(is)])]
+    .filter((name) => was[name]?.read !== undefined || is[name]?.read !== undefined)
+    .sort(byName)
+
+  return Object.fromEntries(
+    names.map((name) => [name, changeOf(readLinesOf(was[name]), readLinesOf(is[name]))]),
   )
 }
 
@@ -281,6 +314,11 @@ export function diffContracts(
     anchorCodes: carriedChanges(before, after, anchors.renamed, (def) => def.codes ?? []),
     anchorStates: carriedChanges(before, after, anchors.renamed, (def) => def.states ?? []),
     anchorRoles: carriedChanges(before, after, anchors.renamed, (def) => def.roles ?? []),
+    anchorEntries: declaredChanges(before, after, anchors.renamed, (def) =>
+      Object.entries(def.entry ?? {}).flatMap(([field, values]) =>
+        values.map((value) => `${field} ${value}`),
+      ),
+    ),
     visibility: visibilityChanges(before, after, anchors.renamed),
     errorFields: carriedChanges(before, after, anchors.renamed, (def) =>
       Object.entries(def.fields ?? {}).map(([code, field]) => `${code} -> ${field}`),
@@ -328,6 +366,7 @@ export function diffContracts(
     actions: changeOf(Object.keys(actionsOf(before)), Object.keys(actionsOf(after))),
     actionLines: actionLineChanges(before, after),
     invariantLines: invariantLineChanges(before, after),
+    readLines: readLineChanges(before, after),
     modelActionLines: modelActionLineChanges(before, after),
     descriptions: descriptionChanges(before, after, anchors.renamed),
   }

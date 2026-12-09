@@ -22,9 +22,11 @@
 
 import { type Expression, parseSync, Visitor } from 'oxc-parser'
 
+import { ROW_ATTRIBUTE_PREFIX } from '../anchors'
 import type { Problem } from '../files'
 
 import { type Question, questionOf } from './asked-event'
+import { type Collected, FACET_PROPS, type FlagValue } from './collected'
 import {
   anchorIn,
   type ElementAttribute,
@@ -49,6 +51,12 @@ import {
   unwrap,
 } from './values'
 
+export {
+  type Collected,
+  FACET_PROPS,
+  type FacetProp,
+  type FlagValue,
+} from './collected'
 export { DEEP_SPREAD, UNDECLARED_ANCHOR, UNFOLLOWED_SPREAD } from './element'
 
 export const RUNTIME_ANCHOR =
@@ -65,51 +73,6 @@ export const HOLDS_INPUT_VALUE = `holdsInput is neither a boolean literal nor a 
 export const MARKS_STATE_ANCHOR = `marksState on an element that carries no anchor as a literal or as testIdFor() of two literals: ${LEFT_TO_THE_KIT}`
 
 export const MARKS_STATE_VALUE = `marksState is neither a boolean literal nor a prop passed through: ${LEFT_TO_THE_KIT}`
-
-/**
- * What a view writes for a flag the contract decides: a boolean literal's value, or the source of
- * a name or a member passed as written (`localFlag`, `props.mark`).
- */
-export type FlagValue = boolean | string
-
-export interface Collected {
-  file: string
-  literals: Array<{ anchor: string; form: 'attribute' | 'prop' | 'key' | 'constant'; line: number }>
-  /** The suffix of each `testIdFor()`, with its base when the call writes it as a literal. */
-  derived: Array<{ suffix: string; base?: string; line: number }>
-  codes: Array<{ code: string; form: 'attribute' | 'key' | 'map'; line: number }>
-  /** `holdsInput` written on the element of an anchor, with the base of a derived one. */
-  inputs: Array<{ anchor: string; base?: string; holdsInput: FlagValue; line: number }>
-  /** `marksState` written on the element of an anchor, with the base of a derived one. */
-  colours: Array<{ anchor: string; base?: string; marksState: FlagValue; line: number }>
-  /**
-   * A facet prop on the element of an anchor, with the base of a derived one, and its value as
-   * written: an expression's source with each run of whitespace one space, a string with its
-   * quotes, nothing for a bare attribute.
-   */
-  props: Array<{
-    anchor: string
-    base?: string
-    name: FacetProp
-    text: string
-    line: number
-    /** For `disabled`, the event its `!props.can(…)` asks about, where the file says (`asked-event.ts`). */
-    asks?: string
-    /** For `disabled`, written as one negated question to the machine with nothing beside it. */
-    question?: true
-    /** Supplied by a spread some branch of which leaves it out: never counted as present. */
-    partial?: true
-  }>
-  problems: Problem[]
-}
-
-/**
- * The props of a control's element whose value the contract decides (`facets.ts`): `aria-invalid`
- * and `disabled` it calls for, `maxLength`, `required` and `type` the kit takes from the field facts.
- */
-export const FACET_PROPS = ['maxLength', 'required', 'type', 'aria-invalid', 'disabled'] as const
-
-export type FacetProp = (typeof FACET_PROPS)[number]
 
 type LiteralForm = Collected['literals'][number]['form']
 type CodeForm = Collected['codes'][number]['form']
@@ -150,6 +113,7 @@ export function collectFromSource(text: string, file: string): Collected {
     inputs: [],
     colours: [],
     props: [],
+    rows: [],
     problems: [],
   }
 
@@ -266,6 +230,14 @@ export function collectFromSource(text: string, file: string): Collected {
     }
 
     for (const attribute of attributes) {
+      if (attribute.name.startsWith(ROW_ATTRIBUTE_PREFIX)) {
+        collected.rows.push({
+          ...carried,
+          field: attribute.name.slice(ROW_ATTRIBUTE_PREFIX.length),
+          line: line(attribute.start),
+        })
+      }
+
       const prop = FACET_PROPS.find((facet) => facet === attribute.name)
 
       if (prop !== undefined) {

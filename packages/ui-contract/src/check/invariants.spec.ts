@@ -198,6 +198,51 @@ describe('invariantsProblems', () => {
       ),
     ])
   })
+  it('takes an invariant the platform keeps, with no refusal code and no action naming it', () => {
+    expect(
+      contractProblems(
+        signingIn(['failed'], {
+          'rows-converge': { rule: 'Each connection converges.', system: true },
+        }),
+      ).filter(({ message }) => message.startsWith('invariants')),
+    ).toEqual([])
+  })
+  it('refuses an invariant that says neither the code it refuses with nor that the platform keeps it', () => {
+    expect(
+      invariantsProblems(signingIn(['failed'], { x: { rule: 'Some rule.' } } as never)),
+    ).toEqual([
+      problem(
+        'invariants.x: an invariant names the code it refuses with (refuses: <code>), or says system: true when the platform keeps it with no action refusing by it',
+      ),
+    ])
+  })
+  it('refuses a system invariant that also names a refusal code', () => {
+    expect(
+      invariantsProblems(
+        signingIn(['failed'], {
+          x: { rule: 'Some rule.', refuses: 'device-limit', system: true },
+        }),
+      ),
+    ).toEqual([
+      problem(
+        'invariants.x: a system invariant refuses with no code: drop refuses, or drop system and name it in the actions that refuse by it',
+      ),
+    ])
+  })
+  it('refuses an action that names a system invariant, at that code', () => {
+    expect(
+      invariantsProblems(
+        signingIn(
+          { 'device-limit': { invariant: 'rows-converge' } },
+          { 'rows-converge': { rule: 'Each connection converges.', system: true } },
+        ),
+      ),
+    ).toEqual([
+      problem(
+        'actions["sign-in"].codes["device-limit"]: the invariant "rows-converge" is kept by the platform and refuses with no code, so no action names it',
+      ),
+    ])
+  })
   it('runs among the rules of the contract check', () => {
     expect(
       contractProblems(signingIn({ 'device-limit': { invariant: 'devices' } }, undefined)),

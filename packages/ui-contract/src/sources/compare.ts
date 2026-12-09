@@ -15,6 +15,7 @@
 import { baseOf } from '../anchors'
 import { codesOf, type DeclaredAnchor, declaredAnchors, locate } from '../check'
 import {
+  type Model,
   type Problem,
   SCREENS_DIR,
   type ScreensFile,
@@ -26,6 +27,7 @@ import {
 import type { Collected } from './collect'
 import { facetProblems } from './facets'
 import { optOutProblems } from './opt-outs'
+import { rowFactProblems } from './row-facts'
 
 interface Place {
   readonly file: string
@@ -106,7 +108,7 @@ export function compareWithContract(
   collected: readonly Collected[],
   screens: ScreensFile,
   vocabulary: Vocabulary,
-  options: { readonly ahead?: boolean } = {},
+  options: { readonly ahead?: boolean; readonly model?: Model } = {},
 ): Problem[] {
   const { first, problems: duplicates } = firstPlaces(collected)
   const contract = declaredAnchors(screens)
@@ -155,6 +157,11 @@ export function compareWithContract(
     ahead: options.ahead === true,
   })
 
+  const rows =
+    options.ahead === true || options.model === undefined
+      ? []
+      : rowFactProblems({ collected, screens, model: options.model, rendered: first })
+
   return sortProblems([
     ...collected.flatMap(({ problems }) => problems),
     ...duplicates,
@@ -164,5 +171,6 @@ export function compareWithContract(
     ...codeProblems,
     ...optOuts,
     ...facets,
+    ...rows,
   ])
 }

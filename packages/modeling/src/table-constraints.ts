@@ -23,6 +23,17 @@ export function fieldAsserts(
   return asserts
 }
 
+/** The `DEFAULT` of each top-level field that has one, as the database prints it (`'private'`, `time::now()`). */
+export function fieldDefaults(
+  rawFields: ReadonlyArray<{ readonly name: string; readonly default?: string }>,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    rawFields.flatMap(({ name, default: value }) =>
+      value === undefined || /[.[]/.test(name) ? [] : [[name, value]],
+    ),
+  )
+}
+
 /**
  * The indexes of a table by name. The structure words `index` as the definition's tail: empty
  * for a plain index, `UNIQUE` for a unique one, and the whole clause for a search or a vector

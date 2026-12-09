@@ -135,9 +135,17 @@ export type InvariantValue = z.infer<typeof invariantValueSchema>
 export const platformInvariantSchema = z
   .strictObject({
     rule: z.string().min(1).describe(BEHAVIOUR_PURPOSES.rule),
-    refuses: codeSchema.describe(
-      'The code an action refuses with when the rule would break: each action names the invariant under it.',
-    ),
+    refuses: codeSchema
+      .optional()
+      .describe(
+        'The code an action refuses with when the rule would break: each action names the invariant under it. Left out only with `system`.',
+      ),
+    system: z
+      .literal(true)
+      .optional()
+      .describe(
+        'The platform keeps the rule itself: no action refuses by it, so it has no `refuses` code and no action names it. See the rule `action-outcomes`.',
+      ),
     values: z
       .record(z.string().regex(/^[a-z][a-zA-Z0-9]*$/), invariantValueSchema)
       .refine((values) => Object.keys(values).length > 0, { message: 'name a value or leave out' })
@@ -147,7 +155,7 @@ export const platformInvariantSchema = z
       ),
   })
   .describe(
-    'A rule several actions keep, said once: each names it under the code it refuses with, and the engine derives the actions it limits. See the rule `action-outcomes`.',
+    'A rule said once: kept by actions, each naming it under the code it refuses with (the engine derives them), or with `system` by the platform itself. See the rule `action-outcomes`.',
   )
 
 export type PlatformInvariant = z.infer<typeof platformInvariantSchema>
@@ -284,7 +292,7 @@ export const platformSchema = z
       .record(kebabNameSchema, platformInvariantSchema)
       .optional()
       .describe(
-        'The invariants by name: each a rule said once, named by the actions it limits under the code it refuses with. See the rule `action-outcomes`.',
+        'The invariants by name: each a rule said once, named by the actions it limits under the code it refuses with, or kept by the platform (`system`). See the rule `action-outcomes`.',
       ),
     events: z
       .record(kebabNameSchema, z.string().describe(DESCRIPTION_PURPOSES.event))

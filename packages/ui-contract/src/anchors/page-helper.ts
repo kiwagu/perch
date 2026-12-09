@@ -15,6 +15,12 @@ export const ANCHOR_ATTRIBUTES = {
   value: 'data-value',
 } as const
 
+/**
+ * The attribute an item's element tells a field of its row by, `data-row-<field>`, where an anchor
+ * under it shows by its row (`entry`): the settled check judges each entry by them.
+ */
+export const ROW_ATTRIBUTE_PREFIX = 'data-row-'
+
 /** One element of the page that carries an anchor. */
 export interface RenderedAnchor {
   /** The value of `data-testid`. */
@@ -25,6 +31,10 @@ export interface RenderedAnchor {
   code?: string
   dataId?: string
   dataValue?: string
+  /** On an item that holds an anchor with an `entry` condition: its row's facts (`data-row-<field>`), by field. */
+  row?: Readonly<Record<string, string>>
+  /** On an anchor inside an item: the anchor and the `data-id` of the nearest element around it that carries both. */
+  entry?: { readonly anchor: string; readonly id: string }
   /** False when the element or one of its ancestors is hidden. */
   visible: boolean
 }
@@ -55,6 +65,17 @@ export interface SettledState {
   screen: string
   value: SettledValue
   page: RenderedPage
+  /**
+   * Who reads the page: the signed-in member's id, as a row's owner field holds it; every role
+   * the device holds (`identity`, its role in the organisation, a role of the platform), which an
+   * anchor's `roles` are judged by; and its roles in the organisation whose rows the page shows,
+   * none when it belongs to none, which a row's read rule is judged by.
+   */
+  reader?: {
+    readonly id: string
+    readonly roles: readonly string[]
+    readonly organisationRoles: readonly string[]
+  }
 }
 
 declare global {

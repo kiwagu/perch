@@ -26,6 +26,7 @@ export { valueParamName } from './emit-value-params'
 export { ModelingException } from './errors'
 export { checkIdRegistry } from './id-registry'
 export { idTypeOf, inferResultType, renderFieldType, tablesOf } from './infer-types'
+export { isVisibleFieldForm, type ReadRule, VISIBLE_FIELD_FORM } from './read-rule'
 export { type ModelOptions, type ModelResult, main, runModel } from './run-model'
 export {
   type CrdtKind,

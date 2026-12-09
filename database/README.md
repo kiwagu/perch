@@ -88,12 +88,18 @@ only the gateway's own writes change it (the profile's email through the confirm
   `tests/anonymous`: the unauthenticated-client check over raw HTTP.
 - `src/model-contract.spec.ts`: holds the schema to the contract's model
   (`contract/domain/model.schema.json`). Each entity has its table, its fields, region, id
-  prefix, crdt and read-only fields, owner and abilities, and a unique index for each unique
-  set, and the `ASSERT` of each field states the limits the kernel's generated values
-  (`CONTRACT_VALUES`) give the field (enum members, `minLength`, `maxLength`, `format: email`,
-  `pattern`), no more and no less; the values are held to the contract by their own spec, in the
-  ahead mode as they were at the branch's base or head, so this spec needs no contract of its
-  own to follow a business commit. In the same mode an entity the model declares now and did not
+  prefix, crdt and read-only fields, owner and abilities, a unique index for each unique
+  set, its read rule (`-- @read`, the roles in any order) and each default the model declares as
+  its `DEFAULT` (a default only the schema has, `time::now()`, is the database's own), and the
+  `ASSERT` of each field states the limits the entity's own contract resolves for the field
+  (enum members, `minLength`, `maxLength`, `format: email`, `pattern`), no more and no less; on
+  `main` those equal the kernel's generated values (`CONTRACT_VALUES`), which their own spec
+  holds there. In the ahead mode an entity the branch's base declared is held to the base's form
+  of it, each field's limits from the base's own contract, while its table still matches that
+  exactly (`heldCandidates`, with a column the current contract adds and the table already has
+  held to the current contract), so a business commit may give an existing entity a read rule, a
+  field or other abilities before its table changes; any other difference still fails. In the
+  same mode an entity the model declares now and did not
   declare at the branch's merge base waits while the schema lacks the table the model names for
   it (`src/__fixtures__/entities-ahead.ts`, with its spec), so a business commit may add an entity
   before the implementation adds its table, which is then held like any other; on `main` and in
@@ -103,6 +109,10 @@ only the gateway's own writes change it (the profile's email through the confirm
   `tenant.key` and `tenant.name`, which no model field states, are held to the platform values
   `organisation-key` and `organisation-name`.
   It reads the schema as an embedded database reports it, so it needs no stand.
+- `src/entity-parity.ts`: the comparison itself, aspect by aspect (`entityMismatches`), of a
+  candidate (`candidateOf`: an entity as one contract declares it, each field's value resolved
+  against that same contract) with the table the database reports, and `literalDefault`, the
+  literal a printed `DEFAULT` states; with its spec.
 - `src/assert-limits.ts` and `src/length-bounds.ts`: what the spec reads an `ASSERT` with
   (`readAssert`: its limits, the parameters it names, the length bounds it writes as numbers) and
   the length-bound check (`lengthBoundProblems`: a number where a parameter belongs, a listed

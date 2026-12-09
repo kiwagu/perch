@@ -150,7 +150,9 @@ The authored files, edited by hand or by a model in the modeling thread:
   invariant. An invariant, under `invariants`, is a rule
   several actions keep, said once with the code it `refuses` with; each action that keeps it
   names it under that code, and the engine derives the actions it limits, which the manifest
-  carries. A rule that states a number (a limit, a window) declares it under `values`, by a
+  carries. A rule the platform keeps by itself, which no action refuses by (what a connection is
+  sent, what a replayed command may undo), writes `system: true` in place of `refuses`, and no
+  action names it; the check refuses an invariant with both or neither. A rule that states a number (a limit, a window) declares it under `values`, by a
   camelCase name, as a count or a duration in one unit, and writes it as `{name}`: a number is
   said once, the manifest carries the rule with each value written in (`10`, `15 minutes`), the
   check refuses a `{name}` that names no value, a brace outside a `{name}`, a value the rule
@@ -172,6 +174,9 @@ The authored files, edited by hand or by a model in the modeling thread:
     address-mails:
       rule: A network address is charged 200 mail requests a quarter of an hour at most.
       refuses: rate-limited
+    rows-converge:
+      rule: After a write, each open connection holds what its member may read.
+      system: true
   actions:
     sign-in:
       # description, params, changes
@@ -266,7 +271,13 @@ The authored files, edited by hand or by a model in the modeling thread:
   actions, how each field merges). Every action of `x-perch.actions` says the reads of the
   platform it changes under `changes`, as a platform action does, `[]` for none, held by the
   same schema and check: `profile.updateName` changes `accounts.list` and `accounts.read`,
-  where the name shows.
+  where the name shows. An entity of the organisation delivered by rows says who reads its
+  entries under `x-perch.read`, mirrored from the schema's `-- @read`: `roles`, the
+  organisation's roles whose members read every entry (no write grant needed, never `guest` or
+  `identity`), and `visibleBy`, a field declared `{ "type": "string", "enum": ["private",
+  "organisation"], "default": "private" }`, by which every member reads the entries where it
+  is `organisation`. The owner reads and manages its own and is never listed; the entity needs
+  `owner`. A field's `default` is what a new entry takes when its create sets none.
 - `domain/activities/<id>.yaml`: one activity across screens per file, named by its `id`
   (`domain/activities/session.yaml`); the folder is optional (see "Activities").
 
@@ -424,6 +435,7 @@ with its params, a route or a search parameter
 [`states`](REFERENCE.md#screen-anchors-name-states),
 [`derived`](REFERENCE.md#screen-anchors-name-derived),
 [`roles`](REFERENCE.md#screen-anchors-name-roles), [`own`](REFERENCE.md#screen-anchors-name-own),
+[`entry`](REFERENCE.md#screen-anchors-name-entry),
 [`holdsInput`](REFERENCE.md#screen-anchors-name-holdsinput),
 [`secret`](REFERENCE.md#screen-anchors-name-secret),
 [`required`](REFERENCE.md#screen-anchors-name-required),
@@ -741,7 +753,8 @@ changed); `contract:check` passes an older contract and names it in one line
 Beside them, `bun run e2e:coverage` pairs every scenario with its test, and
 `bun run contract:coverage:check` holds the block of `COVERAGE.md` to what
 `contract:coverage --write` writes (see "Coverage"). On a branch the hook lets the contract
-run ahead of the app, and a commit on `main` takes the full check
+run ahead of the app's machines and routes and of the schema's tables, which may still match an
+entity as the branch's base declared it, and a commit on `main` takes the full check
 ([ahead mode](REFERENCE.md#rule-ahead-mode)). The hooks hold the contract trunk to the business
 layer, a take on a branch to its form and a landing on `main` to the squash of one branch
 ([the trunk](REFERENCE.md#rule-trunk-commits), [a take](REFERENCE.md#rule-take-form),
@@ -758,7 +771,9 @@ On a development build, and on a production build made with `PERCH_UI_HOOKS=1` (
 stand's), `window.__perch.ui.anchors()` lists the anchors the page renders now
 ([the helper](REFERENCE.md#rule-page-helper)). An e2e run holds every settled state of a
 screen's machine to the manifest, and a test fails at its end when a state it passed through
-broke it ([the rule](REFERENCE.md#rule-settled-state)).
+broke it ([the rule](REFERENCE.md#rule-settled-state)). An anchor that shows by its row (`entry`)
+is held on each entry by the row facts its item reports (`data-row-<field>`), the item each
+anchor reports it sits in and the page's reader ([the rule](REFERENCE.md#rule-entry-conditions)).
 
 ## Coverage
 
@@ -849,8 +864,11 @@ opens and the search parameter that carries the token) and each notice (`notice
 password-changed to account language account link user.forgot-password`). An action added or
 removed whole shows every line, as nothing else in the summary says its mail. An invariant is
 listed by its name, as `invariant lines added in <name>` and `invariant lines removed in
-<name>`, its rule with its values written in (`rule: <the text>`), its code (`refuses <code>`)
-and each value (`value limit: 10`, `value window: 15 minutes`), so a changed number shows. The reads an
+<name>`, its rule with its values written in (`rule: <the text>`), its code (`refuses <code>`,
+or `kept by the platform` for a system invariant) and each value (`value limit: 10`, `value window: 15 minutes`), so a changed number shows. An entity's read
+rule is listed by the entity, as `read lines added in <entity>` and `read lines removed in
+<entity>`: each role that reads every entry (`role admin`) and its visible field (`visible by
+visibility`); an entity with no read rule on either side shows none. The reads an
 action of the model changes are listed by the entity and the action, as `model action lines
 added in <entity>.<action>` and `model action lines removed in <entity>.<action>`, a line each
 in the same form (`model action lines added in profile.updateName: changes accounts.list,
