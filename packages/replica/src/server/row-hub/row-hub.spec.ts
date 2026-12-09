@@ -1101,6 +1101,35 @@ describe('RowHub, a membership change in the tenant turn', () => {
     expect(b.sent).toHaveLength(answered)
   })
 
+  it('takes no command on a fenced subscription: nothing is written or sent to others', async () => {
+    const { rows, a, b } = await annAndBob()
+    const answered = b.sent.length
+    const create = await annCreates('while fenced')
+
+    rows.fenceMember(region, ann.identity)
+    rows.command(a.socket, create)
+    await settle()
+
+    expect(
+      (await store.row({ kind: 'tenant', id: region }, 'memo', create.id))._unsafeUnwrap(),
+    ).toBeUndefined()
+    expect(b.sent).toHaveLength(answered)
+  })
+
+  it("asks a member's fenced subscription to subscribe again when its membership could not be read", async () => {
+    const { rows, b } = await annAndBob()
+
+    rows.fenceMember(region, bob.identity)
+    lookupFails = true
+    expect((await rows.reconcileMember(turn, region, bob.identity)).isErr()).toBe(true)
+    await settle()
+
+    expect(b.sent.at(-1)).toEqual(
+      expect.objectContaining({ type: 'row-refused', sub: 'sub-1', reason: 'not-subscribed' }),
+    )
+    expect(rows.held(b.socket.id, region).size).toBe(0)
+  })
+
   it('brings another connection to what the directory committed, a loss larger than a frame going as one unit', async () => {
     // Only admins read every memo here; a member reads its own.
     const adminsRead = {

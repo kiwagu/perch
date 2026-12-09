@@ -91,13 +91,14 @@ export async function subscribed(
 
 /**
  * A create of a memo by `identity` with `body` in `membership`'s organisation, under a fresh id
- * bound to it, as its device writes it.
+ * bound to it, as its device writes it under `peer` (one peer per identity: the gateway refuses a
+ * peer another identity wrote with).
  */
 export async function creates(
   identity: string,
   membership: Membership | undefined,
   body: string,
-  { sub = 'sub-1', cid = 'cmd-1' } = {},
+  { sub = 'sub-1', cid = 'cmd-1', peer = '7' } = {},
 ): Promise<RowCommand> {
   const { id, seed } = await allocateBoundId('mmo', identity)
   const entry = toRowCommand({
@@ -106,7 +107,7 @@ export async function creates(
     meta: { seed },
     schema: memoSchema,
     local: { base: undefined, pending: [] },
-    peers: { stamp: '7', documentOf: () => '7' },
+    peers: { stamp: peer, documentOf: () => peer },
   })._unsafeUnwrap()
 
   return {

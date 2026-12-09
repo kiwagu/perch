@@ -55,6 +55,23 @@ function holdTellingOf(identity: string) {
   return { state, release: () => release() }
 }
 
+/** Fails the next read of one membership in the directory, as a directory gone for a moment does. */
+function failNextMemberRead(): void {
+  const { db } = base.root.local
+  const query = db.query.bind(db)
+  const failing = (text: string, bindings?: Record<string, unknown>) => {
+    if (text.startsWith('-- The membership identity $identity holds')) {
+      spy.mockRestore()
+
+      return Promise.reject(new Error('the directory is down'))
+    }
+
+    return query(text, bindings)
+  }
+  // The driver's query is overloaded; the directory's reads call it with a text and bindings.
+  const spy = vi.spyOn(db, 'query').mockImplementation(failing as unknown as typeof db.query)
+}
+
 describe('the membership paths and the row hub', () => {
   it("ends a demoted admin's subscription with one not-subscribed frame; subscribed again, its rows come plain", async () => {
     await base.founded()
@@ -109,6 +126,85 @@ describe('the membership paths and the row hub', () => {
     expect(upsertsOf(bob.device.rows.slice(answered))).toEqual([
       expect.objectContaining({ id: 'mmo_0', form: 'plain' }),
     ])
+  })
+
+  it("ends a demoted admin's subscription though the membership read after the change failed: subscribed again, its rows come plain, the next write reaches it and its own is acknowledged", async () => {
+    await base.founded()
+    await base.invited()
+    ;(
+      await base.root.organisations.setRole({
+        actor: base.ann.identity.id,
+        key: 'acme',
+        identity: base.bob.identity.id,
+        role: CONTRACT_ROLES.admin,
+      })
+    )._unsafeUnwrap()
+    await memosIn('acme', base.ann.identity.id)
+
+    const ann = await stand.connect(base.ann)
+    const bob = await stand.connect(base.bob)
+
+    await subscribed(ann.device, ann.acme)
+    await subscribed(bob.device, bob.acme)
+
+    failNextMemberRead()
+
+    // The change committed; the failed read is still its answer.
+    const changed = await base.root.organisations.setRole({
+      actor: base.ann.identity.id,
+      key: 'acme',
+      identity: base.bob.identity.id,
+      role: CONTRACT_ROLES.member,
+    })
+
+    expect(changed.isErr()).toBe(true)
+
+    const ended = await bob.device.until(() =>
+      bob.device.rows.find((message) => message.type === 'row-refused'),
+    )
+
+    expect(ended).toEqual(expect.objectContaining({ sub: 'sub-1', reason: 'not-subscribed' }))
+
+    const answered = bob.device.rows.length
+
+    bob.device.sendRow({
+      type: 'rows-subscribe',
+      region: 'tenant:acme',
+      generation: bob.acme?.generation ?? expect.unreachable('a membership of acme'),
+      sub: 'sub-2',
+      inventory: [{ table: 'memo', id: 'mmo_0', version: 1, form: 'writer' }],
+    })
+    await bob.device.until(() =>
+      bob.device.rows.find(
+        (message) => message.type === 'rows' && message.sub === 'sub-2' && message.complete,
+      ),
+    )
+
+    expect(upsertsOf(bob.device.rows.slice(answered))).toEqual([
+      expect.objectContaining({ id: 'mmo_0', form: 'plain' }),
+    ])
+
+    const next = await creates(base.ann.identity.id, ann.acme, 'after the change')
+
+    ann.device.sendRow(next)
+
+    expect(
+      await bob.device.until(() =>
+        upsertsOf(bob.device.rows.slice(answered)).find(({ id }) => id === next.id),
+      ),
+    ).toEqual(expect.objectContaining({ form: 'plain' }))
+
+    bob.device.sendRow(
+      await creates(base.bob.identity.id, bob.acme, 'mine', {
+        sub: 'sub-2',
+        cid: 'cmd-bob',
+        peer: '8',
+      }),
+    )
+
+    expect(await bob.device.until(() => answerTo(bob.device.rows, 'cmd-bob'))).toMatchObject({
+      type: 'row-ack',
+    })
   })
 
   it.each([

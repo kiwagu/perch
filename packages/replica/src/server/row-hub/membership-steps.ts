@@ -5,13 +5,13 @@
  * more, their unsent frames (acks included) are dropped, and what they queued is forgotten. Then,
  * once the directory committed the change, the reconcile: a member whose membership ended loses
  * its subscriptions without a frame (the membership list removes the tenant's database on its
- * devices); a member that stays is told its subscription ended, `row-refused` with no command and
- * the reason `not-subscribed`, and subscribes again, so its rows are recomputed for the role it
- * holds then. Every other subscription of the tenant gets the difference the directory's
+ * devices); a member that stays, or one whose membership could not be read, is told its
+ * subscription ended, `row-refused` with no command and the reason `not-subscribed`, and
+ * subscribes again, so its rows are recomputed for the role it holds then. Every other subscription of the tenant gets the difference the directory's
  * committed state makes for it, as one unit.
  */
 
-import { okAsync, ResultAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 
@@ -65,31 +65,43 @@ export function reconcileMember(
   identity: string,
 ): ResultAsync<void, DataError> {
   const ref = regionRefOf(region)
-
-  return turn.member(identity).andThen((member) => {
+  // The member's fenced subscriptions end whatever the read answers; asked to subscribe again,
+  // a device is judged afresh, so one whose membership ended is refused then.
+  const endFenced = (askAgain: boolean) => {
     for (const subscription of ofMember(hub, region, identity)) {
-      if (member !== undefined) {
+      if (askAgain) {
         askToSubscribeAgain(hub, subscription)
       }
 
       hub.subscriptions.drop(subscription.subscriber.id, region)
     }
+  }
 
-    const others = hub.subscriptions
-      .ofRegion(region)
-      .filter((subscription) => !subscription.fenced && subscription.identity !== identity)
+  return turn
+    .member(identity)
+    .orElse((error) => {
+      endFenced(true)
 
-    return ref === undefined || others.length === 0
-      ? okAsync(undefined)
-      : turn
-          .members()
-          .andThen((members) =>
-            ResultAsync.combine(
-              others.map((subscription) => catchUp(hub, ref, members, subscription)),
-            ),
-          )
-          .map(() => undefined)
-  })
+      return errAsync(error)
+    })
+    .andThen((member) => {
+      endFenced(member !== undefined)
+
+      const others = hub.subscriptions
+        .ofRegion(region)
+        .filter((subscription) => !subscription.fenced && subscription.identity !== identity)
+
+      return ref === undefined || others.length === 0
+        ? okAsync(undefined)
+        : turn
+            .members()
+            .andThen((members) =>
+              ResultAsync.combine(
+                others.map((subscription) => catchUp(hub, ref, members, subscription)),
+              ),
+            )
+            .map(() => undefined)
+    })
 }
 
 /** Queues `subscription` the difference between what it projects and what its member may hold. */

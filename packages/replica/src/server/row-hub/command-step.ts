@@ -1,6 +1,6 @@
 /**
  * A command of a device, taken in its tenant's turn: checked against the connection's current
- * complete subscription and the member's generation, its id against its creator before the row
+ * complete subscription, not fenced, and the member's generation, its id against its creator before the row
  * is looked up, judged (`judgeCommand`), carried out, and answered. A write's post-state is
  * queued to every subscription of the region, the sender's own included, and the sender's ack
  * behind it; a command that changes nothing is acked again; a refused one gets `row-refused`.
@@ -79,7 +79,11 @@ export function takeCommand(
       return refuse('forbidden')
     }
 
-    if (subscription?.envelope.sub !== message.sub || !subscription.complete) {
+    if (
+      subscription?.envelope.sub !== message.sub ||
+      !subscription.complete ||
+      subscription.fenced
+    ) {
       return refuse('not-subscribed')
     }
 
