@@ -25,7 +25,7 @@ import {
   type SignedUp,
 } from '../__fixtures__/organisation-routes'
 import { organisationsRetelling, specRetell } from '../__fixtures__/retell'
-import { Organisations } from '../organisations'
+import { MembershipTurns, Organisations } from '../organisations'
 import membershipRemoveStatement from '../surql/membership-remove.surql'
 import membershipSetRoleStatement from '../surql/membership-set-role.surql'
 import tenantReadyStatement from '../surql/tenant-ready.surql'
@@ -864,6 +864,7 @@ describe('organisationRoutes', () => {
         revoke: (identity, region) => root.connections.revoke(identity, region),
         rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
         hub: root.hub,
+        turns: new MembershipTurns(),
         invitations: specInvitations(directory),
         retell: specRetell(),
       }),
@@ -895,6 +896,7 @@ describe('organisationRoutes', () => {
         revoke: (identity, region) => root.connections.revoke(identity, region),
         rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
         hub: root.hub,
+        turns: new MembershipTurns(),
         invitations: specInvitations(directory),
         retell: specRetell(),
       })

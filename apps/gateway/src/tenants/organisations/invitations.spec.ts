@@ -130,6 +130,7 @@ async function harness() {
     revoke: async () => {},
     rerole: async () => {},
     hub: { retire: () => okAsync(undefined) },
+    turns: new MembershipTurns(),
     invitations,
     retell: specRetell({ clock }),
   })

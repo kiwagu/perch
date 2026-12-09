@@ -24,7 +24,7 @@ import {
   routeOptions,
 } from '../__fixtures__/organisation-routes'
 import { organisationsRetelling, specRetell } from '../__fixtures__/retell'
-import { Organisations } from '../organisations'
+import { MembershipTurns, Organisations } from '../organisations'
 import invitationAcceptStatement from '../surql/invitation-accept.surql'
 import membershipAddStatement from '../surql/membership-add.surql'
 
@@ -592,6 +592,7 @@ describe('invitationRoutes', () => {
           revoke: (identity, region) => root.connections.revoke(identity, region),
           rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
           hub: root.hub,
+          turns: new MembershipTurns(),
           invitations: specInvitations(directory),
           retell: specRetell(),
         }),

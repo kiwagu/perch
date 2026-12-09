@@ -15,7 +15,7 @@ import type { IdentityId } from '@workspace/ids'
 import { manualClock } from '@workspace/replica/testing'
 
 import type { GatewayRoot } from '../../composition/root'
-import { Organisations, type RetellOptions } from '../organisations'
+import { MembershipTurns, Organisations, type RetellOptions } from '../organisations'
 import membershipsOfStatement from '../surql/memberships-of.surql'
 
 import { type BareMembership, bareOf } from './bare-memberships'
@@ -61,6 +61,7 @@ export function organisationsRetelling(root: GatewayRoot, statement: string) {
     revoke: (identity, region) => root.connections.revoke(identity, region),
     rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
     hub: root.hub,
+    turns: new MembershipTurns(),
     invitations: specInvitations(root.local),
     retell: specRetell({ clock }),
   })

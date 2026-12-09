@@ -20,7 +20,7 @@ import { MembersList } from './members-list'
 import type { OrganisationsOptions } from './options'
 import { OrganisationRemoval } from './removal'
 import { OrganisationRoleChange } from './role-change'
-import { MembershipTurns } from './turns'
+import type { MembershipTurns } from './turns'
 
 /**
  * The organisations of the application and who belongs to them. The directory holds each
@@ -54,13 +54,16 @@ export class Organisations {
   readonly #removal: OrganisationRemoval
   readonly #membersList: MembersList
   readonly #departure: AccountDeparture
-  readonly #turns = new MembershipTurns()
+  readonly #turns: MembershipTurns
   readonly #adminTurn: AdminTurn
   /** The invitations of organisations: invited, revoked, read, accepted and declined. */
   readonly invitations: OrganisationInvitations
 
   constructor(options: OrganisationsOptions) {
     const { directory, databases, revoke, rerole, hub } = options
+
+    this.#turns = options.turns
+
     const lookup = new OrganisationLookup(directory)
     const members = new TenantMembers(databases)
     const listeners = new MembershipListeners(lookup, this.#turns, options.retell)

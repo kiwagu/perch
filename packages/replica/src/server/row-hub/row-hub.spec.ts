@@ -326,17 +326,18 @@ describe('RowHub.subscribe', () => {
     expect(stale.sent[0]).not.toHaveProperty('cid')
   })
 
-  it('fails a subscribe whose membership lookup failed: nothing is sent and the failure is reported', async () => {
+  it('fails a subscribe whose membership lookup failed: nothing is sent, the failure is reported and the connection closes', async () => {
     lookupFails = true
 
     const rows = hub()
-    const { socket, sent } = subscriber()
+    const { socket, sent, closed } = subscriber()
 
     rows.subscribe(socket, subscribe())
     await settle()
 
     expect(sent).toEqual([])
     expect(failures).toHaveLength(1)
+    expect(closed).toEqual(['failed'])
   })
 
   it('sends a document larger than a frame as parts of a frame each', async () => {
@@ -544,6 +545,36 @@ async function annAndBob(frameBytes?: number) {
 }
 
 describe('RowHub.command', () => {
+  it('reports a command whose write failed and closes the connection, answering nothing', async () => {
+    const failing: RowStore = {
+      rows: (at, table) => store.rows(at, table),
+      row: (at, table, id) => store.row(at, table, id),
+      write: () => errAsync(dataError('data:WRITE_FAILED', 'the database is down')),
+      remove: (at, table, id) => store.remove(at, table, id),
+      tombstoned: (at, table, id) => store.tombstoned(at, table, id),
+    }
+    const rows = new RowHub({
+      store: failing,
+      authority,
+      schema: memoSchema,
+      clock,
+      onError: (error) => failures.push(error),
+    })
+    const a = subscriber()
+
+    rows.subscribe(a.socket, subscribe())
+    await settle()
+
+    const answered = a.sent.length
+
+    rows.command(a.socket, await annCreates('hello'))
+    await settle()
+
+    expect(a.sent.slice(answered)).toEqual([])
+    expect(failures).toEqual([expect.objectContaining({ code: 'data:WRITE_FAILED' })])
+    expect(a.closed).toEqual(['failed'])
+  })
+
   it('creates a row: the sender receives it before its ack, and every other reader receives it', async () => {
     const { rows, a, b } = await annAndBob()
     const create = await annCreates('hello')

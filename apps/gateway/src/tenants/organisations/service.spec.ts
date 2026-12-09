@@ -201,6 +201,7 @@ async function harness() {
     },
     // No device subscribes to a region here: the hub has none to let go of.
     hub: { retire: () => okAsync(undefined) },
+    turns: new MembershipTurns(),
     invitations: specInvitations(directory),
     retell: specRetell({ clock }),
   })

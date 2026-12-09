@@ -48,6 +48,11 @@ export interface OrganisationsOptions {
   readonly rerole: (identity: IdentityId, region: string, role: TenantRole) => Promise<void>
   /** The region hub, which lets go of the region of an organisation a departure takes whole. */
   readonly hub: Pick<RegionHub, 'retire'>
+  /**
+   * The order of the changes of memberships, shared with the row hub, whose steps take an
+   * organisation's turn among them.
+   */
+  readonly turns: MembershipTurns
   /** The invitations to organisations: their store, their mail and the link the mail carries. */
   readonly invitations: InvitationsOptions
   /** What the re-tells of a failed tell run on: their clock, their jitter and their log. */

@@ -33,12 +33,14 @@ function fakeChannel() {
   const sent: RowClientMessage[] = []
   const rowListeners = new Set<(message: RowServerMessage) => void>()
   const channelListeners = new Set<(state: ChannelState) => void>()
-  const state = { up: true, reconnects: 0 }
+  const state = { up: true, reconnects: 0, attempts: 0 }
 
   return {
     sent,
     state,
     sendRow: (message: RowClientMessage) => {
+      state.attempts += 1
+
       if (state.up) {
         sent.push(message)
       }
@@ -377,6 +379,40 @@ describe('createRowSync', () => {
     })
     await settle()
     expect(await done(sync.unsent())).toBe(0)
+  })
+
+  it('after the gateway closed its connection sends nothing and asks for no reconnect of its own until the channel is up, then replays once', async () => {
+    await completeWith()
+    await done(
+      path.run(
+        memoCommands.create,
+        { id: 'mmo_new', author: 'idn_ann', body: 'hi' },
+        { seed: 's' },
+      ),
+    )
+    sync.drain()
+    await settle()
+
+    const [inFlight] = commands()
+    const attempts = channel.state.attempts
+
+    // The gateway failed to write it and closed the connection: the transport takes it from here.
+    channel.to('down')
+    await settle()
+    sync.drain()
+    await settle()
+
+    expect(channel.state.attempts).toBe(attempts)
+    expect(channel.state.reconnects).toBe(0)
+
+    channel.to('up')
+    await settle()
+    channel.push(frame({ complete: true }))
+    await settle()
+
+    expect(subscribes()).toHaveLength(2)
+    expect(commands()).toHaveLength(2)
+    expect(commands()[1]).toMatchObject({ cid: inFlight?.cid, sub: currentSub() })
   })
 
   it('takes a delete answered unknown-row as done: closed, and nothing told', async () => {

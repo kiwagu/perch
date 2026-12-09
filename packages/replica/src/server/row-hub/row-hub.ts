@@ -81,7 +81,7 @@ export class RowHub {
    * Answers `message`, the subscribe of `subscriber` to a tenant region, in the tenant's turn. It
    * replaces the connection's earlier subscription to the region. A member whose membership the
    * directory does not hold, or holds under another generation, is refused `forbidden`; a failed
-   * read of the directory or of the rows is reported and sends nothing.
+   * read of the directory or of the rows is reported and closes the connection (`#inTurn`).
    */
   subscribe(subscriber: RowSubscriber, message: RowsSubscribe): void {
     this.#subscriptions.drop(subscriber.id, message.region)
@@ -93,7 +93,8 @@ export class RowHub {
    * post-state goes to every subscription of the region that reads the row, the sender's first,
    * then the sender's ack; a command that changes nothing is acked again; a refused one is answered
    * `row-refused`. A command off the connection's current complete subscription is refused
-   * `not-subscribed`; a failed read or write of the database is reported and answers nothing.
+   * `not-subscribed`; a failed read or write of the database is reported, answers nothing and
+   * closes the connection (`#inTurn`).
    */
   command(subscriber: RowSubscriber, message: RowCommand): void {
     this.#inTurn(subscriber, message, (turn, ref) =>
@@ -149,7 +150,13 @@ export class RowHub {
     }
   }
 
-  /** Runs `step` in the turn of the tenant `message`'s region names; a region naming none is refused. */
+  /**
+   * Runs `step` in the turn of the tenant `message`'s region names; a region naming none is
+   * refused. A step that failed (a read or a write the database or the directory failed) is
+   * reported and closes the connection: the row protocol has no answer for a failure of the
+   * server's, so the device connects again, subscribes with its inventory and replays its outbox,
+   * and the command is judged again.
+   */
   #inTurn(
     subscriber: RowSubscriber,
     message: RowsSubscribe | RowCommand,
@@ -168,7 +175,10 @@ export class RowHub {
       .inTurn(key, (turn) => step(turn, ref))
       .match(
         () => {},
-        (error) => this.#options.onError(error),
+        (error) => {
+          this.#options.onError(error)
+          subscriber.close('failed')
+        },
       )
   }
 

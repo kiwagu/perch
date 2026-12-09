@@ -53,7 +53,7 @@ import { linkToken } from '../../mail/__fixtures__/outbox'
 import { anyGeneration, anyRevision } from '../../tenants/__fixtures__/bare-memberships'
 import { admitted, specInvitations } from '../../tenants/__fixtures__/invitations'
 import { specRetell } from '../../tenants/__fixtures__/retell'
-import { Organisations } from '../../tenants/organisations'
+import { MembershipTurns, Organisations } from '../../tenants/organisations'
 import { regionDatabases } from '../../tenants/region-databases'
 import departingMembershipsStatement from '../../tenants/surql/departing-memberships.surql'
 import memberRemoveStatement from '../../tenants/surql/member-remove.surql'
@@ -236,6 +236,7 @@ async function openGateway(options: GatewayOptions = {}) {
     revoke: (identity, region) => connections.revoke(identity, region),
     rerole: (identity, region, role) => connections.rerole(identity, region, role),
     hub,
+    turns: new MembershipTurns(),
     invitations: specInvitations(local),
     retell: specRetell({ clock }),
   })
@@ -376,6 +377,8 @@ function open(gateway: Gateway, options: ConnectOptions = {}) {
       },
       byToken: (token) => devices.byToken(token),
     },
+    // No table here goes by rows: the row side is `rows-socket.spec.ts`'s.
+    rows: { subscribe: () => {}, command: () => {}, forget: () => {} },
     hub: {
       subscribe: hub.subscribe.bind(hub),
       unsubscribe: (region, subscriber) => {

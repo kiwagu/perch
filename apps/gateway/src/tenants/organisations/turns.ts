@@ -26,7 +26,8 @@ export class MembershipTurns {
 
   /**
    * Runs `work` holding the turns of the organisations whose ids `tenants` names, taken one after
-   * the other in the order of their ids; asked from inside an identity's turn.
+   * the other in the order of their ids; asked from inside an identity's turn, or by a step of the
+   * row hub, which takes one organisation's turn and no other.
    */
   ofTenants<T, E>(tenants: readonly string[], work: () => ResultAsync<T, E>): ResultAsync<T, E> {
     const held = [...new Set(tenants)]

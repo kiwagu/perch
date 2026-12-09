@@ -2,7 +2,7 @@ import type { ResultAsync } from 'neverthrow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DataError, LocalDb } from '@workspace/data'
-import { openTestDb, readSchema } from '@workspace/data/testing'
+import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 import { boundIdOf } from '@workspace/ids'
 import { CONTRACT_ROLES, type TenantRole } from '@workspace/kernel'
 
@@ -26,6 +26,8 @@ let server: LocalDb
 let stub: GatewayStub
 const opened: LocalDb[] = []
 const devices: Device[] = []
+/** How many of the row writes coming the database fails. */
+let failingWrites = 0
 
 const membership = (identity: string, role: TenantRole): Membership => ({
   tenant: { id: 'tnt_acme', key, name: 'Acme' },
@@ -37,8 +39,16 @@ beforeEach(async () => {
   server = (
     await openTestDb({ database: 'tenant', schema: `${readSchema('tenant')}\n${memoTable}` })
   )._unsafeUnwrap()
+  failingWrites = 0
   stub = gatewayStub({
-    local: server,
+    // The database fails the next `failingWrites` row writes, as a database that went down would.
+    local: interceptQueries(server, (text) => {
+      if (failingWrites > 0 && text.startsWith('-- Writes row $id')) {
+        failingWrites -= 1
+
+        throw new Error('the database is down')
+      }
+    }),
     schema: memoSchema,
     clock: manualClock(),
     rowFrameBytes: FRAME,
@@ -270,6 +280,32 @@ describe('createRowSync, against the stub', () => {
     expect(await done(ann.sync.unsent())).toBe(0)
     expect(ann.refusals).toEqual([])
     expect(await bob.view(id)).toBeUndefined()
+  })
+
+  it('replays a command whose write the database failed once the connection it closed is back: the row written once', async () => {
+    const ann = await device('idn_ann')
+    const bob = await device('idn_bob')
+    const id = await idOf('idn_ann', 'failed')
+    const reconnects = ann.transport.reconnects()
+
+    failingWrites = 1
+    await done(
+      ann.path.run(
+        memoCommands.create,
+        { id, author: 'idn_ann', body: 'hello' },
+        { seed: 'seed-failed' },
+      ),
+    )
+    ann.sync.drain()
+    await caughtUp(ann, bob)
+
+    expect(failingWrites).toBe(0)
+    expect(stub.failures()).toEqual([expect.objectContaining({ code: 'data:WRITE_FAILED' })])
+    expect(ann.transport.reconnects()).toBe(reconnects + 1)
+    expect(await done(ann.sync.unsent())).toBe(0)
+    expect(ann.refusals).toEqual([])
+    expect(await ann.view(id)).toMatchObject({ body: 'hello', row_version: 1 })
+    expect(await bob.view(id)).toMatchObject({ body: 'hello', row_version: 1 })
   })
 
   it('drops an edit queued offline on a row another device deleted, before replay, and tells it', async () => {

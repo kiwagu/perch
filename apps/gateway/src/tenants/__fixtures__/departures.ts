@@ -26,7 +26,7 @@ import { manualClock } from '@workspace/replica/testing'
 import identityRow from '../../auth/__fixtures__/identity-row.surql'
 import { DIRECTORY, NAMESPACE } from '../../config'
 import { AccountDeparture } from '../account-departure'
-import { Organisations } from '../organisations'
+import { MembershipTurns, Organisations } from '../organisations'
 import { TenantDatabases } from '../tenant-databases'
 
 import directoryRows from './directory-rows.surql'
@@ -124,6 +124,7 @@ export async function departureHarness() {
     revoke: async () => {},
     rerole: async () => {},
     hub,
+    turns: new MembershipTurns(),
     invitations: specInvitations(directory),
     retell: specRetell(),
   })
