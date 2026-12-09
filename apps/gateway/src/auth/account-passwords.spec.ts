@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { recordId } from '@workspace/data'
 import { type IdentityId, idSchemas } from '@workspace/ids'
 
 import { linkToken } from '../mail/__fixtures__/outbox'
@@ -8,6 +9,7 @@ import { setBanned } from './__fixtures__/account-ban'
 import { accountServicesOf, deviceHeaders, openAuth, signUpOn } from './__fixtures__/auth-instance'
 import pendingChangeStatement from './__fixtures__/email-change-pending.surql'
 import secondFactorConfirmStatement from './__fixtures__/second-factor-confirm.surql'
+import signInCredentialStatement from './surql/sign-in-credential.surql'
 
 const closers: Array<() => Promise<void>> = []
 
@@ -45,7 +47,7 @@ async function harness() {
     return idSchemas.device_session.schema.parse(read?.session.id)
   }
   const resetLink = async (): Promise<string> => {
-    const seen = opened.outbox.to(ANN).length
+    const seen = (await opened.outbox.to(ANN)).length
 
     expect((await services.passwords.requestReset(ANN))._unsafeUnwrap()).toBe('asked')
 
@@ -133,7 +135,7 @@ describe('AccountPasswords', () => {
       await harness()
     const token = await resetLink()
 
-    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap().token
 
     const hash = (await passwords.hash(NEW_PASSWORD))._unsafeUnwrap()
 
@@ -188,7 +190,7 @@ describe('AccountPasswords', () => {
     const token = await resetLink()
     const laptop = await sessionOf(sessions.laptop)
 
-    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+    ;(await emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap().token
 
     expect(
       (await passwords.change(identity, laptop, 'Wrong-pass-1', NEW_PASSWORD))._unsafeUnwrap(),
@@ -234,5 +236,36 @@ describe('AccountPasswords', () => {
     })
     expect(await live(sessions.phone)).toBe(true)
     expect((await passwords.matches(identity, PASSWORD))._unsafeUnwrap()).toBe(true)
+  })
+
+  it("reads a sign-in's credential row, profile and settings through their indexes, never every row of a table", async () => {
+    const { local, identity } = await harness()
+    // Every sign-in by password runs the statement two or three times, so a read of a whole table
+    // would grow with the number of accounts. The plan of the statement's own text shows its read
+    // of the identity; each read of the identity's rows sits in a block, whose plan that one
+    // hides, so each is explained alone with the block's key bound to the identity.
+    const [plan] = await local.db.query<[string]>(`EXPLAIN ${signInCredentialStatement}`, {
+      email: ANN,
+    })
+
+    expect(plan).not.toContain('TableScan')
+    expect(plan).toContain('index: identity_email')
+
+    const bound = { identity: recordId('identity', identity) }
+    const reads = await Promise.all(
+      [...signInCredentialStatement.matchAll(/\(\s*(SELECT\b[\s\S]*?\bLIMIT 1)\s*\)/g)].map(
+        async ([, read]) => (await local.db.query<[string]>(`EXPLAIN ${read}`, bound))[0],
+      ),
+    )
+
+    expect(reads.map((read) => /index: (\w+)/.exec(read)?.[1])).toEqual([
+      'account_identity',
+      'profile_identity',
+      'settings_identity',
+    ])
+    for (const read of reads) {
+      expect(read).not.toContain('TableScan')
+      expect(read).toContain(identity)
+    }
   })
 })

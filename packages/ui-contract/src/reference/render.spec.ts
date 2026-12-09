@@ -85,6 +85,7 @@ const FACET_KEYS = [
   'binding',
   'roles',
   'own',
+  'entry',
   'holdsInput',
   'marksState',
   'secret',
@@ -114,6 +115,7 @@ const FACET_HOMES: Readonly<Record<Facet, string>> = {
   binding: 'screen-anchors-name-binding',
   roles: 'screen-anchors-name-roles',
   own: 'screen-anchors-name-own',
+  entry: 'screen-anchors-name-entry',
   holdsInput: 'screen-anchors-name-holdsinput',
   marksState: 'screen-anchors-name-marksstate',
   secret: 'screen-anchors-name-secret',
@@ -174,6 +176,7 @@ const FACET_RULES: ReadonlyArray<readonly [slug: string, rule: string, fact: str
     'own-entries',
     'data (the owner of each entry) decides whether it shows',
   ],
+  ['screen-anchors-name-entry', 'entry-conditions', "reads that item's own row"],
   [
     'screen-anchors-name-holdsinput',
     'field-holds-input',

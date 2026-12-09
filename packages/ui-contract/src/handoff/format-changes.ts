@@ -17,6 +17,7 @@ const LISTS = [
   ['anchorCodes', 'anchor code', 'anchor codes'],
   ['anchorStates', 'anchor state', 'anchor states'],
   ['anchorRoles', 'anchor role', 'anchor roles'],
+  ['anchorEntries', 'anchor entry condition', 'anchor entry conditions'],
   ['errorFields', 'error field', 'error fields'],
   ['inputs', 'field holding input', 'fields holding input'],
   ['stateColours', 'field without a state colour', 'fields without a state colour'],
@@ -82,7 +83,7 @@ const descriptionsOf = (changes: readonly DescriptionChange[]) =>
 /**
  * Each non-empty list (`anchors renamed`, `platform values changed`), then the transitions
  * changed in each activity, the lines changed in each screen's flow, the lines changed in each
- * platform action and each invariant, the reads each action of the model comes to change or stops changing, and
+ * platform action and each invariant, the read rule of each entity, the reads each action of the model comes to change or stops changing, and
  * last the descriptions changed, each with its length before and after.
  */
 const listsOf = (changes: ContractChanges) => [
@@ -98,6 +99,9 @@ const listsOf = (changes: ContractChanges) => [
   ),
   ...Object.entries(changes.invariantLines).flatMap(([name, change]) =>
     linesOf(change, 'invariant line', 'invariant lines', ` in ${name}`),
+  ),
+  ...Object.entries(changes.readLines).flatMap(([name, change]) =>
+    linesOf(change, 'read line', 'read lines', ` in ${name}`),
   ),
   ...Object.entries(changes.modelActionLines).flatMap(([name, change]) =>
     linesOf(change, 'model action line', 'model action lines', ` in ${name}`),

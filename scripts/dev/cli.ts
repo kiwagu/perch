@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /**
  * `bun run dev` at the repository root: the Bun dev scripts of the workspaces in the foreground,
- * through turbo (the gateway's `bun --watch` and the web app's build watcher into
+ * through turbo (the gateway's and the worker's `bun --watch` and the web app's build watcher into
  * apps/web/dist-dev), with this checkout's dev stand. It asks turbo which of them its arguments
  * select (`selection.ts`), reads the stand from `mcproc --json describe` (the manifest's vars
- * resolved for this checkout's slot), checks it (`preflight.ts`), defines the gateway's user on the dev SurrealDB with the stand operator and
- * becomes turbo, run with the gateway's settings (`scripts/stand-gateway/`, the mapping the
+ * resolved for this checkout's slot), checks it (`preflight.ts`), defines the gateway's and the
+ * worker's users on the dev SurrealDB with the stand operator and becomes turbo, run with the
+ * gateway's and the worker's settings (`scripts/stand-gateway/`, the mapping the
  * manifest's gateway apps start with too). SurrealDB, MailDev and Caddy are dedicated services it
  * does not start: `mcproc start services`.
  *
@@ -15,7 +16,12 @@
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { becomeCommand, defineStandUsers, gatewaySettings } from '../stand-gateway/index.ts'
+import {
+  becomeCommand,
+  defineStandUsers,
+  gatewaySettings,
+  workerSettings,
+} from '../stand-gateway/index.ts'
 
 import { devStand, mcprocJson, pm2Scripts } from './mcproc.ts'
 import { preflight } from './preflight.ts'
@@ -82,12 +88,13 @@ if (errors.length > 0) {
   fail(errors)
 }
 
-if (runs.gateway && defineStandUsers(stand, root) !== 0) {
-  fail(['the stand operator could not define the gateway user on the dev SurrealDB'])
+if ((runs.gateway || runs.worker) && defineStandUsers(stand, root) !== 0) {
+  fail(['the stand operator could not define the database users on the dev SurrealDB'])
 }
 
 const running = [
   runs.gateway && `the gateway on 127.0.0.1:${stand.gateway}`,
+  runs.worker && 'the worker',
   runs.web && 'the watcher into apps/web/dist-dev',
 ].filter((part): part is string => typeof part === 'string')
 
@@ -95,4 +102,15 @@ console.error(
   `bun run dev: the dev stand of slot ${slot}: ${[...running, `the app at ${urls.front}`].join(', ')}`,
 )
 
-fail([becomeCommand(['turbo', ...args], { ...process.env, PATH: path, ...gatewaySettings(stand) })])
+// Both name the same SurrealDB. The log's format and level stay the developer's: the worker's
+// launcher sets JSON for the pm2 stand, whose readers parse its lines.
+const { LOG_FORMAT: _format, LOG_LEVEL: _level, ...worker } = workerSettings(stand)
+
+fail([
+  becomeCommand(['turbo', ...args], {
+    ...process.env,
+    PATH: path,
+    ...gatewaySettings(stand),
+    ...worker,
+  }),
+])

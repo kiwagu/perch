@@ -146,8 +146,8 @@ links to as `contract/REFERENCE.md#<slug>`.
     (`scenarios/group-size.ts`): `countedIn(list)`, `sizingOf(devices, step, value)` (the size or
     why there is none), `countValueOf(count, invariants)` and `groupSizeOf(scenario, invariants)`,
     which the check reads and an e2e test can read in place of a count of its own, so the size is
-    computed once and written nowhere; a sizing step with no counted list, the form before it,
-    gives no size (`contract/REFERENCE.md#rule-scenario-format`).
+    computed once and written nowhere; a sizing step with no counted list is refused
+    (`contract/REFERENCE.md#rule-scenario-format`).
   - The contract check: `checkContract(root)` loads the contract files, the activities and the
     scenarios (stopping at their own problems), then runs the cross-checks, `schemaDrift`,
     `referenceDrift` and `referenceLinkProblems`, sorted by file and line; `loadContract(root)`
@@ -155,11 +155,16 @@ links to as `contract/REFERENCE.md#<slug>`.
     of the `Contract`:
     - `versionProblems`: the version `platform.yaml` declares is one this engine reads, at most
       `CONTRACT_VERSION` (`contract/REFERENCE.md#rule-editions-and-migrations`);
+    - `entryConditionProblems`, among `screensProblems`: an anchor's `entry` condition, inside an
+      item whose `dataId` names an entity, each field an enum of it and each value one of its
+      values (`contract/REFERENCE.md#rule-entry-conditions`);
     - `vocabularyProblems`, `screensProblems`, `descriptionsProblems`: the vocabulary's words,
       the anchors' uniqueness and their facets, the descriptions' budget
       (`contract/REFERENCE.md#rule-check-files`);
-    - `invariantsProblems`, `behaviourTextsProblems`, `actionFormsProblems`: each invariant an
-      action names exists and refuses with the code it is named under, every invariant is named,
+    - `invariantsProblems`, `behaviourTextsProblems`, `actionFormsProblems`: each invariant says
+      exactly one of `refuses` and `system`, each invariant an action names exists and refuses
+      with the code it is named under, every invariant with `refuses` is named and a `system`
+      one by none,
       each `{name}` of a rule names one of its `values` and each value is named,
       each outcome line, condition and rule keeps the budget, and from version 6
       (`BEHAVIOUR_EDITION`) a `result` of one string keeps it too and an action's codes are a map,
@@ -189,6 +194,11 @@ links to as `contract/REFERENCE.md#<slug>`.
       mails and notices (`contract/REFERENCE.md#rule-check-platform`);
     - `changesProblems`: the reads an action changes
       (`contract/REFERENCE.md#rule-read-after-an-action`);
+    - `readRuleProblems`: an entity's read rule, `x-perch.read`, in the forms modeling takes
+      from `-- @read`: an owned entity of the organisation's region, a source at least, the
+      organisation's roles each once (never `guest` or `identity`, no write grant needed), and a
+      visible field of `private` and `organisation`, `private` by default, not read-only
+      (`contract/REFERENCE.md#rule-model`);
     - `accessProblems`, `pagingProblems`: who a route serves, and a paged list
       (`contract/REFERENCE.md#rule-check-access`, `contract/REFERENCE.md#rule-paged-list`);
     - `scenariosProblems`: bracket references, resolved by `unknownNotice`, and the activity a
@@ -223,12 +233,15 @@ links to as `contract/REFERENCE.md#<slug>`.
     refusing in any typed file of the repository a `declare module` that names one, a backslash
     read as a separator (`sources/augmentation.ts`; only a fixture project outside the web app
     and the UI kit with a `tsconfig.json` of its own inside its `__fixtures__` folder is left out);
-    `compareWithContract(collected, screens, vocabulary)` holds them to the contract, with
+    `compareWithContract(collected, screens, vocabulary, { ahead, model })` holds them to the contract, with
     `codesOf(vocabulary, screens)` (the kit takes a field's `holdsInput`, `marksState`, `maxLength`,
     `required` and `type` from the emitted field facts, so a view writes none: `sources/opt-outs.ts` and
     `sources/facets.ts` refuse it, the size select's `holdsInput` included, and
     `sources/kit-facts.ts` a `required` a wrapper fixes, by a literal, a `const`, a default, a local
-    object's member or a fallback, on a field it passes an anchor to); the
+    object's member or a fallback, on a field it passes an anchor to; in strict mode,
+    `sources/row-facts.ts` wants an item that holds an anchor with an `entry` condition to render
+    `data-row-<field>` for each field those conditions read and for its entity's owner, see
+    `contract/REFERENCE.md#rule-entry-conditions`); the
     problem codes are `RUNTIME_ANCHOR`, `RUNTIME_SUFFIX`, `HOLDS_INPUT_VALUE`,
     `HOLDS_INPUT_ANCHOR`, `MARKS_STATE_VALUE`, `MARKS_STATE_ANCHOR` and `REQUIRED_ANCHOR`
     (`contract/REFERENCE.md#rule-check-sources`, `contract/REFERENCE.md#rule-field-holds-input`).
@@ -240,7 +253,9 @@ links to as `contract/REFERENCE.md#<slug>`.
     `scanConsumers(root, tests?)` collects the `.ts` files under `CONSUMER_ROOT`;
     `compareConsumers(consumed, contract)` holds them to the contract, `elementAnchors`
     (`elements.ts`) and `assertedAnchor` (`receiver.ts`) pairing a code, a state or a value with
-    its anchor; an anchor built at runtime is `RUNTIME_TEST_ANCHOR`
+    its anchor, and a row fact `toHaveAttribute('data-row-<field>', <value>)` (`ConsumedRowFact`)
+    with the item it is asserted on, a field of its entity and one of its values; an anchor built
+    at runtime is `RUNTIME_TEST_ANCHOR`
     (`contract/REFERENCE.md#rule-check-consumers`).
   - `sortProblems(problems)`: by file and line, stable.
   - The manifest: `buildManifest({ vocabulary, screens, model, activities, scenarios, product,
@@ -260,7 +275,10 @@ links to as `contract/REFERENCE.md#<slug>`.
     `settledProblems(contract, settled)`: the e2e harness's check of a `SettledState` against the
     manifest (any `SettledContract`; `contract/REFERENCE.md#rule-settled-state`), an element's
     `with` and `without` and a list with no entries among them
-    (`contract/REFERENCE.md#rule-with-without`, `contract/REFERENCE.md#rule-empty-list`).
+    (`contract/REFERENCE.md#rule-with-without`, `contract/REFERENCE.md#rule-empty-list`), and the
+    entries of a list whose anchors show by their row judged each alone (`manifest/settled-rows.ts`,
+    `contract/REFERENCE.md#rule-entry-conditions`), with the model the manifest carries;
+    `settledStateSchema` (`./anchors`) is the schema of a report, which the harness parses with.
   - The emitted modules (`emit/`): `valuesModuleOf(contract)` is the text of a module of plain
     data, `CONTRACT_VALUES`, every value of the platform and every field of the model as the
     contract resolves it, and `fieldFactsModuleOf(contract)` that of `FIELD_FACTS`, what the
@@ -410,7 +428,8 @@ links to as `contract/REFERENCE.md#<slug>`.
   stop holding input or having to be filled, the messages that rank their codes with their order, the leaving
   actions, how each leave asks, the activities and the
   transitions changed in each, the lines changed in each screen's flow, the platform
-  actions with the lines changed in each, its mail among them, the reads each action of the
+  actions with the lines changed in each, its mail among them, the lines of each entity's read
+  rule (`role <role>`, `visible by <field>`), the reads each action of the
   model comes to change or stops changing, and each written description
   added, removed or changed with its length before and after, included; prints
   the hand-over block, or the changes as JSON with `--json`). A change to the contract

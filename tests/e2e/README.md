@@ -39,8 +39,14 @@ open the front at `E2E_BASE_URL` (https://localhost:5493 in the main checkout; a
 shifts the port), which `bun run test:e2e` sets from the mcproc manifest through `mcproc exec`; it
 serves the web app's production build (`apps/web/dist`, written by the launcher before each
 run; no dev server) and, under `/backend/`, the gateway on one origin. They read the mails the
-gateway sent from the stand's MailDev at `MAILBOX_URL` (http://127.0.0.1:1090 in the main
-checkout), which `mcproc exec` sets too. A test of the operator console appoints its operator as
+stand's worker sent from the stand's MailDev at `MAILBOX_URL` (http://127.0.0.1:1090 in the main
+checkout), which `mcproc exec` sets too. The gateway queues each mail as a job and the worker sends
+it at its next poll, up to 5 seconds later, so a test that waits for three or more mails starts
+with `test.slow()` and a comment saying so, as a test with any other long wait does: the 30 s
+default budget stays the detector of a hang. The worker sends the mails due at a poll side by side,
+so two mails to one address may arrive in either order: a test reads a mail by its index only once
+every earlier mail to that address is in the mailbox (`mailbox.next(email, 0)` before the action
+that sends the next one). A test of the operator console appoints its operator as
 the host does, with the operator command against the stand's database at `SURREAL_URL`, which
 `mcproc exec` sets as well (`src/support/operators.ts`).
 
@@ -343,7 +349,8 @@ names, note texts).
 at `MAILBOX_URL`): the mails to an address, their count, and the next one, waited for; and
 `expectBoundedNonArrival`, a bounded non-arrival: an address's mail count stays put from the
 moment a test saw the answer to an action that must send none until `MAIL_DELIVERY_WINDOW_MS`
-(2 s) after it, read every 200 ms (no mail within the window, not "never").
+(7 s: the stand's worker reads its due mail jobs every five seconds, then sends at once) after it,
+read every 200 ms (no mail within the window, not "never").
 `src/support/mail-contract.ts`: every mail a test reads is held to its declaration in
 `platform.yaml`: `expectDeclaredMail` (its one recipient, the path of the screen its link opens
 with the declared search parameter set, and the `lang` of its HTML's root element as parse5

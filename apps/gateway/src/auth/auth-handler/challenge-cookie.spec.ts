@@ -140,7 +140,7 @@ describe('challengeOwner', () => {
 
     await signUpOn(opened.auth, ANN, deviceHeaders('laptop'))
 
-    const seen = opened.outbox.to(ANN).length
+    const seen = (await opened.outbox.to(ANN)).length
 
     expect((await accountServicesOf(opened).passwords.requestReset(ANN))._unsafeUnwrap()).toBe(
       'asked',

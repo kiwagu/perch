@@ -42,7 +42,7 @@ async function harness() {
 describe('EmailChanges', () => {
   it('reads the change a token names, until a day after it was asked on the gateway clock', async () => {
     const { emailChanges, identity, clock } = await harness()
-    const token = (await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap()
+    const token = (await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap().token
     const read = (await emailChanges.read(token))._unsafeUnwrap()
 
     expect(read).toMatchObject({
@@ -84,9 +84,11 @@ describe('EmailChanges', () => {
 
       return read.kind === 'change' ? read.claims : expect.unreachable('a change')
     }
-    const first = await claimsOf((await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap())
+    const first = await claimsOf(
+      (await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap().token,
+    )
     const second = await claimsOf(
-      (await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap(),
+      (await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap().token,
     )
 
     expect((await emailChanges.claim(first))._unsafeUnwrap()).toBe(false)
@@ -95,7 +97,9 @@ describe('EmailChanges', () => {
 
     expect(claims.map((claim) => claim._unsafeUnwrap()).sort()).toEqual([false, true])
 
-    const third = await claimsOf((await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap())
+    const third = await claimsOf(
+      (await emailChanges.ask(identity, ANN, NEW_EMAIL))._unsafeUnwrap().token,
+    )
 
     ;(await emailChanges.cancel(identity))._unsafeUnwrap()
     expect((await emailChanges.claim(third))._unsafeUnwrap()).toBe(false)

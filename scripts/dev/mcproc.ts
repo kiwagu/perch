@@ -2,7 +2,7 @@
  * What `bun run dev` reads from mcproc about this checkout: the dev stand's values and the
  * addresses of its dedicated services (`mcproc --json describe`, which resolves the manifest's
  * vars for the checkout's slot, so a worktree gets its own ports), and whether the pm2 stand's own
- * gateway and web run (`mcproc --json ls`).
+ * gateway, worker and web run (`mcproc --json ls`).
  */
 
 import { z } from '@workspace/zod'
@@ -19,7 +19,7 @@ export const DEV_SERVICES = {
 } as const
 
 /** The apps of the pm2 stand that run what `bun run dev` runs: the gateway and the watcher. */
-export const DEV_SCRIPTS = { gateway: 'gateway', web: 'web' } as const
+export const DEV_SCRIPTS = { gateway: 'gateway', worker: 'worker', web: 'web' } as const
 
 export type DevService = keyof typeof DEV_SERVICES
 export type DevScript = keyof typeof DEV_SCRIPTS
@@ -94,7 +94,7 @@ export function devStand(json: unknown): { devStand: DevStand } | { problems: st
   return { devStand: { slot, stand: read.stand, urls: { surreal, mailbox, front } } }
 }
 
-/** Which of the pm2 stand's gateway and web run, in what `mcproc --json ls` printed. */
+/** Which of the pm2 stand's gateway, worker and web run, in what `mcproc --json ls` printed. */
 export function pm2Scripts(
   json: unknown,
 ): { running: Readonly<Record<DevScript, boolean>> } | { problems: string[] } {
@@ -112,7 +112,13 @@ export function pm2Scripts(
           (row.lease !== undefined && LEASE_ACTIVE.has(row.lease.state))),
     )
 
-  return { running: { gateway: runs(DEV_SCRIPTS.gateway), web: runs(DEV_SCRIPTS.web) } }
+  return {
+    running: {
+      gateway: runs(DEV_SCRIPTS.gateway),
+      worker: runs(DEV_SCRIPTS.worker),
+      web: runs(DEV_SCRIPTS.web),
+    },
+  }
 }
 
 /** Runs `mcproc --json <args>` for the checkout at `root`: its JSON, or why there is none. */

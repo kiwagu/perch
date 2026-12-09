@@ -33,6 +33,7 @@ test.describe("Reset an account's second factor", { tag: '@full' }, () => {
   }) => {
     // Three accounts' devices sign up or in, each waiting for its sync channel, and two of them
     // make passkeys through their authenticators.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

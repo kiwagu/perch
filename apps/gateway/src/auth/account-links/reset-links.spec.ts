@@ -20,7 +20,7 @@ async function harness() {
   const services = accountServicesOf(opened)
   const { user } = await signUpOn(opened.auth, 'ann@example.test', deviceHeaders('laptop'))
   const link = async (): Promise<string> => {
-    const seen = opened.outbox.to('ann@example.test').length
+    const seen = (await opened.outbox.to('ann@example.test')).length
 
     expect((await services.passwords.requestReset('ann@example.test'))._unsafeUnwrap()).toBe(
       'asked',

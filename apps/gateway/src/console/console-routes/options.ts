@@ -43,7 +43,7 @@ export interface ConsoleRoutesOptions {
    * The confirmation of a new email, the notice of a removed account, and the notice of a reset
    * second factor.
    */
-  readonly mails: Pick<AccountMails, 'confirmEmail' | 'accountDeleted' | 'twoFactorRemoved'>
+  readonly mails: Pick<AccountMails, 'confirmEmail' | 'accountDeletedJob' | 'twoFactorRemovedJob'>
   /**
    * The mails each client address and each account may send: an operator's mails count against
    * its own address, and against the account's allowances as the account's own requests do.

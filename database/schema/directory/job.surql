@@ -55,3 +55,28 @@ DEFINE INDEX OVERWRITE job_status_run_at ON job FIELDS status, run_at;
 DEFINE INDEX OVERWRITE job_status_lease_until ON job FIELDS status, lease_until;
 -- The finished jobs past their retention, which the purge deletes.
 DEFINE INDEX OVERWRITE job_status_finished_at ON job FIELDS status, finished_at;
+-- The account a job is about, which the account's teardown deletes its jobs by: the payload's
+-- `identity` (an identity's key), kept beside it on every write so it can be indexed. NONE for a
+-- job about no account.
+DEFINE FIELD OVERWRITE identity ON job TYPE option<string>
+  VALUE $this.payload.identity;
+DEFINE INDEX OVERWRITE job_identity ON job FIELDS identity;
+
+-- Inserts the job $job, a draft as its source made it (`id`, `kind`, `payload`, `key` when it has
+-- one, `run_at`), as a waiting job; NONE inserts nothing. A source calls it inside the transaction
+-- of the change that calls for the job, in the branch that makes the change, so the job commits
+-- with the change or not at all, and a statement that runs again once the change was made adds
+-- nothing. It is one nested statement: the transaction's own results keep their places.
+DEFINE FUNCTION OVERWRITE fn::job_enqueue($job: option<object>) {
+  IF $job != NONE {
+    INSERT INTO job {
+      id: type::record('job', $job.id),
+      kind: $job.kind,
+      payload: $job.payload,
+      key: $job.key,
+      status: 'waiting',
+      run_at: $job.run_at,
+    }
+    RETURN NONE;
+  };
+};

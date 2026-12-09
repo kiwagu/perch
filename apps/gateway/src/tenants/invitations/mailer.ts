@@ -1,9 +1,12 @@
+import type { InvitationId } from '@workspace/ids'
 import type { TenantRole } from '@workspace/replica/protocol'
 
-/** What sends the mail of an invitation: the organisations' service takes it, a fake stands in for it in specs. */
+/** What queues the mail of an invitation: the organisations' service takes it, a fake stands in for it in specs. */
 export interface InvitationMailer {
-  /** Starts the invitation mail; never awaited, never fails the caller. */
+  /** Starts queuing the invitation mail; never awaited, never fails the caller. */
   invite(input: {
+    /** The invitation: its link works while it is kept with this token. */
+    invitation: InvitationId
     /** The address the invitation is for, as the invitation keeps it. */
     email: string
     /** The name of the organisation invited to. */

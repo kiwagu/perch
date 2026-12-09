@@ -114,6 +114,30 @@ describe('loadModel', () => {
       '$defs.thing.properties.size: a string field that is not readonly needs x-perch.crdt ("none" for last-writer-wins)',
     ])
   })
+  it('keeps the read rule of an entity and the default of each field', () => {
+    writeModel((document) => {
+      const thing = document.$defs['thing'] as Record<string, Record<string, unknown>>
+      const properties = thing['properties'] as Record<string, unknown>
+
+      thing['x-perch'] = {
+        ...thing['x-perch'],
+        read: { roles: ['member'], visibleBy: 'visibility' },
+      }
+      properties['visibility'] = {
+        type: 'string',
+        enum: ['private', 'organisation'],
+        default: 'private',
+        'x-perch': { crdt: 'none' },
+      }
+    })
+
+    const { model, problems } = loadModel(root)
+
+    expect(problems).toEqual([])
+    expect(model?.entities['thing']?.read).toEqual({ roles: ['member'], visibleBy: 'visibility' })
+    expect(model?.entities['thing']?.fields['visibility']?.default).toBe('private')
+    expect(model?.entities['thing']?.fields['title']).not.toHaveProperty('default')
+  })
   it('carries the numeric bounds of a field, and no keyword a value never has', () => {
     writeModel((document) => {
       const properties = document.$defs['thing']?.['properties'] as Record<string, unknown>

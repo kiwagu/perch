@@ -5,7 +5,7 @@ import { type DataError, dataError, type LocalDb } from '@workspace/data'
 import type { ClaimedJob, ExpiredJob, JobEnding, JobStore } from '../application/job-store.port'
 import type { JobDraft } from '../domain/job-draft.rule'
 
-import { holdsJobFields, toClaimedJobs, toExpiredJobs } from './job-rows'
+import { holdsJobFields, jobDraftRow, toClaimedJobs, toExpiredJobs } from './job-rows'
 import claimStatement from './surql/job-claim.surql'
 import endStatement from './surql/job-end.surql'
 import expiredStatement from './surql/job-expired.surql'
@@ -15,15 +15,6 @@ import tableStatement from './surql/job-table.surql'
 
 /** The text an ending's transaction throws when its attempt no longer holds the job. */
 const FENCED = 'jobs:FENCED'
-
-/** A draft as the statements insert it; a draft without a key leaves the key out. */
-const draftRow = (draft: JobDraft) => ({
-  id: draft.id,
-  kind: draft.kind,
-  payload: draft.payload,
-  run_at: draft.runAt,
-  ...(draft.key === undefined ? {} : { key: draft.key }),
-})
 
 const failed =
   (message: string) =>
@@ -94,7 +85,7 @@ export class SurrealJobStore implements JobStore {
         expiries: next.expiries,
         last_error: next.lastError,
         payload: ending.payload,
-        children: ending.children.map(draftRow),
+        children: ending.children.map(jobDraftRow),
       })
       .retry()
 
@@ -119,7 +110,7 @@ export class SurrealJobStore implements JobStore {
     }
 
     return ResultAsync.fromPromise(
-      this.#db.db.query(seedStatement, { drafts: drafts.map(draftRow) }).retry(),
+      this.#db.db.query(seedStatement, { drafts: drafts.map(jobDraftRow) }).retry(),
       failed('could not seed the recurring jobs'),
     ).map(() => undefined)
   }

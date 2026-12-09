@@ -127,3 +127,68 @@ describe('compareConsumers', () => {
     ])
   })
 })
+
+describe('compareConsumers and the row facts', () => {
+  /** The sample whose `thing` has a `visibility` enum, the rows of `sample.thing-item`. */
+  function withVisibility() {
+    const contract = sampleContract()
+    const thing = contract.model.entities['thing']
+
+    if (thing === undefined) {
+      throw new Error('the sample lost thing')
+    }
+
+    thing.fields['visibility'] = {
+      type: 'string',
+      enum: ['private', 'organisation'],
+      readonly: false,
+      crdt: 'none',
+    }
+
+    return contract
+  }
+
+  const rowFacts = (lines: readonly string[]) =>
+    compareConsumers(
+      [collectFromTest(lines.join('\n'), 'consumers/rows.ts')],
+      withVisibility(),
+    ).map(formatProblem)
+
+  it('takes a row fact asserted on an item, a field of its entity holding one of its values', () => {
+    expect(
+      rowFacts([
+        "const item = page.getByTestId('sample.thing-item')",
+        "await expect(page.getByTestId('sample.thing-item').first()).toHaveAttribute('data-row-visibility', 'private')",
+        "await expect(page.getByTestId('sample.thing-item')).toHaveAttribute('data-row-title', 'anything')",
+      ]),
+    ).toEqual([])
+  })
+
+  it('refuses a field of no entity, a value outside the enum and a row fact asserted on no item', () => {
+    expect(
+      rowFacts([
+        "await expect(page.getByTestId('sample.thing-item')).toHaveAttribute('data-row-visiblity', 'private')",
+        "await expect(page.getByTestId('sample.thing-item')).toHaveAttribute('data-row-visibility', 'public')",
+        "await expect(page.getByTestId('sample.a-button')).toHaveAttribute('data-row-visibility', 'private')",
+      ]),
+    ).toEqual([
+      'consumers/rows.ts:1: data-row-visiblity: "visiblity" is no field of thing, whose row sample.thing-item tells',
+      'consumers/rows.ts:2: data-row-visibility: "public" is no value of thing.visibility: private, organisation',
+      'consumers/rows.ts:3: data-row-visibility is asserted on sample.a-button, which is no item or row: the item of a row tells its facts',
+    ])
+  })
+
+  it('holds a row fact asserted on a locator the check cannot read to the entities whose rows items tell', () => {
+    expect(
+      rowFacts([
+        "const item = noteItem(page, 'x')",
+        "await expect(item).toHaveAttribute('data-row-visibility', 'private')",
+        "await expect(item).toHaveAttribute('data-row-visiblity', 'private')",
+        "await expect(item).toHaveAttribute('data-row-visibility', 'public')",
+      ]),
+    ).toEqual([
+      'consumers/rows.ts:3: data-row-visiblity: "visiblity" is no field of thing, the entity whose rows the items tell',
+      'consumers/rows.ts:4: data-row-visibility: "public" is no value of thing.visibility: private, organisation',
+    ])
+  })
+})

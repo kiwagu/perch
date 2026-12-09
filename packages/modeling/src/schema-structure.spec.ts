@@ -271,6 +271,30 @@ describe('loadSchemaModel', () => {
     })
   })
 
+  it("reads each field's default and assert as the database prints them", async () => {
+    const { model } = (
+      await loadSchemaModel(
+        [
+          '-- @replicate none',
+          'DEFINE TABLE shelf SCHEMAFULL;',
+          "DEFINE FIELD visibility ON shelf TYPE string DEFAULT 'private' ASSERT $value IN ['private', 'organisation'];",
+          'DEFINE FIELD count ON shelf TYPE int DEFAULT 3;',
+          'DEFINE FIELD label ON shelf TYPE string;',
+          'DEFINE FIELD created_at ON shelf TYPE datetime DEFAULT time::now();',
+        ].join('\n'),
+      )
+    )._unsafeUnwrap()
+    const shelf = model.tables['shelf']
+
+    expect(shelf?.defaults).toEqual({
+      visibility: "'private'",
+      count: '3',
+      created_at: 'time::now()',
+    })
+    expect(shelf?.asserts['visibility']).toBe("$value INSIDE ['private', 'organisation']")
+    expect(shelf?.defaults).not.toHaveProperty('label')
+  })
+
   it('reads the parameters the schema defines, not the ones the data layer stores for itself', async () => {
     const { params } = (
       await loadSchemaModel(
@@ -327,6 +351,40 @@ describe('loadSchemaModel', () => {
         admin: { create: 'any', update: 'any', delete: 'any' },
       },
     })
+  })
+
+  it('puts the read rule on the table, and none when the annotation is refused', () => {
+    const info: StructureInfo = {
+      db: { params: [], tables: [{ name: 'note', kind: { kind: 'NORMAL' } }] },
+      tables: {
+        note: {
+          fields: [
+            { name: 'author', kind: 'record<member>' },
+            { name: 'text', kind: 'string' },
+          ],
+          indexes: [],
+        },
+      },
+    }
+    const text = (read: string) =>
+      [
+        '-- @region tenant',
+        '-- @id nte',
+        '-- @owner author',
+        '-- @can member create',
+        `-- @read ${read}`,
+        'DEFINE TABLE OVERWRITE note SCHEMAFULL PERMISSIONS NONE;',
+      ].join('\n')
+
+    expect(parseStructure(info, text('admin, member'))).toMatchObject({
+      model: { tables: { note: { read: { roles: ['admin', 'member'] } } } },
+      problems: [],
+    })
+
+    const refused = parseStructure(info, text('admin, guest'))
+
+    expect(refused.model.tables['note']).not.toHaveProperty('read')
+    expect(refused.problems).toHaveLength(1)
   })
 
   it('refuses owner and can annotations on a table outside the tenant region', () => {

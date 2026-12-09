@@ -36,8 +36,8 @@ const RESET_SUBJECT = {
 const VERIFY_SUBJECT = 'Confirm your email for Perch'
 
 /** The mails to `email` whose subject is `subject`. */
-const mailsTitled = (mounted: ConsoleMount, email: string, subject: string) =>
-  mounted.outbox.to(email).filter((mail) => mail.subject === subject)
+const mailsTitled = async (mounted: ConsoleMount, email: string, subject: string) =>
+  (await mounted.outbox.to(email)).filter((mail) => mail.subject === subject)
 
 /** Bob signed up and never opened his link: his email is not verified, and he holds no session. */
 async function unverifiedBob(mounted: ConsoleMount) {
@@ -93,7 +93,7 @@ describe('consoleRoutes: POST /console/accounts/:id/reset', () => {
       await mounted.act(bob.identity, 'reset', undefined, mounted.operator, ELSEWHERE),
     ).toEqual({ status: 429, body: { code: 'rate-limited' }, retryAfter: '900' })
 
-    const links = mailsTitled(mounted, BOB, RESET_SUBJECT.en).map(linkToken)
+    const links = (await mailsTitled(mounted, BOB, RESET_SUBJECT.en)).map(linkToken)
     const setWith = async (token: string | undefined) =>
       mounted.route(
         postTo('/auth/reset-password', { token, password: 'New-pass-word-2' }),
@@ -139,8 +139,8 @@ describe('consoleRoutes: POST /console/accounts/:id/reset', () => {
       body: { code: 'rate-limited' },
       retryAfter: '900',
     })
-    expect(mailsTitled(mounted, NEW_EMAIL, RESET_SUBJECT.en)).toEqual([])
-    expect(mailsTitled(mounted, BOB, RESET_SUBJECT.en)).toEqual([])
+    expect(await mailsTitled(mounted, NEW_EMAIL, RESET_SUBJECT.en)).toEqual([])
+    expect(await mailsTitled(mounted, BOB, RESET_SUBJECT.en)).toEqual([])
 
     // The old email kept its three reset mails.
     for (let n = 0; n < 3; n += 1) {
@@ -159,7 +159,7 @@ describe('consoleRoutes: POST /console/accounts/:id/reset', () => {
 
     await vi.waitFor(() => expect(asked(BOB)).toBe(1))
     expect(asked(bob.identity)).toBe(1)
-    expect(mailsTitled(mounted, BOB, RESET_SUBJECT.en)).toEqual([])
+    expect(await mailsTitled(mounted, BOB, RESET_SUBJECT.en)).toEqual([])
 
     release()
 
@@ -254,7 +254,7 @@ describe('consoleRoutes: POST /console/accounts/:id/verification', () => {
       body: { code: 'verified-before' },
       retryAfter: null,
     })
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 
   it('takes three verification mails of an email within a quarter of an hour; the fourth answers 429 rate-limited and sends nothing', async () => {
@@ -271,7 +271,7 @@ describe('consoleRoutes: POST /console/accounts/:id/verification', () => {
       body: { code: 'rate-limited' },
       retryAfter: '900',
     })
-    expect(mailsTitled(mounted, BOB, VERIFY_SUBJECT)).toHaveLength(4)
+    expect(await mailsTitled(mounted, BOB, VERIFY_SUBJECT)).toHaveLength(4)
   }, 15_000)
 
   it.each([
@@ -335,7 +335,8 @@ describe("consoleRoutes: an operator's reset and verification mails", () => {
       release()
 
       expect(await acting).toMatchObject({ status: 404, body: { code: 'account-gone' } })
-      expect(mounted.outbox.to(BOB)).toHaveLength(1)
+      // The teardown took the job of the account's verification mail, and nothing was queued.
+      expect(await mounted.outbox.to(BOB)).toEqual([])
     },
   )
 

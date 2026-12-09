@@ -252,8 +252,12 @@ again.
 
 Better Auth signs its verification token with the auth secret (an HS256 token naming the email
 alone) and hands it, with the account, to `verificationMailer` (`verification-mail.ts`), its
-`sendVerificationEmail`, which starts the mail and returns at once: the request that asked for a
-mail never waits for it. The mail links to the front's own screen,
+`sendVerificationEmail`, which queues the mail for the worker (`MailQueue`) and returns at once:
+the request that asked for a mail never waits for it. A sign-up calls it inside Better Auth's
+transaction, so the mail is queued from the hook Better Auth runs once that transaction ended
+(`queueAfterTransactionHook`), never before the account it goes to committed; the worker sends it
+only while Better Auth's token is unexpired (its own expiry, read when the mail is queued) and the
+account still has the email, unverified. The mail links to the front's own screen,
 `user.verify-email` at `<GATEWAY_PUBLIC_URL>` with `?token=…` (`verificationLink`, `VERIFY_EMAIL_PATH`), never to
 Better Auth's own verifying URL. The link's token is the gateway's own
 (`account-links/verification-token.ts`): it names the account the mail goes to beside Better
@@ -355,8 +359,9 @@ is spent), then, in the account's turn by the email in lower case, asks Better A
 (`AccountPasswords.requestReset`): for an email that has an account, it keeps a link in
 `verification` (`reset-password:<token>`, the identity's key as its value, an hour of life,
 `RESET_LINK_LIFETIME_S`) and calls `resetMailer` (`reset-mail.ts`), which ends the account's
-earlier links first, so only the newest works, then starts the reset mail to the front's
-`user.reset-password` with `?token=…` (`AccountMails.resetPassword`). Every request it took answers 202 with
+earlier links first, so only the newest works, then queues the reset mail to the front's
+`user.reset-password` with `?token=…` (`AccountMails.resetPassword`), which the worker sends only
+while that link is still kept and unexpired. Every request it took answers 202 with
 no body, no sooner than `RESET_REQUEST_FLOOR_MS` (800 ms) after it began, alike for any email; one
 whose email is not an email answers 400. `POST /auth/reset-password` `{ token, password }` takes
 one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first, refused or not (429), then answers 400
@@ -375,8 +380,9 @@ not yet (only that mailbox got the link; Better Auth's `emailVerified` is what a
 the account signs in from then on, its first sign-in carrying `start`), deletes its pending
 change of email and ends its pending two-factor challenges: all of them or none, so a failure (500 `internal`) leaves the password, the link, the
 sessions and the pending change as they were. Once it committed, the account's sockets close with
-4002 (`CLOSE.passwordChanged`, `signed out because the password changed`) and the notice of a
-changed password starts (`afterPasswordChange`): 200 `{ signedOut }`, and nothing is signed in.
+4002 (`CLOSE.passwordChanged`, `signed out because the password changed`) (`afterPasswordChange`);
+the notice of a changed password (`AccountMails.passwordChangedJob`) was queued for the worker in
+the reset's transaction, so it goes out with the reset or not at all: 200 `{ signedOut }`, and nothing is signed in.
 `signedOut` is true when the session the request carries (its token and `X-Perch-Device`, read as
 the device routes read them, in the turn and before the reset ends it) was the account's, and
 false for another account's, a dead one or none, so a device signed in to the account signs out
@@ -385,7 +391,8 @@ nothing changed.
 A sign-in takes no turn of the account, so it runs alike, and as soon, whether its email has an
 account and whatever work of that account is under way (`auth-handler/sign-in.ts`). It reads the
 email's account and the hash of its password before Better Auth checks the password
-(`AccountPasswords.credentialOf`, the same read for an email that has no account) and again once
+(`AccountPasswords.credentialOf`, the same read for an email that has no account, each row of the
+account found through its identity index) and again once
 Better Auth wrote the session, and the sign-in stands only when both reads found the very account
 Better Auth signed in (its answer's `user.id`), with a password, the same one
 (`signInStands`). Otherwise (a reset or a change gave the account a new password, or
@@ -603,7 +610,8 @@ was checked, and sets the new password, ends every other session of the account,
 the pending change of its email and its pending two-factor challenges: all of them or none (500
 `internal` with nothing changed).
 Once it committed, the sockets of the devices whose session it ended close with 4002, the
-caller's own session and sockets staying, and the notice starts: 204 with no body. Better Auth's
+caller's own session and sockets staying: 204 with no body. The notice of a changed password was
+queued for the worker in the change's transaction. Better Auth's
 `/change-password` is not used: it sets the password apart from the endings.
 
 A signed-in device asks to change its email with `POST /auth/change-email` `{ email, password }`,
@@ -620,8 +628,9 @@ being checked, and a right one giving its place back and forgetting none of the 
 earlier pending change then ends; when no account has the
 new email (the account's own counts as taken), a new change
 is kept (`EmailChanges.ask`: one row per identity in `verification`, `change-email:<identity
-key>`, a random `jti` as its value) and the mail to the new email starts, its link the front's
-`user.confirm-email` with `?token=…` (`AccountMails.confirmEmail`). The token is a JWT naming the identity,
+key>`, a random `jti` as its value) and the mail to the new email is queued, its link the front's
+`user.confirm-email` with `?token=…` (`AccountMails.confirmEmail`), which the worker sends only
+while that change is still pending under its `jti`, unexpired. The token is a JWT naming the identity,
 its email and the new one, the `jti` and when it was asked, signed with a key derived from the
 auth secret (`account-links/change-token.ts`), so Better Auth's verification never takes it for
 one of its own, nor the gateway one of Better Auth's for it. Both answer 202 with no body, no
@@ -643,9 +652,9 @@ by a newer one, or ended by a change of the password), when the account's email 
 when the new email has got an account meanwhile. The new email is verified because its link was
 opened from its mailbox: an account whose own email never was (a change an operator asked for,
 `src/console/README.md`) signs in with the new one from then on, and its first sign-in starts it.
-Once it changed, the notice of a changed email
-starts to the old email, written from the old email, the account's name and language alone
-(`AccountMails.emailChanged`), and it answers 200 `{ identity, email }`, the account whose email
+The notice of a changed email to the old email, written from the old email, the account's name and
+language alone (`AccountMails.emailChangedJob`), is queued for the worker in the move's transaction,
+so it goes out with the move or not at all; once it changed, it answers 200 `{ identity, email }`, the account whose email
 changed and its new email. Sessions stay: a session's caller reads the account's email afresh,
 so every device's next call and hello sees the new one. Every device shows the `email` of the
 profile in the identity's private region, which the devices create but never change, so the
@@ -693,8 +702,9 @@ failures). An account that is the only admin of a ready
 organisation with other members answers 409 `last-admin` and gets no mail. Any other keeps its
 deletion as the pending one (`AccountDeletions.ask`: one row per identity in `verification`,
 `delete-account:<identity key>`, replacing an earlier one), and the mail to the account's own
-email starts in its language, its link the front's `user.delete-account` with `?token=…`
-(`AccountMails.deleteAccount`): 202 with no body. The request has no floor: it concerns the
+email, in its language, its link the front's `user.delete-account` with `?token=…`
+(`AccountMails.deleteAccountJob`), is queued for the worker in that same step, which sends it
+only while that deletion is still pending: 202 with no body. The request has no floor: it concerns the
 caller's own account, and its answer tells nothing of others. The link only opens a page; the
 account goes on the press of that page's button, `POST /auth/delete-account` `{ token }`, with no
 session needed. It takes one of its address's attempts at that link (`ADDRESS_LINK_ATTEMPTS`) first (429), then answers
@@ -723,8 +733,10 @@ went, every socket of the account closes with 4001 once more: a sign-in takes no
 account, so a device can sign in while the departure runs and say hello before the rows go; the
 second close ends its socket, and the registry's epoch it moves refuses a hello still under way
 (one that starts later reads no session).
-The notice of a deleted account then starts to the email it had (`AccountMails.accountDeleted`),
-and it answers 200 `{ identity }`, so the page can tell whether its device was signed in to the
+The notice of a deleted account to the email it had (`AccountMails.accountDeletedJob`, drafted
+from whom was read while the account existed) is queued for the worker in the teardown's
+transaction, which removes every job about the account with its rows; then it answers 200
+`{ identity }`, so the page can tell whether its device was signed in to the
 deleted account. A failure of the gateway answers 500 `internal`. Better Auth's own deletion of a
 user (`/delete-user`) stays off and out of reach.
 
@@ -1154,8 +1166,9 @@ its challenge cookie carried by the device as `challenge`.
   free to sign up again, and Better Auth's `/delete-user` out of reach;
   `account-links/reset-links.spec.ts`,
   `account-links/email-changes.spec.ts`, `account-links/account-deletions.spec.ts`,
-  `account-links/deletion-token.spec.ts`, `account-mails.spec.ts`, `account-passwords.spec.ts`,
-  `account-teardown.spec.ts` (every row of an account removed in one transaction and none of
+  `account-links/deletion-token.spec.ts`, `account-mails.spec.ts`, `account-passwords.spec.ts`
+  (a sign-in's credential row, profile and settings read through their identity indexes, as
+  `EXPLAIN` shows), `account-teardown.spec.ts` (every row of an account removed in one transaction and none of
   another's, its second factor, passkeys and pending challenges included, a second removal changing nothing, a membership refusing it, the addressee),
   `reset-mail.spec.ts`, `profile-emails.spec.ts` (the profile read through its identity index, as
   `EXPLAIN` shows), `auth-instance.spec.ts`, `auth-log.spec.ts`,

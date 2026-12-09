@@ -6,11 +6,13 @@ export {
   AccountDeletions,
   type AccountDeletionsOptions,
   DELETION_LINK_LIFETIME_MS,
+  type DeletionLink,
   type DeletionRead,
 } from './account-deletions'
 export type { ChangeClaims } from './change-token'
 export type { DeletionClaims } from './deletion-token'
 export {
+  type ChangeLink,
   type ChangeRead,
   CONFIRMATION_LINK_LIFETIME_MS,
   EmailChanges,

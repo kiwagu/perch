@@ -11,6 +11,7 @@ import { idSchemas } from '@workspace/ids'
 import { type ManualClock, manualClock } from '@workspace/replica/testing'
 
 import { DIRECTORY, NAMESPACE } from '../../config'
+import { MailQueue } from '../../mail'
 import { linkToken, Outbox } from '../../mail/__fixtures__/outbox'
 import { AccountDeletions, EmailChanges, ResetLinks, verificationClaims } from '../account-links'
 import { AccountMails } from '../account-mails'
@@ -58,6 +59,8 @@ export interface OpenedAuth {
   readonly clock: ManualClock
   /** Where the instance's mails go, oldest first. */
   readonly outbox: Outbox
+  /** Where the instance queues its mails for the worker. */
+  readonly queue: MailQueue
   /** What the instance logged, oldest first: Better Auth's errors and the mails that did not go out. */
   readonly logs: AuthLogLine[]
   close(): Promise<void>
@@ -80,13 +83,16 @@ const SESSIONS = new WeakMap<AuthInstance, AuthSessions>()
 export async function openAuth(options: OpenAuthOptions = {}): Promise<OpenedAuth> {
   const local = (await openTestDb({ namespace: NAMESPACE, database: DIRECTORY }))._unsafeUnwrap()
   const clock = manualClock(CLOCK_START)
-  const outbox = new Outbox()
+  const outbox = new Outbox(local)
   const logs: AuthLogLine[] = []
   const log: AuthLog = {
     error: ({ code }, message) => logs.push({ level: 'error', code, message }),
     warn: ({ code }, message) => logs.push({ level: 'warn', code, message }),
   }
   const directory = options.directory?.(local) ?? local
+  // The mails are queued through the instance's own way to the directory, so a test that holds or
+  // fails its queries holds or fails the queuing too; the outbox reads them from the directory.
+  const queue = new MailQueue({ directory, clock, log })
   const auth = createAuthInstance({
     local: directory,
     secret: AUTH_SECRET,
@@ -94,14 +100,27 @@ export async function openAuth(options: OpenAuthOptions = {}): Promise<OpenedAut
     trustedOrigins: [ORIGIN],
     clock,
     publicUrl: ORIGIN,
-    mail: outbox,
+    queue,
     log,
   })
 
   OUTBOXES.set(auth, outbox)
   SESSIONS.set(auth, new AuthSessions({ auth, directory: local, clock, secret: AUTH_SECRET }))
 
-  return { auth, local, directory, log, clock, outbox, logs, close: () => local.close() }
+  return {
+    auth,
+    local,
+    directory,
+    log,
+    clock,
+    outbox,
+    queue,
+    logs,
+    close: async () => {
+      await queue.drained()
+      await local.close()
+    },
+  }
 }
 
 /**
@@ -128,7 +147,7 @@ export function accountServicesOf(opened: OpenedAuth) {
       clock: opened.clock,
     }),
     mails: new AccountMails({
-      mail: opened.outbox,
+      queue: opened.queue,
       directory: opened.local,
       publicUrl: ORIGIN,
       log: opened.log,
@@ -203,7 +222,7 @@ export async function signUpOn(
   } = {},
 ): Promise<{ token: string; user: { id: string; email: string } }> {
   const outbox = outboxOf(auth)
-  const seen = outbox.to(email).length
+  const seen = (await outbox.to(email)).length
 
   await auth.api.signUpEmail({
     body: {

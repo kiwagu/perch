@@ -12,6 +12,7 @@
     "load": "bun scripts/load/ws-clients.ts"
   },
   "dependencies": {
+    "@better-auth/core": "catalog:",
     "@better-auth/passkey": "catalog:",
     "@better-auth/utils": "catalog:",
     "@workspace/data": "workspace:*",
@@ -19,13 +20,14 @@
     "@workspace/email": "workspace:*",
     "@workspace/i18n": "workspace:*",
     "@workspace/ids": "workspace:*",
+    "@workspace/jobs": "workspace:*",
     "@workspace/kernel": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/notifications": "workspace:*",
     "@workspace/replica": "workspace:*",
     "@workspace/zod": "workspace:*",
     "better-auth": "catalog:",
     "neverthrow": "catalog:",
-    "nodemailer": "catalog:",
     "ts-pattern": "catalog:"
   },
   "devDependencies": {

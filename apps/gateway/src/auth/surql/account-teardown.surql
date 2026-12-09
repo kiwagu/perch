@@ -5,13 +5,16 @@
 -- challenges with the rows counting their codes (`fn::two_factor_challenges_end`), its passkeys'
 -- pending registrations (whose JSON value names the identity as `userData.id`), its second factor,
 -- its passkeys, its profile and settings, and the server's copy of its private region $region
--- (head, snapshots, update log, projected records, bound peers). A failure of any of these leaves
--- all of them undone. An identity that
+-- (head, snapshots, update log, projected records, bound peers), and every job about it, whatever
+-- its status (`job.identity`); while the identity was there, the job of the notice of its deletion
+-- $job is queued with them (`fn::job_enqueue`; it names no identity, so it outlives the removal).
+-- A failure of any of these leaves all of them undone. An identity that
 -- still has a membership is refused with nothing deleted: memberships, organisations and their
 -- databases go with the account's departure from its organisations, before this runs. What is
 -- gone already deletes nothing, so a second run changes nothing.
 BEGIN TRANSACTION;
 LET $record = type::record('identity', $identity);
+LET $present = record::exists($record);
 IF array::len((SELECT VALUE id FROM membership WHERE identity = $record LIMIT 1)) > 0 {
   THROW 'the identity still belongs to an organisation';
 };
@@ -39,5 +42,9 @@ DELETE _replica_snapshot WHERE region = $region RETURN NONE;
 DELETE _replica_update WHERE region = $region RETURN NONE;
 DELETE _replica_projected WHERE region = $region RETURN NONE;
 DELETE _replica_peer WHERE region = $region RETURN NONE;
+DELETE job WHERE identity = $identity RETURN NONE;
 DELETE $record RETURN NONE;
+IF $present {
+  fn::job_enqueue($job);
+};
 COMMIT TRANSACTION;

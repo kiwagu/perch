@@ -8,6 +8,12 @@ export {
   testIdFor,
 } from './derive'
 export { containersOf, ENTRY_KINDS, entryOf, inPartOf } from './entries'
+export {
+  type EntryCondition,
+  entityOfEntry,
+  type RowRulesOf,
+  rowFactsOf,
+} from './entry-condition'
 export { FIELD_STATES, type FieldState, STATEFUL_FIELD_KINDS } from './field-states'
 export {
   ANCHOR_PATTERN,
@@ -31,6 +37,7 @@ export {
   type PerchPageHelper,
   type RenderedAnchor,
   type RenderedPage,
+  ROW_ATTRIBUTE_PREFIX,
   SETTLED_STATE,
   type SettledState,
   type SettledValue,
@@ -49,8 +56,14 @@ export {
   SIZE_SELECT,
   searchKeysOf,
 } from './paging'
+export {
+  type EntityReadRule,
+  VISIBILITY_DEFAULT,
+  VISIBILITY_FIELD_VALUES,
+} from './read-rule'
 export { isListed, isRendered, listedBy, type RenderedAt, renderedAt } from './rendered'
 export { admits, admitsAllOf, GUEST, heldRoles, IDENTITY, sameAdmission } from './roles'
+export { settledStateSchema } from './settled-state'
 export { CONTRACT_VERSION } from './version'
 export { VISIBILITY_BASE_KIND, VISIBILITY_BUTTON, VISIBILITY_VALUES } from './visibility'
 export {

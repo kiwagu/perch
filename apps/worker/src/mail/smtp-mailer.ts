@@ -82,7 +82,10 @@ export class SmtpMailer implements MailPort {
   verify(): ResultAsync<void, MailError> {
     return ResultAsync.fromPromise(
       this.#transport.verify(),
-      (): MailError => ({ code: 'mail:UNREACHABLE', message: 'the mail server did not answer' }),
+      (): MailError => ({
+        code: 'mail:UNREACHABLE',
+        message: 'the mail server did not answer',
+      }),
     ).map(() => undefined)
   }
 

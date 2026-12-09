@@ -65,7 +65,11 @@ code and the tests follow; the checks hold them to the contract.
    `contract/REFERENCE.md#platform-actions-name-changes`). A platform action writes its
    `result` as outcome lines and each code with the condition it answers on; a rule several
    actions keep is an invariant of `platform.invariants`, named under its code by each of them
-   and never restated (`contract/REFERENCE.md#rule-action-outcomes`).
+   and never restated, and a rule the platform keeps by itself, which no action refuses by, is
+   one with `system: true` in place of a code, named by no action
+   (`contract/REFERENCE.md#rule-action-outcomes`). An entity delivered by rows declares who reads
+   its entries under `x-perch.read`: the organisation's roles, never `guest` or `identity` and
+   with no write grant needed, and a visible field (`contract/REFERENCE.md#rule-model`).
 3. **The name.** Follow the grammar of `contract/vocabulary.md`: the screen name, an optional
    segment for the part of the screen, then `<object>-<kind>` with a kind of "Kinds"
    (`organisation.invite.email-input`; `contract/REFERENCE.md#rule-anchor-grammar`). The name
@@ -74,14 +78,17 @@ code and the tests follow; the checks hold them to the contract.
 4. **The screen file.** Declare the anchor under the screen's `anchors`: its `kind`, a
    `description` (what the element is for, in 200 characters at most), its `binding` and, as
    they apply, its other keys: `codes`, `ranked`, `states`, `dataId` or `dataValue`, `derived`,
-   `roles` and `own` (each key's text is in `contract/REFERENCE.md#screen-anchors-name-binding`,
+   `roles`, `own` and `entry` (each key's text is in `contract/REFERENCE.md#screen-anchors-name-binding`,
    `contract/REFERENCE.md#screen-anchors-name-description`,
    `contract/REFERENCE.md#screen-anchors-name-codes`,
    `contract/REFERENCE.md#screen-anchors-name-ranked`,
    `contract/REFERENCE.md#screen-anchors-name-states`,
    `contract/REFERENCE.md#screen-anchors-name-derived`,
-   `contract/REFERENCE.md#screen-anchors-name-roles` and
-   `contract/REFERENCE.md#screen-anchors-name-own`). Add its events to the `flow` and the element
+   `contract/REFERENCE.md#screen-anchors-name-roles`,
+   `contract/REFERENCE.md#screen-anchors-name-own` and
+   `contract/REFERENCE.md#screen-anchors-name-entry`; a control or a badge an item shows by its
+   row's field is `entry`, never prose, `references/patterns.md`, "A control shown by its row's
+   field"). Add its events to the `flow` and the element
    to the `wireframe`. A new code, state or choice value goes into its table of the vocabulary in
    the same change: those tables are business, like the screen file.
    Leave out what the contract says elsewhere ("What a screen leaves out" in

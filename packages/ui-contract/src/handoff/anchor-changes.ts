@@ -74,6 +74,27 @@ const defsOf = (contract: Contract | undefined): Map<string, AnchorDef> =>
   )
 
 /**
+ * What `entriesOf` lists of each anchor either contract declares, as `<anchor> <entry>`, added and
+ * removed: an anchor added or removed whole shows each of its entries; one renamed is held under
+ * its new name.
+ */
+export function declaredChanges(
+  before: Contract | undefined,
+  after: Contract | undefined,
+  renamed: ReadonlyArray<{ from: string; to: string }>,
+  entriesOf: (def: AnchorDef) => readonly string[],
+): Change {
+  const to = new Map(renamed.map(({ from, to: name }) => [from, name]))
+  const listed = (defs: Iterable<[string, AnchorDef]>) =>
+    [...defs].flatMap(([anchor, def]) => entriesOf(def).map((entry) => `${anchor} ${entry}`))
+
+  return changeOf(
+    listed([...defsOf(before)].map(([anchor, def]) => [to.get(anchor) ?? anchor, def])),
+    listed(defsOf(after)),
+  )
+}
+
+/**
  * What `entriesOf` lists of each anchor both contracts hold, as `<anchor> <entry>` (or with
  * another separator), added and removed; an anchor renamed is held by both under its new name.
  */

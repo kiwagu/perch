@@ -308,6 +308,21 @@ describe('vocabularyProblems', () => {
   })
 })
 
+describe('the roles of a read rule', () => {
+  it('wants every role a read rule names to be a role of the contract', () => {
+    const contract = sampleContract()
+
+    Object.assign(contract.model.entities['thing'] ?? {}, {
+      owner: 'title',
+      read: { roles: ['member', 'nobody'] },
+    })
+
+    expect(printed(contract)).toEqual([
+      'contract/domain/model.schema.json:1: $defs.thing["x-perch"].read.roles[1]: "nobody" is not a role of the contract',
+    ])
+  })
+})
+
 describe('the questions before destructive actions', () => {
   const RULE = {
     where: 'app-shell.confirmation',

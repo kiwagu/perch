@@ -5,6 +5,18 @@ import { idSchemas } from '@workspace/ids'
 import { z } from '@workspace/zod'
 
 import type { ClaimedJob, ExpiredJob } from '../application/job-store.port'
+import type { JobDraft } from '../domain/job-draft.rule'
+
+/** A job's draft as a row of `job`: its id, kind, payload, key and run time, the shape every
+ * insert of a draft takes (`fn::job_enqueue` in a source's statement, the store's endings and
+ * seeds). A draft without a key leaves the key out. */
+export const jobDraftRow = (draft: JobDraft) => ({
+  id: draft.id,
+  kind: draft.kind,
+  payload: draft.payload,
+  run_at: draft.runAt,
+  ...(draft.key === undefined ? {} : { key: draft.key }),
+})
 
 /** Every field of `job` the store reads or writes: the table is there when it has them all. */
 export const JOB_FIELDS = [

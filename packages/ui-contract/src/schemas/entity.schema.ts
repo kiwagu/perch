@@ -30,6 +30,12 @@ export const entityFieldSchema = z
     type: z.string().optional().describe('The JSON Schema type of the field.'),
     description: z.string().optional().describe(DESCRIPTION_PURPOSES.field),
     enum: z.array(z.unknown()).optional().describe('The values the field takes.'),
+    default: z
+      .unknown()
+      .optional()
+      .describe(
+        "The value a new entry takes when its create sets none; the schema's DEFAULT says the same.",
+      ),
     'x-perch': fieldPerchSchema.optional(),
   })
   .describe('One field of the entity, a JSON Schema.')
@@ -65,11 +71,38 @@ const entityPerchSchema = z
       .record(roleSchema, z.record(z.string(), z.enum(['any', 'own'])))
       .optional()
       .describe('Per role, per operation: on any entry or only on its own.'),
+    read: z
+      .strictObject({
+        roles: z
+          .array(roleSchema)
+          .describe(
+            "The organisation's roles whose members read every entry; no write grant needed, and never guest or identity.",
+          ),
+        visibleBy: fieldNameSchema
+          .optional()
+          .describe(
+            'A field of the entity, a string of private and organisation, private by default: every member reads the entries where it is organisation.',
+          ),
+      })
+      .optional()
+      .describe(
+        'Who reads the entries of a tenant entity delivered by rows, besides the owner, who manages its own. See the rule `model`.',
+      ),
     actions: z.record(z.string(), actionSchema).describe('The actions on the entity by name.'),
     unique: keysSchema.describe('The field sets that are unique.'),
     index: keysSchema.describe('The field sets that are indexed.'),
   })
   .describe('What the contract says about the entity beyond its shape.')
+
+/**
+ * What the settled check reads of an entity's `x-perch` to judge its rows: the owner field, the
+ * read rule and the abilities, as the entity schema declares them; its other keys pass.
+ */
+export const entityAccessSchema = z.looseObject({
+  owner: entityPerchSchema.shape.owner,
+  read: entityPerchSchema.shape.read,
+  can: entityPerchSchema.shape.can,
+})
 
 /** A field of type string, or one without a type whose enum values are all strings. */
 const isStringField = (field: z.output<typeof entityFieldSchema>): boolean =>

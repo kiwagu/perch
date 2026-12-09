@@ -14,6 +14,7 @@ test.describe('Open an email confirmation link in a browser signed in to another
     anotherAccount,
   }) => {
     // Two sign-ups each wait for the sync channel to come up.
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
     test.slow()
 
     const data = {

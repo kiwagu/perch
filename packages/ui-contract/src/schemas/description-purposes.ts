@@ -53,7 +53,7 @@ export const DESCRIPTION_PURPOSES = {
 export const BEHAVIOUR_PURPOSES = {
   outcome: `One outcome of the action: the plain success first, then each other outcome under its condition. A refusal is said by its code's condition. ${AT_MOST}`,
   condition: `When the action answers with the code, as the server judges it. A rule several actions keep is an invariant, named under the code with or instead of it. ${AT_MOST}`,
-  rule: `The rule, said once for every action that names it under the code it refuses with. ${AT_MOST}`,
+  rule: `The rule, said once for every action that names it under the code it refuses with, or for the platform that keeps it itself. ${AT_MOST}`,
 } as const
 
 /** What a text of a platform action's behaviour is: an outcome line, a condition or a rule. */

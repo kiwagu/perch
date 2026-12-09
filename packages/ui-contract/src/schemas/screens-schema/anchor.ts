@@ -174,6 +174,12 @@ export const anchorDefSchema = z
       .describe(
         'Shown to a member only on the entries the member owns: the anchor sits in an entry of a list, and shows on the entries the member owns alone. See the rule `own-entries`.',
       ),
+    entry: z
+      .record(z.string(), z.array(z.string()))
+      .optional()
+      .describe(
+        'Shown only on the entries whose row holds one of these values in each field named, a field of the entity its item names; with roles and own too. See the rule `entry-conditions`.',
+      ),
     holdsInput: z
       .boolean()
       .optional()

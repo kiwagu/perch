@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "bun --watch src/index.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "test": "bun --bun vitest run",
@@ -11,12 +12,15 @@
   },
   "dependencies": {
     "@workspace/data": "workspace:*",
+    "@workspace/email": "workspace:*",
     "@workspace/ids": "workspace:*",
     "@workspace/jobs": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/notifications": "workspace:*",
     "@workspace/replica": "workspace:*",
     "@workspace/zod": "workspace:*",
-    "neverthrow": "catalog:"
+    "neverthrow": "catalog:",
+    "nodemailer": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

@@ -260,7 +260,7 @@ export async function passkeySignIn(
 
 /** The token of the reset link mailed to `email` once a reset was asked for it from `from`. */
 export async function resetLinkOf(mounted: Mounted, from: string, email = ANN): Promise<string> {
-  const seen = mounted.outbox.to(email).length
+  const seen = (await mounted.outbox.to(email)).length
   const asked = await pastFloor(
     mounted.clock,
     mounted.route(postTo('/auth/request-password-reset', { email }), from),
@@ -282,7 +282,7 @@ export async function deletionLinkOf(
   from: string,
   email = ANN,
 ): Promise<string> {
-  const seen = mounted.outbox.to(email).length
+  const seen = (await mounted.outbox.to(email)).length
   const asked = await mounted.route(
     postTo('/auth/request-account-deletion', { password: PASSWORD }, sender),
     from,

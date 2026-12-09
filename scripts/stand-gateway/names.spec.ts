@@ -31,14 +31,23 @@ const GATEWAY_APPS = [
   ['e2e', 'gateway-e2e'],
 ] as const satisfies readonly (readonly [StandName, string])[]
 
-const STAND_KEYS = [
+/** The values each process is started from: the gateway's, and the worker's. */
+const GATEWAY_KEYS = [
   'surreal',
   'gateway',
   'front',
-  'smtp',
-  'mailFrom',
   'authSecret',
 ] as const satisfies readonly (keyof Stand)[]
+const WORKER_KEYS = ['surreal', 'smtp', 'mailFrom'] as const satisfies readonly (keyof Stand)[]
+
+/** The flag passing `key` of `stand`'s values, as the manifest writes it. */
+const flagOf = (stand: StandName, key: keyof Stand): string => {
+  const name = STAND_VARS[stand][key]
+  // The From carries spaces, so the shell gets it quoted.
+  const value = key === 'mailFrom' ? `'{{ ${name} }}'` : `{{ ${name} }}`
+
+  return `--${STAND_FLAGS[key]}=${value} `
+}
 
 const runOf = (app: string): string => manifest.apps[app]?.run ?? ''
 
@@ -71,13 +80,13 @@ describe("the manifest's gateway apps", () => {
   it.each(GATEWAY_APPS)(
     "pass the %s stand's values from the vars bun run dev reads for it",
     (stand, app) => {
-      for (const key of STAND_KEYS) {
-        const name = STAND_VARS[stand][key]
-        // The From carries spaces, so the shell gets it quoted.
-        const value = key === 'mailFrom' ? `'{{ ${name} }}'` : `{{ ${name} }}`
-
-        expect(runOf(app)).toContain(`--${STAND_FLAGS[key]}=${value} `)
+      for (const key of GATEWAY_KEYS) {
+        expect(runOf(app)).toContain(flagOf(stand, key))
       }
+
+      // The gateway knows no mail server: the worker sends the mails.
+      expect(runOf(app)).not.toContain(`--${STAND_FLAGS.smtp}=`)
+      expect(runOf(app)).not.toContain(`--${STAND_FLAGS.mailFrom}=`)
     },
   )
 })
@@ -90,11 +99,14 @@ const WORKER_APPS = [
 
 describe("the manifest's worker apps", () => {
   it.each(WORKER_APPS)(
-    "start the %s stand's worker through its launcher, on that stand's SurrealDB",
+    "start the %s stand's worker through its launcher, on that stand's SurrealDB and MailDev",
     (stand, app) => {
-      expect(runOf(app)).toBe(
-        `exec bun scripts/stand-worker/cli.ts --surreal={{ ${STAND_VARS[stand].surreal} }} -- bun apps/worker/src/index.ts`,
-      )
+      expect(runOf(app)).toStartWith('exec bun scripts/stand-worker/cli.ts ')
+      expect(runOf(app)).toEndWith(' -- bun apps/worker/src/index.ts')
+
+      for (const key of WORKER_KEYS) {
+        expect(runOf(app)).toContain(flagOf(stand, key))
+      }
     },
   )
 
