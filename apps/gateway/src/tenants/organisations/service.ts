@@ -162,7 +162,7 @@ export class Organisations {
               ),
             )
             // Told once the organisation's turn is free, still in the identity's.
-            .andThen(({ reconciled }) => this.#listeners.tell(identity).andThen(() => reconciled)),
+            .andThen(() => this.#listeners.tell(identity)),
         ),
       )
   }
@@ -189,12 +189,7 @@ export class Organisations {
               this.#rows.around(current, identity, () => this.#removal.remove(current, identity)),
             )
             // Told once the organisation's turn is free, still in the identity's.
-            .andThen(({ written: deleted, reconciled }) =>
-              this.#removal.tell(
-                identity,
-                deleted.andThen(() => reconciled),
-              ),
-            ),
+            .andThen((deleted) => this.#removal.tell(identity, deleted)),
         ),
       )
   }

@@ -7,13 +7,15 @@
  * its subscriptions without a frame (the membership list removes the tenant's database on its
  * devices); a member that stays, or one whose membership could not be read, is told its
  * subscription ended, `row-refused` with no command and the reason `not-subscribed`, and
- * subscribes again, so its rows are recomputed for the role it holds then. Every other subscription of the tenant gets the difference the directory's
- * committed state makes for it, as one unit.
+ * subscribes again, so its rows are recomputed for the role it holds then. Every other
+ * subscription of the tenant gets the difference the directory's committed state makes for it,
+ * as one unit; one whose difference could not be read is asked to subscribe again, so its
+ * inventory meets that state.
  */
 
 import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 
-import type { DataError } from '@workspace/data'
+import { type DataError, dataError } from '@workspace/data'
 
 import type { Clock } from '../../clock'
 import type { RegionRef } from '../../region-doc'
@@ -90,15 +92,32 @@ export function reconcileMember(
       const others = hub.subscriptions
         .ofRegion(region)
         .filter((subscription) => !subscription.fenced && subscription.identity !== identity)
+      const askAgain = (subscription: Subscription) => {
+        hub.subscriptions.drop(subscription.subscriber.id, region)
+        askToSubscribeAgain(hub, subscription)
+      }
 
       return ref === undefined || others.length === 0
         ? okAsync(undefined)
         : turn
             .members()
+            .orElse((error) => {
+              for (const subscription of others) {
+                askAgain(subscription)
+              }
+
+              return errAsync(error)
+            })
             .andThen((members) =>
-              ResultAsync.combine(
-                others.map((subscription) => catchUp(hub, ref, members, subscription)),
-              ),
+              ResultAsync.combineWithAllErrors(
+                others.map((subscription) =>
+                  catchUp(hub, ref, members, subscription).orElse((error) => {
+                    askAgain(subscription)
+
+                    return errAsync(error)
+                  }),
+                ),
+              ).mapErr(([first]) => first ?? dataError('data:QUERY_FAILED', 'a catch-up failed')),
             )
             .map(() => undefined)
     })

@@ -12,6 +12,7 @@ import {
   type OrganisationRefusalCode,
   refused,
 } from '../organisation-refusal'
+import { joinOf } from '../organisation-rows'
 
 import type { OrganisationAdmission } from './admission'
 import type { MembershipListeners } from './listeners'
@@ -79,15 +80,13 @@ export class InvitationAnswers {
                 .around(tenant, identity, () =>
                   this.#admission.accept(tenant, identity, { id, role }),
                 )
-                .map((done) => ({ ...done, key: tenant.key })),
+                .map((list) => ({ list, key: tenant.key })),
             ),
           )
-          // Told once the organisation's turn is free, still in the identity's.
-          .andThen(({ reconciled, key }) =>
-            this.#listeners
-              .tell(identity)
-              .andThen(() => reconciled)
-              .andThen(() => this.#lookup.joined(identity, key)),
+          // Told once the organisation's turn is free, still in the identity's; answered from
+          // what the admission committed, so no read after it fails the acceptance.
+          .andThen(({ list, key }) =>
+            this.#listeners.tell(identity).andThen(() => joinOf(identity, key, list)),
           ),
       ),
     )

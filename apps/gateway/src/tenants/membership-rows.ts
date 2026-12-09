@@ -3,13 +3,15 @@
  * fences the member's row subscriptions there before it writes, so nothing more is sent them,
  * then brings them to what the directory committed (closed when the membership ended, the rest of
  * the organisation's subscriptions given their losses first), whatever its writes answered, as a
- * write that failed partway leaves the directory as it left it. An organisation that goes whole
- * has its row subscriptions retired. None of these asks for a turn: the change already holds it.
+ * write that failed partway leaves the directory as it left it. The hub recovers a read of its
+ * own that failed there, so the change answers what its writes answered. An organisation that
+ * goes whole has its row subscriptions retired. None of these asks for a turn: the change already
+ * holds it.
  */
 
 import { type Result, ResultAsync } from 'neverthrow'
 
-import { type DataError, tenantRegionId } from '@workspace/data'
+import { tenantRegionId } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { RowHub, TenantTurn } from '@workspace/replica/server'
 
@@ -20,12 +22,6 @@ export type MembershipRowHub = Pick<RowHub, 'fenceMember' | 'reconcileMember' | 
 export interface ChangedTenant {
   readonly id: string
   readonly key: string
-}
-
-/** What a change's writes answered, and what bringing the row subscriptions in step answered. */
-export interface Reconciled<T> {
-  readonly written: T
-  readonly reconciled: Result<void, DataError>
 }
 
 export class MembershipRows {
@@ -40,22 +36,22 @@ export class MembershipRows {
 
   /**
    * Fences the row subscriptions of `identity` to `tenant`, runs `writes`, then reconciles them,
-   * whatever the writes answered. Answers the writes' failure, or their value with the
-   * reconcile's outcome, which the caller answers once its listeners were told.
+   * whatever the writes answered. Answers what the writes answered.
    */
   around<T, E>(
     tenant: ChangedTenant,
     identity: IdentityId,
     writes: () => ResultAsync<T, E>,
-  ): ResultAsync<Reconciled<T>, E> {
+  ): ResultAsync<T, E> {
     const region = tenantRegionId(tenant.key)
-    const run = async (): Promise<Result<Reconciled<T>, E>> => {
+    const run = async (): Promise<Result<T, E>> => {
       this.#hub.fenceMember(region, identity)
 
       const written = await writes()
-      const reconciled = await this.#hub.reconcileMember(this.#reads(tenant.id), region, identity)
 
-      return written.map((value) => ({ written: value, reconciled }))
+      await this.#hub.reconcileMember(this.#reads(tenant.id), region, identity)
+
+      return written
     }
 
     return new ResultAsync(run())

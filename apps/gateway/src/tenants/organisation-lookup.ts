@@ -15,13 +15,14 @@ import { type OrganisationError, refused } from './organisation-refusal'
 import {
   type IdentityRow,
   identityIdOf,
+  joinOf,
   keyOf,
-  type MembershipRow,
+  type MembershipListRow,
   reading,
   type Tenant,
   type TenantMembership,
   type TenantRow,
-  toMembership,
+  toMembershipList,
   toTenant,
 } from './organisation-rows'
 import identitiesByIdStatement from './surql/identities-by-id.surql'
@@ -71,34 +72,17 @@ export class OrganisationLookup {
   membershipsOf(identity: IdentityId): ResultAsync<MembershipList, DataError> {
     return reading(
       // The transaction answers its BEGIN and its two LETs before the list it returns.
-      this.#directory.db.query<
-        [unknown, unknown, unknown, { memberships: MembershipRow[]; revision: number }]
-      >(membershipsOfStatement, { identity: recordId('identity', identity) }),
+      this.#directory.db.query<[unknown, unknown, unknown, MembershipListRow]>(
+        membershipsOfStatement,
+        { identity: recordId('identity', identity) },
+      ),
       `could not read the memberships of ${identity}`,
-    ).map(([, , , list]) => ({
-      memberships: list.memberships.map(toMembership),
-      revision: list.revision,
-    }))
+    ).map(([, , , list]) => toMembershipList(list))
   }
 
-  /**
-   * What `identity`, which just joined the organisation `key`, is answered: its membership there
-   * and its whole list with their revision, read now. A list that no longer names the
-   * organisation fails as a read whose answer is not the one expected.
-   */
+  /** What `identity`, which just joined the organisation `key`, is answered, its list read now. */
   joined(identity: IdentityId, key: string): ResultAsync<MembershipJoin, DataError> {
-    return this.membershipsOf(identity).andThen((list) => {
-      const membership = list.memberships.find(({ tenant }) => tenant.key === key)
-
-      return membership
-        ? okAsync({ ...list, membership })
-        : errAsync(
-            dataError(
-              'data:QUERY_FAILED',
-              `${identity} joined ${key}, but its list does not name it`,
-            ),
-          )
-    })
+    return this.membershipsOf(identity).andThen((list) => joinOf(identity, key, list))
   }
 
   /** The directory's row of the organisation with `key`, if there is one. */

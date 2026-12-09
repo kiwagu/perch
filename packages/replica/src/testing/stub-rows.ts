@@ -196,7 +196,7 @@ export class StubRows {
       this.#hub.fenceMember(region, identity)
       change()
 
-      return this.#hub.reconcileMember(turn, region, identity)
+      return ResultAsync.fromSafePromise(this.#hub.reconcileMember(turn, region, identity))
     })
   }
 

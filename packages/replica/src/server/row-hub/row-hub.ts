@@ -138,14 +138,15 @@ export class RowHub {
   /**
    * In the tenant's turn a membership path holds, once the directory committed the change: ends
    * the fenced subscriptions of `identity` to `region` as its membership now stands, and brings
-   * every other subscription of the region to what the directory committed.
+   * every other subscription of the region to what the directory committed. A read that failed
+   * on the way is reported: each subscription it would have brought in step was asked to
+   * subscribe again, so the change it follows stands.
    */
-  reconcileMember(
-    turn: TenantTurn,
-    region: string,
-    identity: string,
-  ): ResultAsync<void, DataError> {
-    return reconcileMember(this.#membershipHub, turn, region, identity)
+  reconcileMember(turn: TenantTurn, region: string, identity: string): Promise<void> {
+    return reconcileMember(this.#membershipHub, turn, region, identity).match(
+      () => undefined,
+      (error) => this.#options.onError(error),
+    )
   }
 
   /** The tenant of `region` is gone: every subscription to it stops and goes, without a frame. */

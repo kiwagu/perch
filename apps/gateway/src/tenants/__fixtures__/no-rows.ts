@@ -9,7 +9,7 @@ import { type MembershipRowHub, MembershipRows } from '../membership-rows'
 
 export const noRows: MembershipRowHub = {
   fenceMember: () => {},
-  reconcileMember: () => okAsync(undefined),
+  reconcileMember: () => Promise.resolve(),
   retireTenant: () => {},
 }
 

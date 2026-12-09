@@ -55,21 +55,50 @@ function holdTellingOf(identity: string) {
   return { state, release: () => release() }
 }
 
-/** Fails the next read of one membership in the directory, as a directory gone for a moment does. */
-function failNextMemberRead(): void {
+/** How the directory's statements this spec fails begin. */
+const READS = {
+  member: '-- The membership identity $identity holds',
+  members: '-- Every membership of organisation $tenant',
+  list: '-- The organisations identity $identity belongs to',
+} as const
+
+/**
+ * Fails the next `count` runs of the directory statement `read` names, as a directory gone for a
+ * moment does, until the reads fail or the answered `restore` runs. The driver's method is
+ * shadowed on its instance: a vitest spy would wait on the lazy query it returns, so the query
+ * would run twice.
+ */
+function failNextReads(read: keyof typeof READS, count = 1): () => void {
   const { db } = base.root.local
-  const query = db.query.bind(db)
-  const failing = (text: string, bindings?: Record<string, unknown>) => {
-    if (text.startsWith('-- The membership identity $identity holds')) {
-      spy.mockRestore()
+  const query = db.query
+  const own = Object.getOwnPropertyDescriptor(db, 'query')
+  let left = count
+  const restore = () => {
+    left = 0
+
+    if (own === undefined) {
+      Reflect.deleteProperty(db, 'query')
+    } else {
+      Reflect.defineProperty(db, 'query', own)
+    }
+  }
+  const failing = (...args: unknown[]): unknown => {
+    if (left > 0 && typeof args[0] === 'string' && args[0].startsWith(READS[read])) {
+      left -= 1
+
+      if (left === 0) {
+        restore()
+      }
 
       return Promise.reject(new Error('the directory is down'))
     }
 
-    return query(text, bindings)
+    return Reflect.apply(query, db, args)
   }
-  // The driver's query is overloaded; the directory's reads call it with a text and bindings.
-  const spy = vi.spyOn(db, 'query').mockImplementation(failing as unknown as typeof db.query)
+
+  Reflect.defineProperty(db, 'query', { value: failing, configurable: true, writable: true })
+
+  return restore
 }
 
 describe('the membership paths and the row hub', () => {
@@ -147,9 +176,9 @@ describe('the membership paths and the row hub', () => {
     await subscribed(ann.device, ann.acme)
     await subscribed(bob.device, bob.acme)
 
-    failNextMemberRead()
+    failNextReads('member')
 
-    // The change committed; the failed read is still its answer.
+    // The change committed: the failed read of the row hub does not fail it.
     const changed = await base.root.organisations.setRole({
       actor: base.ann.identity.id,
       key: 'acme',
@@ -157,7 +186,7 @@ describe('the membership paths and the row hub', () => {
       role: CONTRACT_ROLES.member,
     })
 
-    expect(changed.isErr()).toBe(true)
+    expect(changed.isOk()).toBe(true)
 
     const ended = await bob.device.until(() =>
       bob.device.rows.find((message) => message.type === 'row-refused'),
@@ -206,6 +235,54 @@ describe('the membership paths and the row hub', () => {
       type: 'row-ack',
     })
   })
+
+  it.each([
+    ['the catch-up of another subscription', 'members', 1],
+    // The first read after the commit tells the identity's devices, and is told again later.
+    ['the list of its memberships', 'list', 2],
+  ] as const)(
+    "answers an acceptance whose read of %s failed after its commit with its join: the invitation is spent, and the new member reads the organisation's rows",
+    async (_, read, count) => {
+      await base.founded()
+      await memosIn('acme', base.ann.identity.id)
+
+      const ann = await stand.connect(base.ann)
+
+      await subscribed(ann.device, ann.acme)
+
+      const invitation = (
+        await base.root.organisations.invitations.invite({
+          actor: base.ann.identity.id,
+          key: 'acme',
+          email: base.cat.identity.email,
+          role: CONTRACT_ROLES.member,
+        })
+      )._unsafeUnwrap()
+      const accept = () =>
+        base.root.organisations.invitations.accept({
+          identity: base.cat.identity.id,
+          invitation: invitation.id,
+        })
+
+      const restore = failNextReads(read, count)
+      const accepted = await accept()
+
+      restore()
+      expect(accepted._unsafeUnwrap()).toMatchObject({
+        membership: { tenant: { key: 'acme' }, role: CONTRACT_ROLES.member },
+      })
+      expect((await accept())._unsafeUnwrapErr()).toEqual({
+        kind: 'refused',
+        code: 'invitation-gone',
+      })
+
+      const cat = await stand.connect(base.cat)
+
+      await subscribed(cat.device, cat.acme)
+
+      expect(upsertsOf(cat.device.rows)).toEqual([expect.objectContaining({ id: 'mmo_0' })])
+    },
+  )
 
   it.each([
     [

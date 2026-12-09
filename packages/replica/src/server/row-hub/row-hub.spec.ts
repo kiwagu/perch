@@ -973,7 +973,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
     members.set(ada.identity, demoted(ada))
     rows.fenceMember(region, ada.identity)
-    expect((await rows.reconcileMember(turn, region, ada.identity)).isOk()).toBe(true)
+    await rows.reconcileMember(turn, region, ada.identity)
     await settle()
 
     expect(after(a.sent, answered)).toEqual([
@@ -1063,7 +1063,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
     a.socket.state.mode = 'sent'
     a.drain()
-    expect((await rows.reconcileMember(turn, region, ada.identity)).isOk()).toBe(true)
+    await rows.reconcileMember(turn, region, ada.identity)
     await settle()
 
     expect(upsertsOf(a.sent)).toHaveLength(1)
@@ -1081,7 +1081,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
     members.delete(bob.identity)
     rows.fenceMember(region, bob.identity)
-    expect((await rows.reconcileMember(turn, region, bob.identity)).isOk()).toBe(true)
+    await rows.reconcileMember(turn, region, bob.identity)
     rows.command(a.socket, await annCreates('after'))
     await settle()
 
@@ -1121,13 +1121,29 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
     rows.fenceMember(region, bob.identity)
     lookupFails = true
-    expect((await rows.reconcileMember(turn, region, bob.identity)).isErr()).toBe(true)
+    await rows.reconcileMember(turn, region, bob.identity)
     await settle()
 
     expect(b.sent.at(-1)).toEqual(
       expect.objectContaining({ type: 'row-refused', sub: 'sub-1', reason: 'not-subscribed' }),
     )
     expect(rows.held(b.socket.id, region).size).toBe(0)
+    expect(failures).toEqual([expect.objectContaining({ code: 'data:QUERY_FAILED' })])
+  })
+
+  it('asks every other subscription to subscribe again when the roster of a reconcile could not be read, and reports it', async () => {
+    const { rows, a } = await annAndBob()
+
+    rows.fenceMember(region, bob.identity)
+    rosterFails = true
+    await rows.reconcileMember(turn, region, bob.identity)
+    await settle()
+
+    expect(a.sent.at(-1)).toEqual(
+      expect.objectContaining({ type: 'row-refused', sub: 'sub-1', reason: 'not-subscribed' }),
+    )
+    expect(rows.held(a.socket.id, region).size).toBe(0)
+    expect(failures).toEqual([expect.objectContaining({ code: 'data:QUERY_FAILED' })])
   })
 
   it('brings another connection to what the directory committed, a loss larger than a frame going as one unit', async () => {
@@ -1165,7 +1181,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
     members.delete(ada.identity)
     members.set(bob.identity, bob)
     rows.fenceMember(region, ada.identity)
-    expect((await rows.reconcileMember(turn, region, ada.identity)).isOk()).toBe(true)
+    await rows.reconcileMember(turn, region, ada.identity)
     await settle()
 
     const losses = framesOf(after(b.sent, answered)).filter((frame) => frame.type === 'rows')
@@ -1203,7 +1219,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
     const path = serial.inTurn('acme', (held) => {
       rows.fenceMember(region, bob.identity)
 
-      return rows.reconcileMember(held, region, bob.identity)
+      return ResultAsync.fromSafePromise(rows.reconcileMember(held, region, bob.identity))
     })
 
     // A step that asked for its own turn would never end, and the spec would time out.

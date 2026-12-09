@@ -1,13 +1,19 @@
 import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
-import { type DataError, type LocalDb, recordId } from '@workspace/data'
+import { type DataError, dataError, type LocalDb, recordId } from '@workspace/data'
 import { type IdentityId, membershipIdFactory } from '@workspace/ids'
-import type { TenantRole } from '@workspace/replica/protocol'
+import type { MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import type { PendingInvitation } from '../invitations'
 import type { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
-import { type Tenant, takenIn, writing } from '../organisation-rows'
+import {
+  isMembershipListRow,
+  type Tenant,
+  takenIn,
+  toMembershipList,
+  writing,
+} from '../organisation-rows'
 import invitationAcceptStatement from '../surql/invitation-accept.surql'
 import membershipAddStatement from '../surql/membership-add.surql'
 import type { TenantMembers } from '../tenant-members'
@@ -60,13 +66,14 @@ export class OrganisationAdmission {
    * then failed would leave a member without its row until an admin lists the members, the
    * invitation being spent. An identity that is a member already is refused `already-member`, once its member
    * row is written again with the role the directory holds (not the invitation's), and the
-   * invitation stays.
+   * invitation stays. Answers the identity's memberships as the transaction that admitted it
+   * left them, so nothing read after the commit can fail the admission.
    */
   accept(
     tenant: Tenant,
     identity: IdentityId,
     invitation: Pick<PendingInvitation, 'id' | 'role'>,
-  ): ResultAsync<void, OrganisationError> {
+  ): ResultAsync<MembershipList, OrganisationError> {
     return this.#lookup
       .roleOf(tenant, identity)
       .andThen((held) =>
@@ -74,7 +81,7 @@ export class OrganisationAdmission {
           ? this.#members
               .add(tenant.key, identity, invitation.role)
               .andThen(() => this.#joinAndSpend(tenant, identity, invitation))
-          : this.#alreadyMember(tenant, identity),
+          : this.#alreadyMember<MembershipList>(tenant, identity),
       )
   }
 
@@ -108,38 +115,52 @@ export class OrganisationAdmission {
 
   /**
    * The directory's membership of `identity` with the role of `invitation`, and the invitation
-   * spent, in one transaction; a membership it already has refuses it whole, once its member row
-   * is restored.
+   * spent, in one transaction, which answers the identity's memberships then; a membership it
+   * already has refuses it whole, once its member row is restored.
    */
   #joinAndSpend(
     tenant: Tenant,
     identity: IdentityId,
     invitation: Pick<PendingInvitation, 'id' | 'role'>,
-  ): ResultAsync<void, OrganisationError> {
-    return writing(
-      this.#directory.db
-        .query(invitationAcceptStatement, {
-          id: membershipIdFactory.create(),
-          identity: recordId('identity', identity),
-          tenant: recordId('tenant', tenant.id),
-          role: invitation.role,
-          invitation: invitation.id,
-        })
-        .retry(),
-      `could not add the membership of ${identity} in ${tenant.key} for its invitation`,
-    )
-      .map(() => undefined)
-      .orElse((error) =>
-        takenIn('membership_identity_tenant', error)
-          ? this.#alreadyMember(tenant, identity)
-          : errAsync(error),
+  ): ResultAsync<MembershipList, OrganisationError> {
+    return (
+      writing(
+        this.#directory.db
+          .query<unknown[]>(invitationAcceptStatement, {
+            id: membershipIdFactory.create(),
+            identity: recordId('identity', identity),
+            tenant: recordId('tenant', tenant.id),
+            role: invitation.role,
+            invitation: invitation.id,
+          })
+          .retry(),
+        `could not add the membership of ${identity} in ${tenant.key} for its invitation`,
       )
+        // The transaction's RETURN is the one answer that is a list of memberships.
+        .andThen((results) => {
+          const list = results.findLast(isMembershipListRow)
+
+          return list === undefined
+            ? errAsync(
+                dataError('data:QUERY_FAILED', `${identity} joined ${tenant.key}, no list came`),
+              )
+            : okAsync(toMembershipList(list))
+        })
+        .orElse((error) =>
+          takenIn('membership_identity_tenant', error)
+            ? this.#alreadyMember<MembershipList>(tenant, identity)
+            : errAsync(error),
+        )
+    )
   }
 
   /** Refuses `already-member`, once the member row of `identity` is written again as the directory has it. */
-  #alreadyMember(tenant: Tenant, identity: IdentityId): ResultAsync<void, OrganisationError> {
+  #alreadyMember<T = void>(
+    tenant: Tenant,
+    identity: IdentityId,
+  ): ResultAsync<T, OrganisationError> {
     return this.#restoreMember(tenant, identity).andThen(() =>
-      errAsync<void, OrganisationError>(refused('already-member')),
+      errAsync<T, OrganisationError>(refused('already-member')),
     )
   }
 

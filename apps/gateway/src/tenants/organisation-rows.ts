@@ -2,7 +2,13 @@ import { err, ok, type Result, ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError, fromDriverValue } from '@workspace/data'
 import { type IdentityId, identityIdFactory } from '@workspace/ids'
-import type { Membership, MembershipGeneration, TenantRole } from '@workspace/replica/protocol'
+import type {
+  Membership,
+  MembershipGeneration,
+  MembershipJoin,
+  MembershipList,
+  TenantRole,
+} from '@workspace/replica/protocol'
 
 /** A member of an organisation as its members see it: the identity, its email and its role. */
 export interface Member {
@@ -106,4 +112,43 @@ export function toMembership(row: MembershipRow): Membership {
     role: row.role,
     generation: { at: row.generation.at, id: String(fromDriverValue(row.generation.id)) },
   }
+}
+
+/** An identity's memberships with their revision, as a transaction of the directory returns them. */
+export interface MembershipListRow {
+  readonly memberships: readonly MembershipRow[]
+  readonly revision: number
+}
+
+/** Whether `value`, an answer of a transaction, is the memberships list it returns. */
+export function isMembershipListRow(value: unknown): value is MembershipListRow {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray(Reflect.get(value, 'memberships')) &&
+    typeof Reflect.get(value, 'revision') === 'number'
+  )
+}
+
+export function toMembershipList(row: MembershipListRow): MembershipList {
+  return { memberships: row.memberships.map(toMembership), revision: row.revision }
+}
+
+/**
+ * What `identity`, which just joined the organisation `key`, is answered from `list`: its
+ * membership there and the whole list. A list that does not name the organisation fails as a
+ * read whose answer is not the one expected.
+ */
+export function joinOf(
+  identity: IdentityId,
+  key: string,
+  list: MembershipList,
+): Result<MembershipJoin, DataError> {
+  const membership = list.memberships.find(({ tenant }) => tenant.key === key)
+
+  return membership
+    ? ok({ ...list, membership })
+    : err(
+        dataError('data:QUERY_FAILED', `${identity} joined ${key}, but its list does not name it`),
+      )
 }

@@ -213,20 +213,18 @@ export class AccountDeparture {
    * membership is what a run again finds, so it goes last.
    */
   #leaveTenant(identity: IdentityId, row: DepartingMembership): ResultAsync<void, DataError> {
-    return this.#rows
-      .around({ id: row.tenant, key: row.key }, identity, () =>
-        this.#members.remove(row.key, identity).andThen(() =>
-          writing(
-            this.#directory.db
-              .query(membershipRemoveStatement, {
-                identity: recordId('identity', identity),
-                tenant: recordId('tenant', row.tenant),
-              })
-              .retry(),
-            `could not remove the membership of ${identity} in ${row.key}`,
-          ).map(() => undefined),
-        ),
-      )
-      .andThen(({ reconciled }) => reconciled)
+    return this.#rows.around({ id: row.tenant, key: row.key }, identity, () =>
+      this.#members.remove(row.key, identity).andThen(() =>
+        writing(
+          this.#directory.db
+            .query(membershipRemoveStatement, {
+              identity: recordId('identity', identity),
+              tenant: recordId('tenant', row.tenant),
+            })
+            .retry(),
+          `could not remove the membership of ${identity} in ${row.key}`,
+        ).map(() => undefined),
+      ),
+    )
   }
 }
