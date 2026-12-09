@@ -5,7 +5,7 @@ import type { BusError } from '@workspace/cqrs'
 import type { Command } from '@workspace/data'
 import { FakeShapeRunner } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { identityIdFactory, idSchemas, noteIdFactory } from '@workspace/ids'
+import { identityIdFactory, idSchemas, isBoundId, noteIdFactory } from '@workspace/ids'
 import {
   type Ability,
   CONTRACT_ROLES,
@@ -14,7 +14,7 @@ import {
   NO_ABILITY,
 } from '@workspace/kernel'
 
-import type { CommandsPort } from '../../../platform/commands.port'
+import type { CommandsPort, ExecuteOptions } from '../../../platform/commands.port'
 import {
   type OrganisationResult,
   organisationCommands,
@@ -26,9 +26,16 @@ import { NotesService } from './notes.service'
 /** Records the commands it is asked to run and runs none. */
 class RecordingCommands implements CommandsPort {
   readonly calls: Array<{ readonly id: string; readonly params: unknown }> = []
+  /** The options each call carried, in order. */
+  readonly options: Array<ExecuteOptions | undefined> = []
 
-  execute<Params>(command: Command<Params>, params: Params): ResultAsync<void, BusError> {
+  execute<Params>(
+    command: Command<Params>,
+    params: Params,
+    options?: ExecuteOptions,
+  ): ResultAsync<void, BusError> {
     this.calls.push({ id: command.id, params })
+    this.options.push(options)
 
     return okAsync(undefined)
   }
@@ -88,7 +95,7 @@ describe('NotesService', () => {
     expect(runner.watching(organisationShape)).toBe(0)
   })
 
-  it('adds a note under a new id, by the identity that writes it, with its text trimmed', async () => {
+  it('adds a note under a new id bound to the identity that writes it, by the seed its create carries, with its text trimmed', async () => {
     expect((await notes.add({ author: ann, text: '  Hello all  ' })).isOk()).toBe(true)
 
     const [call, ...others] = commands.calls
@@ -99,6 +106,10 @@ describe('NotesService', () => {
     expect(id).toBe('organisation.organisation.createNote')
     expect(idSchemas.note.schema.safeParse(noteId).success).toBe(true)
     expect(rest).toEqual({ author: ann, text: 'Hello all' })
+
+    const seed = commands.options[0]?.seed ?? expect.unreachable('the seed of the create')
+
+    expect(await isBoundId(noteId, 'nte', ann, seed)).toBe(true)
   })
 
   it('refuses a blank or too long note before any command runs', async () => {

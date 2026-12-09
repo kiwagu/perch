@@ -115,16 +115,17 @@ function seedClient(
   }
 
   const settle = (): ResultAsync<void, SeedError> => {
-    const sync = services.space()?.sync
+    const space = services.space()
 
-    if (!sync) {
+    if (!space?.sync) {
       return errAsync(
         dataError('data:SYNC_STOPPED', 'the seed client does not lead the sync of its identity'),
       )
     }
 
+    // The regions and the rows of every organisation: each sent and acknowledged.
     return reported(
-      ResultAsync.fromPromise(sync.settled(SETTLE_MS), (cause) =>
+      ResultAsync.fromPromise(space.settled(SETTLE_MS), (cause) =>
         dataError(
           'data:SYNC_STOPPED',
           `the gateway did not answer and acknowledge within ${SETTLE_MS / 1000} s`,

@@ -19,6 +19,7 @@ import {
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { privateRegionId, RegionDoc, replaceRegionDoc } from '@workspace/replica'
 import type { ClientMessage, Membership, MembershipGeneration } from '@workspace/replica/protocol'
+import type { RowTransport } from '@workspace/replica/rows'
 import { leadership, lockName, type SyncTransport, syncHints } from '@workspace/replica/sync'
 import {
   FakeHintChannel,
@@ -206,8 +207,13 @@ function inventory(keys: readonly string[] = []): TenantDatabaseInventory & {
  * Passes everything through to `transport`, keeping what the device sent: what the transport
  * took, not a message it refused while the channel was not up yet.
  */
-function recording(transport: SyncTransport, sent: ClientMessage[]): SyncTransport {
+function recording(
+  transport: SyncTransport & RowTransport,
+  sent: ClientMessage[],
+): SyncTransport & RowTransport {
   return {
+    sendRow: (message) => transport.sendRow(message),
+    onRowMessage: (listener) => transport.onRowMessage(listener),
     start: () => transport.start(),
     stop: () => transport.stop(),
     reconnect: () => transport.reconnect(),
@@ -281,6 +287,7 @@ async function openTab(
         return transport
       },
       leadership: browser.locks ? leadership(browser.locks, lockName(ann.id)) : undefined,
+      locks: new FakeLocks(),
       hints: syncHints(new FakeHintChannel(browser.bus)),
       clock: gateway.clock,
       onState: (state) => states.push(state),
@@ -343,6 +350,7 @@ async function openSpace(
         return recording(transport, mine)
       },
       leadership: leadership(new FakeLocks(), lockName(ann.id)),
+      locks: new FakeLocks(),
       hints: syncHints(undefined),
       clock: gateway.clock,
       onState: () => {},
@@ -471,6 +479,7 @@ describe('openIdentitySpace', () => {
         schema: replicaSchema,
         transport: () => gateway.stub.transport(ann.id),
         leadership: leadership(new FakeLocks(), lockName(ann.id)),
+        locks: new FakeLocks(),
         hints: syncHints(undefined),
         clock: gateway.clock,
         onState: () => {},
@@ -723,6 +732,7 @@ describe('openIdentitySpace', () => {
         schema: replicaSchema,
         transport: () => gateway.stub.transport(ann.id),
         leadership: leadership(new FakeLocks(), lockName(ann.id)),
+        locks: new FakeLocks(),
         hints: syncHints(undefined),
         clock: gateway.clock,
         onState: () => {},

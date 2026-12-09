@@ -1,9 +1,9 @@
-import { err, errAsync, ok, okAsync, type Result, type ResultAsync } from 'neverthrow'
+import { err, errAsync, ok, okAsync, type Result, ResultAsync } from 'neverthrow'
 
 import type { BusError } from '@workspace/cqrs'
 import type { Command, DataError, Shape, ShapeRunnerPort } from '@workspace/data'
 import { token } from '@workspace/di'
-import { type IdentityId, type NoteId, noteIdFactory } from '@workspace/ids'
+import { boundIds, type IdentityId, type NoteId } from '@workspace/ids'
 import type { Ability } from '@workspace/kernel'
 
 import type { CommandsPort } from '../../../platform/commands.port'
@@ -75,13 +75,18 @@ export class NotesService {
       ? ok(input.text)
       : err(forbidden)
 
-    return allowed.andThen(noteText).asyncAndThen((text) =>
-      this.commands.execute(this.model.commands.createNote, {
-        id: noteIdFactory.create(),
-        author: input.author,
-        text,
-      }),
-    )
+    // The id is bound to its author by a seed the create carries, which the gateway checks.
+    return allowed
+      .andThen(noteText)
+      .asyncAndThen((text) =>
+        ResultAsync.fromSafePromise(boundIds.note.allocate(input.author)).andThen(({ id, seed }) =>
+          this.commands.execute(
+            this.model.commands.createNote,
+            { id, author: input.author, text },
+            { seed },
+          ),
+        ),
+      )
   }
 
   edit(input: { readonly id: NoteId; readonly text: string }): ResultAsync<void, BusError> {

@@ -7,6 +7,8 @@ import { replicaSchema } from '@workspace/database/replica-schema'
 import { type IdentityId, identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership } from '@workspace/replica/protocol'
+import { tabPeers } from '@workspace/replica/rows'
+import { FakeLocks } from '@workspace/replica/testing'
 
 import { createSettings, settingsIdOf, settingsShape } from './__fixtures__/organisation-settings'
 import { openTenantSpace, type TenantSpace, TenantSpaces } from './tenant-space'
@@ -62,6 +64,9 @@ async function openTenants(
         deleteLocal: () => okAsync(undefined),
         inventory: { generationOf: () => undefined, record: () => {} },
         schema: replicaSchema,
+        locks: new FakeLocks(),
+        peers: tabPeers(),
+        onRowsWritten: () => {},
         onError: (error) => errors.push(error),
       },
       memberships,
@@ -83,8 +88,12 @@ describe('openTenantSpace', () => {
     const tenant: TenantSpace = (
       await openTenantSpace({
         key: 'acme',
+        identity: 'idn_ann',
         openLocal: () => okAsync(local),
         schema: replicaSchema,
+        locks: new FakeLocks(),
+        peers: tabPeers(),
+        onRowsWritten: () => {},
         onError: (error) => expect.unreachable(error.message),
       })
     )._unsafeUnwrap()
@@ -116,8 +125,12 @@ describe('openTenantSpace', () => {
 
     const opened = await openTenantSpace({
       key: 'acme',
+      identity: 'idn_ann',
       openLocal: () => okAsync(broken),
       schema: replicaSchema,
+      locks: new FakeLocks(),
+      peers: tabPeers(),
+      onRowsWritten: () => {},
       onError: () => {},
     })
 

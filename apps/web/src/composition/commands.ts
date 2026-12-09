@@ -31,7 +31,7 @@ export interface CommandBusOptions {
 
 type RunCommand = Message<
   'command.run',
-  { readonly command: Command<unknown>; readonly params: unknown }
+  { readonly command: Command<unknown>; readonly params: unknown; readonly seed?: string }
 >
 
 const toBusError = (error: DataError): BusError => ({ code: error.code, message: error.message })
@@ -97,6 +97,7 @@ export function createCommandBus(options: CommandBusOptions): CommandsPort {
         .run(payload.command, payload.params, {
           actorId: context.actorId,
           correlationId: context.correlationId,
+          ...(payload.seed === undefined ? {} : { seed: payload.seed }),
         })
         .mapErr(toBusError)
         .andThen(() =>
@@ -121,10 +122,17 @@ export function createCommandBus(options: CommandBusOptions): CommandsPort {
   ])
 
   return {
-    execute: (command, params) =>
+    execute: (command, params, execution = {}) =>
       bus
         .execute(
-          { type: 'command.run', payload: { command: command as Command<unknown>, params } },
+          {
+            type: 'command.run',
+            payload: {
+              command: command as Command<unknown>,
+              params,
+              ...(execution.seed === undefined ? {} : { seed: execution.seed }),
+            },
+          },
           {
             actorId: options.session.current()?.id ?? 'anonymous',
             deviceId: options.deviceId,

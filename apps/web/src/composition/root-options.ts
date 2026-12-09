@@ -5,6 +5,7 @@ import type { ResultAsync } from 'neverthrow'
 import type { DataError, LocalDb } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { Clock } from '@workspace/replica'
+import type { RowTransport } from '@workspace/replica/rows'
 import type { LockManagerLike, SyncHints, SyncTransport } from '@workspace/replica/sync'
 
 import type { AccountsPort } from '../platform/accounts.port'
@@ -62,7 +63,7 @@ export interface AppRootOptions {
   /** The clipboard of the device, which an invitation's link is copied to. */
   readonly clipboard: ClipboardPort
   /** The channel to the gateway for the tab that leads an identity's sync. */
-  readonly transport: (context: TransportContext) => SyncTransport
+  readonly transport: (context: TransportContext) => SyncTransport & RowTransport
   /**
    * The browser's Web Locks: one tab per identity leads its sync, and a sign-out waits for the
    * writes of every tab; undefined without them (such a browser does not sync).

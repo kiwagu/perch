@@ -5,6 +5,7 @@ import type { IdentityId } from '@workspace/ids'
 import type { PlatformRole } from '@workspace/kernel'
 import type { Clock, ReplicaSchema } from '@workspace/replica'
 import type { MembershipList } from '@workspace/replica/protocol'
+import type { RowTransport } from '@workspace/replica/rows'
 import type {
   DeviceCredentials,
   EndReason,
@@ -66,7 +67,7 @@ export interface SessionOptions {
   /** Deletes the database of one organisation of an identity while it is not open. */
   readonly deleteTenantLocal: (identity: IdentityId, key: string) => ResultAsync<void, DataError>
   readonly schema: ReplicaSchema
-  readonly transport: (context: TransportContext) => SyncTransport
+  readonly transport: (context: TransportContext) => SyncTransport & RowTransport
   /**
    * The browser's Web Locks: one makes one tab per browser the identity's sync leader, another
    * lets a sign-out wait for the writes every tab admitted. Undefined without Web Locks: such a

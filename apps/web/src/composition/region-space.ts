@@ -67,7 +67,7 @@ export interface RegionSpaceOptions {
 
 export class OpenRegion implements RegionSpace {
   readonly runner: ShapeRunnerPort
-  readonly writePath: WritePathPort
+  readonly #writePath: WritePathPort
   #region: RegionDoc
   #projector: Projector
   #stopProjecting: () => void
@@ -87,7 +87,7 @@ export class OpenRegion implements RegionSpace {
     this.#stopProjecting = this.#projector.start()
     this.#writes = new LoroWritePath(region, options.schema)
     this.runner = new ShapeRunner(local)
-    this.writePath = {
+    this.#writePath = {
       run: (command, params, meta) =>
         this.#reloading
           ? errAsync(dataError('data:WRITE_REJECTED', `${this.#region.ref.id} is being reloaded`))
@@ -97,6 +97,11 @@ export class OpenRegion implements RegionSpace {
 
   get region(): RegionDoc {
     return this.#region
+  }
+
+  /** The writes of the space: into its region, while it is not being reloaded. */
+  get writePath(): WritePathPort {
+    return this.#writePath
   }
 
   flush(): ResultAsync<void, DataError> {

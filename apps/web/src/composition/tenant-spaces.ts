@@ -14,6 +14,8 @@ import {
   type MembershipGeneration,
   sameGeneration,
 } from '@workspace/replica/protocol'
+import type { RowLocalStore, RowPeers } from '@workspace/replica/rows'
+import type { LockManagerLike } from '@workspace/replica/sync'
 
 import type { TenantDatabaseInventory } from './retained-tenant-databases'
 import { openTenantSpace, type TenantSpace } from './tenant-region-space'
@@ -26,7 +28,20 @@ export interface TenantSpacesOptions {
   /** The generation each counted database holds, which the opening of one checks and records. */
   readonly inventory: Pick<TenantDatabaseInventory, 'generationOf' | 'record'>
   readonly schema: ReplicaSchema
+  /** The browser's Web Locks, which the writes of rows take; none in an insecure page. */
+  readonly locks: LockManagerLike | undefined
+  /** The peers this tab stamps its writes of rows with. */
+  readonly peers: RowPeers
+  /** This tab wrote rows. */
+  readonly onRowsWritten: () => void
   readonly onError: (error: DataError) => void
+}
+
+/** The rows of one open organisation, as the leading tab's row sync takes them. */
+export interface RowSpace {
+  readonly key: string
+  readonly generation: MembershipGeneration
+  readonly rows: RowLocalStore
 }
 
 /**
@@ -89,6 +104,17 @@ export class TenantSpaces {
 
   spaces(): readonly TenantSpace[] {
     return [...this.#open.values()]
+  }
+
+  /** The rows of every open organisation, with the generation it was opened under. */
+  rowSpaces(): readonly RowSpace[] {
+    return this.spaces().flatMap((space) => {
+      const generation = this.#generations.get(space.key)
+
+      return space.rows === undefined || generation === undefined
+        ? []
+        : [{ key: space.key, generation, rows: space.rows }]
+    })
   }
 
   current(): string | undefined {
@@ -266,8 +292,12 @@ async function openEach(
         .andThen(() =>
           openTenantSpace({
             key: membership.tenant.key,
+            identity: options.identity,
             openLocal: () => options.openLocal(options.identity, membership.tenant.key),
             schema: options.schema,
+            locks: options.locks,
+            peers: options.peers,
+            onRowsWritten: options.onRowsWritten,
             onError: options.onError,
           }),
         )

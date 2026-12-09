@@ -23,6 +23,8 @@ export interface TabSyncOptions {
   /** Opens a region again when `error` says it was reset under this tab. */
   readonly stale: (error: DataError) => void
   readonly onState: (state: SyncState) => void
+  /** Another tab changed rows, or their outbox: this tab reads them again, and sends them when it leads. */
+  readonly onRows: () => void
   readonly onError: (error: DataError) => void
 }
 
@@ -34,6 +36,7 @@ export class TabSync {
   readonly #closing: () => boolean
   readonly #stale: (error: DataError) => void
   readonly #onState: (state: SyncState) => void
+  readonly #onRows: () => void
   readonly #onError: (error: DataError) => void
   readonly #listening: Array<() => void> = []
 
@@ -45,6 +48,7 @@ export class TabSync {
     this.#closing = options.closing
     this.#stale = options.stale
     this.#onState = options.onState
+    this.#onRows = options.onRows
     this.#onError = options.onError
     this.#listening.push(options.hints.on((hint) => this.#hint(hint)))
     this.#followLeadership(options.leadership)
@@ -110,6 +114,9 @@ export class TabSync {
       // Another tab reset a region: open it again from the database.
       case 'reset':
         void this.#reloads.reloadStale()
+        break
+      case 'rows':
+        this.#onRows()
         break
     }
   }
