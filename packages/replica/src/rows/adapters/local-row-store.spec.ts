@@ -3,7 +3,7 @@ import type { ResultAsync } from 'neverthrow'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { type DataError, fromDriverValue, type LocalDb } from '@workspace/data'
-import { openTestDb, readSchema } from '@workspace/data/testing'
+import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 
 import memoTable from '../../__fixtures__/memo.surql'
 import memoBaseStatement from '../../__fixtures__/memo-base.surql'
@@ -197,6 +197,45 @@ describe('LocalRowStore', () => {
     expect((await store.inventory())._unsafeUnwrap()).toEqual([
       { table: 'memo', id: 'mmo_a', version: 1, form: 'writer' },
     ])
+  })
+
+  it("lists the inventory only once another tab's change in flight has committed", async () => {
+    await done(store.applyUnit([writer('mmo_a', 1)], []))
+
+    let release: () => void = () => {}
+    let committing: () => void = () => {}
+    const entered = new Promise<void>((resolve) => {
+      committing = resolve
+    })
+    const commit = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const locks = new FakeLocks()
+    const tab = (hold: (text: string) => Promise<void> | undefined) =>
+      new LocalRowStore({
+        local: interceptQueries(local, hold),
+        schema: memoSchema,
+        locks,
+        lockName: 'rows',
+      })
+    // One tab's demotion holds the lock while its commit is in flight.
+    const demoting = tab((text) => {
+      if (!text.startsWith('-- One change of this device')) {
+        return undefined
+      }
+
+      committing()
+
+      return commit
+    }).applyUnit([reader('mmo_a', 2)], [])
+
+    await entered
+
+    const listing = tab(() => undefined).inventory()
+
+    release()
+    expect((await demoting).isOk()).toBe(true)
+    expect(await done(listing)).toEqual([{ table: 'memo', id: 'mmo_a', version: 2, form: 'plain' }])
   })
 
   it("keeps a reader's row without a document and without a stamp", async () => {

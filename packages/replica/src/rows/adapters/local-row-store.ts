@@ -115,9 +115,12 @@ export class LocalRowStore implements RowLocalStore {
   }
 
   inventory(): ResultAsync<readonly InventoryEntry[], DataError> {
-    return this.#query((db) => db.query<[unknown[]]>(inventoryStatement)).andThen(([rows]) =>
-      parsed(z.array(inventoryRow), rows).map((entries) =>
-        entries.map(({ table, row, version, form }) => ({ table, id: row, version, form })),
+    // Under the lock: a change in flight is listed whole, never before its commit.
+    return this.#exclusive(() =>
+      this.#query((db) => db.query<[unknown[]]>(inventoryStatement)).andThen(([rows]) =>
+        parsed(z.array(inventoryRow), rows).map((entries) =>
+          entries.map(({ table, row, version, form }) => ({ table, id: row, version, form })),
+        ),
       ),
     )
   }
@@ -152,13 +155,16 @@ export class LocalRowStore implements RowLocalStore {
     removals: readonly RowRemoval[],
     current: () => boolean = () => true,
   ): ResultAsync<readonly OutboxEntry[], DataError> {
+    const none = okAsync<readonly OutboxEntry[], DataError>([])
+
+    // Asked as the lock lets the unit in, and again right before its commit is sent.
     return this.#exclusive(() =>
       current()
         ? ResultAsync.combine([
             ...removals.map(({ table, id }) => this.#removal(table, id)),
             ...upserts.map((upsert) => this.#upsert(upsert)),
-          ]).andThen((changes) => this.#settle(changes))
-        : okAsync<readonly OutboxEntry[], DataError>([]),
+          ]).andThen((changes) => (current() ? this.#settle(changes) : none))
+        : none,
     )
   }
 

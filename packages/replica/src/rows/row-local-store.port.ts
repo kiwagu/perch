@@ -77,15 +77,18 @@ export interface PreparedWrite {
 }
 
 export interface RowLocalStore {
-  /** What the base holds, never the view: a pending create is not listed, a pending delete is. */
+  /**
+   * What the base holds, never the view: a pending create is not listed, a pending delete is. A
+   * change in flight, of this tab or another, is listed only once it committed.
+   */
   inventory(): ResultAsync<readonly InventoryEntry[], DataError>
   /**
    * Applies one unit the server sent, whole: each upsert becomes the row's base and the view is
    * rebuilt from it and the row's pending commands; a plain upsert drops the row's pending
    * commands, as a removal drops the row with them. Answers the pending commands it dropped.
-   * `current` is asked once the lock let the unit in, before anything is read or written: a unit
-   * of a subscription retired while it waited (its sync stopped or replaced) writes nothing and
-   * answers no command.
+   * `current` is asked once the lock let the unit in, before anything is read, and again right
+   * before the commit: a unit of a subscription retired while it waited or read (its sync stopped
+   * or replaced) writes nothing and answers no command.
    */
   applyUnit(
     upserts: readonly RowUpsert[],

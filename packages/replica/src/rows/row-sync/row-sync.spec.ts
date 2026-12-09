@@ -2,7 +2,7 @@ import type { ResultAsync } from 'neverthrow'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DataError, LocalDb } from '@workspace/data'
-import { openTestDb, readSchema } from '@workspace/data/testing'
+import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 
 import memoTable from '../../__fixtures__/memo.surql'
 import memoViewStatement from '../../__fixtures__/memo-view.surql'
@@ -28,6 +28,8 @@ let path: RowWritePath
 let channel: ReturnType<typeof fakeChannel>
 let refusals: RowSyncRefusal[]
 let sync: RowSync
+/** Answers a promise that holds the store's query `text` in flight until it settles, or nothing. */
+let hold: ((text: string) => Promise<void> | undefined) | undefined
 
 /** The gateway's side of a device's socket, driven by the spec. */
 function fakeChannel() {
@@ -83,7 +85,13 @@ beforeEach(async () => {
     await openTestDb({ database: 'tenant', schema: `${readSchema('tenant')}\n${memoTable}` })
   )._unsafeUnwrap()
   locks = new FakeLocks()
-  store = new LocalRowStore({ local, schema: memoSchema, locks, lockName: 'rows' })
+  hold = undefined
+  store = new LocalRowStore({
+    local: interceptQueries(local, (text) => hold?.(text)),
+    schema: memoSchema,
+    locks,
+    lockName: 'rows',
+  })
   watched = watchedRowStore(store)
   path = new RowWritePath({
     store,
@@ -194,6 +202,49 @@ describe('createRowSync', () => {
     expect((await done(store.inventory())).find(({ id }) => id === 'mmo_a')).toMatchObject({
       version: 4,
     })
+  })
+
+  it("commits nothing of a stopped sync's unit that held the lock already, so the inventory its replacement listed stays true", async () => {
+    await completeWith(memo('mmo_a', 1))
+
+    let release: () => void = () => {}
+    let reading: () => void = () => {}
+    const entered = new Promise<void>((resolve) => {
+      reading = resolve
+    })
+    const read = new Promise<void>((resolve) => {
+      release = resolve
+    })
+
+    // The demotion's unit gets the lock and waits on its read of the row.
+    hold = (text) => {
+      if (!text.startsWith('-- What this device holds of row')) {
+        return undefined
+      }
+
+      reading()
+
+      return read
+    }
+    channel.push(
+      frame({
+        upserts: [memo('mmo_a', 2, { form: 'plain', stamps: undefined, documents: undefined })],
+      }),
+    )
+    await entered
+    hold = undefined
+
+    // The browser replaces the sync; the replacement lists the inventory it subscribes with.
+    sync.stop()
+    const listing = store.inventory()
+
+    release()
+    const listed = (await done(listing)).find(({ id }) => id === 'mmo_a')
+
+    await settle()
+
+    expect(listed).toMatchObject({ version: 1, form: 'writer' })
+    expect((await done(store.inventory())).find(({ id }) => id === 'mmo_a')).toEqual(listed)
   })
 
   it('subscribes with the base as its inventory, and again under a new sub on each channel up', async () => {
