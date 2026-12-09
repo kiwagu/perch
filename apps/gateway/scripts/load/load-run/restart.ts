@@ -16,7 +16,7 @@ import {
   sampleCpu,
 } from '../metrics'
 
-import { cameBack, notCaughtUp } from './catch-up'
+import { cameBack, notBack, notCaughtUp } from './catch-up'
 import { liveSims } from './devices'
 import { startGateway, stopGateway } from './gateway'
 import { outage, restartDeadline } from './outage'
@@ -55,7 +55,7 @@ async function untilCaughtUp(
 const rowCompleteOf = (sim: Sim): boolean => sim.rowComplete
 
 /** How many devices of the step stand as `standing`. */
-function count(restart: Restart, standing: 'waiting' | 'ended'): number {
+function count(restart: Restart, standing: 'ended'): number {
   return [...restart.devices.values()].filter((value) => value === standing).length
 }
 
@@ -96,6 +96,7 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
     deadlineAt: Number.POSITIVE_INFINITY,
     failedHellos: 0,
     lastWelcomeAt: undefined,
+    welcomed: new Set(),
     onClose: (sim, code) => {
       if (restart.devices.has(sim) && !abort.signal.aborted) {
         loops.push(reconnectSim(run, restart, sim, code, abort.signal))
@@ -142,13 +143,13 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
       gatewayCpu: sampled.gateway?.() ?? [],
       surrealCpu: stopSurrealSamples?.() ?? [],
       gatewayRssMiB: procStats(gateway.pid).rssMiB,
-      notBack: count(restart, 'waiting'),
+      notBack: notBack(restart.devices, restart.welcomed),
       ended: count(restart, 'ended'),
     }
 
     // The devices that came back by the welcomes: each counts until it is caught up, even when
     // its socket closes again during the catch-up.
-    const back = cameBack(restart.devices)
+    const back = cameBack(restart.devices, restart.welcomed)
 
     await untilCaughtUp(restart, back, abort.signal)
 

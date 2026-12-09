@@ -1,12 +1,26 @@
 /**
- * The restart step's catch-up with rows: which devices it waits for once the welcomes are
- * measured, and how many of them it counts as not caught up at the end.
+ * The restart step's counts of the devices that come back: which ones never did, which ones the
+ * catch-up with rows waits for once the welcomes are measured, and how many of those it counts as
+ * not caught up at the end. A device's welcome is recorded when it comes (`welcomed`), apart from
+ * where its socket stands later: a device welcomed and dropped again is never `not back`.
  */
 import type { Standing } from './state'
 
-/** The devices that came back: those standing `back` once the welcomes are measured. */
-export function cameBack<S>(devices: ReadonlyMap<S, Standing>): ReadonlySet<S> {
-  return new Set([...devices].filter(([, standing]) => standing === 'back').map(([sim]) => sim))
+/** How many devices had no welcome by the deadline: waiting, and never welcomed. */
+export function notBack<S>(devices: ReadonlyMap<S, Standing>, welcomed: ReadonlySet<S>): number {
+  return [...devices].filter(([sim, standing]) => standing === 'waiting' && !welcomed.has(sim))
+    .length
+}
+
+/**
+ * The devices that came back: those welcomed and not ended once the welcomes are measured (an
+ * ended one counts as `ended`), whatever their socket stands as then.
+ */
+export function cameBack<S>(
+  devices: ReadonlyMap<S, Standing>,
+  welcomed: ReadonlySet<S>,
+): ReadonlySet<S> {
+  return new Set([...welcomed].filter((sim) => devices.get(sim) !== 'ended'))
 }
 
 /**

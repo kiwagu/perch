@@ -57,6 +57,8 @@ export interface Restart {
   failedHellos: number
   /** `performance.now()` of the latest welcome after the restart; `undefined` before the first. */
   lastWelcomeAt: number | undefined
+  /** The devices a welcome came to after the restart, whatever their socket stands as since. */
+  readonly welcomed: Set<Sim>
   /** A device's socket closed with `code`: its reconnect loop starts, or the close ends it. */
   readonly onClose: (sim: Sim, code: number) => void
 }

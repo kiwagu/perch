@@ -83,6 +83,7 @@ export async function reconnectSim(
     }
 
     restart.lastWelcomeAt = outcome.at
+    restart.welcomed.add(sim)
     restart.devices.set(sim, 'back')
     sim.device = device
     device.subscribe(sim.region, subscribedVersion(sim))
