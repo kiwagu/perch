@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { CONTRACT_ROLES } from '@workspace/kernel'
+
 import { compileCommand } from './compile-command'
 import type { SchemaModel } from './schema-structure'
 
@@ -25,6 +27,17 @@ const schema: SchemaModel = {
         tags: { kind: 'array', inner: { kind: 'scalar', name: 'string' } },
         locale: { kind: 'option', inner: { kind: 'scalar', name: 'string' } },
         seen_at: { kind: 'option', inner: { kind: 'scalar', name: 'datetime' } },
+      },
+    },
+    memo: {
+      region: 'tenant',
+      idPrefix: 'mmo',
+      read: { roles: [CONTRACT_ROLES.member] },
+      asserts: {},
+      indexes: {},
+      fields: {
+        body: { kind: 'scalar', name: 'string' },
+        parent: { kind: 'option', inner: { kind: 'record', tables: ['memo'] } },
       },
     },
   },
@@ -113,6 +126,31 @@ describe('compileCommand', () => {
       /profile has no field nickname/,
     )
     expect(() => compile('UPDATE $id SET tags = $name;')).toThrow(/tags is a @crdt list/)
+  })
+
+  it('compiles a command of a table delivered by rows into the changes of its one row, and refuses a second row', () => {
+    const memo = { name: 'id', type: 'record<memo>' }
+    const other = { name: 'other', type: 'record<memo>' }
+    const body = { name: 'body', type: 'string' }
+    const compileMemo = (text: string) =>
+      compileCommand({ name: 'cmd', params: [memo, other, body] }, text, schema)
+
+    // A record value names another row and changes none.
+    expect(compileMemo('UPDATE $id SET body = $body, parent = $other;')).toEqual({
+      tables: ['memo'],
+      region: 'tenant',
+      ops: [
+        { op: 'set', record: 'id', field: 'body', value: { param: 'body' } },
+        { op: 'set', record: 'id', field: 'parent', value: { param: 'other' } },
+      ],
+    })
+    for (const text of [
+      'CREATE $id SET body = $body; DELETE $other;',
+      'UPDATE $id SET body = $body; UPDATE $other SET body = $body;',
+      'UPDATE $id, $other SET body = $body;',
+    ]) {
+      expect(() => compileMemo(text)).toThrow(/not compilable/)
+    }
   })
 
   it('refuses a command on a server-only table', () => {

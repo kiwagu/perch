@@ -90,6 +90,8 @@ export interface HubFixtureOptions {
   readonly intercept?: (text: string) => void | Promise<void>
   /** The databases the hub keeps its regions in; the fixture's database for every region by default. */
   readonly databases?: (local: LocalDb) => RegionDatabases
+  /** The replicated tables the hub knows; the fixture's profile and note tables by default. */
+  readonly schema?: ReplicaSchema
 }
 
 /** The version of each subscriber's document right after it last imported what the hub sent. */
@@ -207,7 +209,7 @@ export async function openHub(options: HubFixtureOptions = {}): Promise<HubFixtu
   const served = options.intercept ? interceptQueries(local, options.intercept) : local
   const hub = new RegionHub({
     databases: options.databases ? options.databases(served) : singleDatabase(served),
-    schema: hubSchema,
+    schema: options.schema ?? hubSchema,
     clock,
     onError: (error) => errors.push(error),
     ...(options.compactionLogLimit === undefined

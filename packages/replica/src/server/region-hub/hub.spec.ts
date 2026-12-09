@@ -8,6 +8,7 @@ import { CONTRACT_ROLES } from '@workspace/kernel'
 
 import bumpHeadStatement from '../../__fixtures__/bump-head.surql'
 import { noteCreate, noteUpdate } from '../../__fixtures__/note'
+import { memoGoneFromRegion, memoInRegion, memoSchema } from '../../__fixtures__/row-memo'
 import {
   countRows,
   forgedHistory,
@@ -516,6 +517,35 @@ describe('region hub', () => {
     expect(
       ann.received.flatMap((m) => (m.type === 'updates' && !m.snapshot ? [m.head] : [])),
     ).toEqual([1])
+  })
+
+  it('refuses a batch of a table delivered by rows before storing it: no other subscriber hears it and no later subscriber finds it', async () => {
+    const { hub } = await openHub({ schema: memoSchema })
+    const acme = { kind: 'tenant', id: 'tenant:acme' } as const
+    const ann = subscriber('ann')
+    const bob = subscriber('bob')
+
+    expect((await hub.subscribe(acme, memberOf('idn_ann'), ann, null)).isOk()).toBe(true)
+    expect((await hub.subscribe(acme, memberOf('idn_bob'), bob, null)).isOk()).toBe(true)
+    expect(
+      (
+        await hub.push(acme.id, ann, 1, [
+          memoInRegion(ann.doc, { id: 'mmo_1', author: 'idn_ann', body: 'gone again' }),
+          memoGoneFromRegion(ann.doc, 'mmo_1'),
+        ])
+      ).isOk(),
+    ).toBe(true)
+
+    expect(ann.received.filter((m) => m.type === 'ack' || m.type === 'reject')).toEqual([
+      expect.objectContaining({ type: 'reject', batch: 1, reason: 'foreign-table' }),
+    ])
+    expect(bob.received.filter((m) => m.type === 'updates' && m.head > 0)).toEqual([])
+    expect((await hub.heads([acme.id]))._unsafeUnwrap()).toEqual([{ region: acme.id, head: 0 }])
+
+    const fresh = subscriber('fresh')
+
+    expect((await hub.subscribe(acme, memberOf('idn_fresh'), fresh, null)).isOk()).toBe(true)
+    expect(snapshotIn(fresh).getMap('records').toJSON()).toEqual({})
   })
 
   it("rejects a member's edit of another member's note as forbidden-action and acknowledges the admin's", async () => {

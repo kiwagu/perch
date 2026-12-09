@@ -19,9 +19,12 @@ export { identityRegions, privateRegionId, regionRefOf, tenantKeyOf } from './re
 export { type RegionReplacement, replaceRegionDoc } from './region-replacement'
 export {
   fieldOf,
+  isRowTable,
   type ReplicaField,
   type ReplicaSchema,
   type ReplicaTable,
+  type RowColumns,
+  rowTablesOf,
   type ServerOwned,
   serverOwnedOf,
   tablesOf,
