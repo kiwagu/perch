@@ -21,6 +21,8 @@ export interface RestartReport {
   notBack: number
   /** Devices the gateway ended with a close that no reconnect follows. */
   ended: number
+  /** Devices welcomed again whose subscription to the rows was not complete when the step ended. */
+  notCaughtUp: number
   degraded: boolean
 }
 
@@ -40,6 +42,7 @@ export interface RestartMeasure {
   gatewayRssMiB: number
   notBack: number
   ended: number
+  notCaughtUp: number
 }
 
 const seconds = (ms: number): number => ms / 1000
@@ -47,10 +50,10 @@ const seconds = (ms: number): number => ms / 1000
 /**
  * The step's report from its readings. A welcome can land a poll before the health answer that
  * is seen first, so the time after health is never below 0. The step is degraded when a device
- * is not back or was ended.
+ * is not back, was ended, or came back without catching up with its rows.
  */
 export function restartReport(measure: RestartMeasure): RestartReport {
-  const { lastWelcomeAt, stoppedAt, healthyAt, notBack, ended } = measure
+  const { lastWelcomeAt, stoppedAt, healthyAt, notBack, ended, notCaughtUp } = measure
   const surrealPeak = peakCpuPercent(measure.surrealCpu)
 
   return {
@@ -65,7 +68,8 @@ export function restartReport(measure: RestartMeasure): RestartReport {
     gatewayRssMiB: measure.gatewayRssMiB,
     notBack,
     ended,
-    degraded: notBack > 0 || ended > 0,
+    notCaughtUp,
+    degraded: notBack > 0 || ended > 0 || notCaughtUp > 0,
   }
 }
 
@@ -80,6 +84,7 @@ const COLUMNS = [
   'gw RSS MiB',
   'not back',
   'ended',
+  'not caught up',
   'degraded',
 ] as const
 
@@ -101,6 +106,7 @@ export function formatRestartRow(row: RestartReport): string {
     one(row.gatewayRssMiB),
     String(row.notBack),
     String(row.ended),
+    String(row.notCaughtUp),
     row.degraded ? 'yes' : 'no',
   ])
 }

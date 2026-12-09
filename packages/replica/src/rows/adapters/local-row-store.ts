@@ -14,6 +14,7 @@ import { z } from '@workspace/zod'
 import { toColumns } from '../../projection-values'
 import { type ReplicaSchema, rowTablesOf } from '../../schema'
 import type { LockManagerLike } from '../../sync'
+import { baseOfUpsert } from '../base-of-upsert'
 import { bytesOf } from '../driver-bytes'
 import { type RowRemoval, type RowUpsert, rowForm, rowValue } from '../messages'
 import type {
@@ -378,15 +379,6 @@ function baseOf({ row, stamps, documents, ...base }: z.output<typeof storedBase>
   return {
     ...base,
     id: row,
-    ...(stamps === undefined ? {} : { stamps }),
-    ...(documents === undefined ? {} : { documents }),
-  }
-}
-
-/** An upsert the server sent, as the row's base. */
-function baseOfUpsert({ stamps, documents, ...upsert }: RowUpsert): BaseRow {
-  return {
-    ...upsert,
     ...(stamps === undefined ? {} : { stamps }),
     ...(documents === undefined ? {} : { documents }),
   }

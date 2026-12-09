@@ -57,21 +57,10 @@ test.describe('A member who joins receives the notes written before', { tag: '@f
 
     // Expected:
     // - After step 5 device B shows the first note by A and the second note by A in
-    //   [organisation.notes.list], oldest first, without a reload. Until notes travel by rows, a
-    //   device that joins stamps each `created_at` at its own projection of the region, so notes it
-    //   takes in together tie and their order is the database's: here, which notes arrive.
-    await expect
-      .poll(
-        async () =>
-          [
-            ...(await deviceB
-              .getByTestId('organisation.notes.list')
-              .getByTestId('organisation.notes.text-cell')
-              .allTextContents()),
-          ].sort(),
-        { timeout: 10_000 },
-      )
-      .toEqual([data.firstNoteByA, data.secondNoteByA].sort())
+    //   [organisation.notes.list], oldest first, without a reload
+    await expect(
+      deviceB.getByTestId('organisation.notes.list').getByTestId('organisation.notes.text-cell'),
+    ).toHaveText([data.firstNoteByA, data.secondNoteByA], { timeout: 10_000 })
     expect(loadsOfB(), 'pages device B loaded since it signed up').toBe(0)
     // - Device B shows neither note with [organisation.notes.edit-button] or
     //   [organisation.notes.delete-button]

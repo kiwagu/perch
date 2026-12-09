@@ -271,7 +271,8 @@ describe('the rows of an organisation in an identity space', () => {
     await annCreates(leader.space, 'read me')
     await leader.space.settled(WAIT.timeout)
 
-    await vi.waitFor(() => expect(heard).toContainEqual(['memo']), WAIT)
+    // A change of the rows names every table of the organisation that goes by rows.
+    await vi.waitFor(() => expect(heard.flat()).toContain('memo'), WAIT)
   })
 
   it('counts rows left unsent, and a sign-out offline keeps them on the device', async () => {

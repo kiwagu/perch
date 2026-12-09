@@ -4,16 +4,25 @@ import type { DeviceHandlers } from '../load-device'
 
 import type { Run, Sim } from './state'
 
-/** The wait of a device's open for its first snapshot, which its handlers settle. */
+/**
+ * The wait of a device's open for its first snapshot and its rows' `complete`, which its
+ * handlers and its subscription settle: the device is open once both came.
+ */
 export interface Opening {
   snapshotted: boolean
+  rowsComplete: boolean
   resolve: () => void
   reject: (cause: Error) => void
 }
 
-/** A new opening, and the promise that resolves when its snapshot is imported. */
-export function awaitSnapshot(): { opening: Opening; waiting: Promise<void> } {
-  const opening: Opening = { snapshotted: false, resolve: () => undefined, reject: () => undefined }
+/** A new opening, and the promise that resolves when both its snapshot and its rows came. */
+export function awaitOpen(): { opening: Opening; waiting: Promise<void> } {
+  const opening: Opening = {
+    snapshotted: false,
+    rowsComplete: false,
+    resolve: () => undefined,
+    reject: () => undefined,
+  }
   const waiting = new Promise<void>((resolve, reject) => {
     opening.resolve = resolve
     opening.reject = reject
@@ -23,6 +32,13 @@ export function awaitSnapshot(): { opening: Opening; waiting: Promise<void> } {
   waiting.catch(() => undefined)
 
   return { opening, waiting }
+}
+
+/** Records that `part` of the opening came; resolves the wait once both did. */
+export function cameFor(opening: Opening, part: 'snapshotted' | 'rowsComplete'): void {
+  opening[part] = true
+
+  if (opening.snapshotted && opening.rowsComplete) opening.resolve()
 }
 
 /** Takes a closed device out of the live counts and stops its writing. */
@@ -35,18 +51,20 @@ export function retire(run: Run, sim: Sim): void {
 }
 
 /**
- * The handlers of `sim`'s socket. While `opening` is given and its snapshot has not come, a
- * problem or a close fails the open's wait; otherwise a problem is counted as an error and a
- * close retires the device, or, once the gateway's restart has begun, starts its reconnect.
- * The handlers of a socket opened again after a restart are given no opening.
+ * The handlers of `sim`'s socket. While `opening` is given and the device is not open yet (its
+ * snapshot and its rows have not both come), a problem or a close fails the open's wait;
+ * otherwise a problem is counted as an error and a close retires the device, or, once the
+ * gateway's restart has begun, starts its reconnect. The handlers of a socket opened again
+ * after a restart are given no opening. A row that reaches a caught-up device is a delivery of
+ * the command that wrote it, until the restart.
  */
 export function simHandlers(run: Run, sim: Sim, opening?: Opening): DeviceHandlers {
   const { counters, book } = run
-  const snapshotted = (): boolean => opening === undefined || opening.snapshotted
+  const open = (): boolean => opening === undefined || (opening.snapshotted && opening.rowsComplete)
 
-  /** Counts a problem of an open device, or fails the wait for the snapshot. */
+  /** Counts a problem of an open device, or fails the wait for its open. */
   const trouble = (text: string): void => {
-    if (snapshotted()) counters.errors++
+    if (open()) counters.errors++
     else opening?.reject(new Error(text))
   }
 
@@ -58,10 +76,7 @@ export function simHandlers(run: Run, sim: Sim, opening?: Opening): DeviceHandle
       sim.imports = sim.imports.then(() =>
         sim.doc.importRemote(message.bytes, message.head).match(
           () => {
-            if (message.snapshot && opening) {
-              opening.snapshotted = true
-              opening.resolve()
-            }
+            if (message.snapshot && opening) cameFor(opening, 'snapshotted')
           },
           (error) => trouble(`import failed: ${error.code} ${error.message}`),
         ),
@@ -91,14 +106,28 @@ export function simHandlers(run: Run, sim: Sim, opening?: Opening): DeviceHandle
       counters.errors++
       counters.firstReject ??= `${message.reason} (${message.detail})`
     },
-    // A device subscribes to no rows yet: nothing of the rows can come.
-    onRows: () => undefined,
-    onRowAck: () => undefined,
-    onRowRefused: () => undefined,
+    onRows: (message, at, live) => {
+      if (!live || run.restart) return
+
+      for (const { table, id, version } of message.upserts) {
+        book.receivedRow(`${table}:${id}`, version, sim.label, at)
+      }
+    },
+    onRowAck: (message, at) => {
+      book.rowAcked(sim.label, message.cid, at)
+    },
+    onRowRefused: (message) => {
+      if (message.cid === undefined) {
+        trouble(`its rows were refused: ${message.reason}`)
+      } else {
+        counters.errors++
+        counters.firstReject ??= `${message.reason} (row command ${message.cid})`
+      }
+    },
     onError: trouble,
     onClose: (code) => {
-      if (!snapshotted()) {
-        trouble(`closed with ${code} before the snapshot`)
+      if (!open()) {
+        trouble(`closed with ${code} before its snapshot and its rows came`)
       } else if (!run.closing) {
         if (run.restart) {
           run.restart.onClose(sim, code)

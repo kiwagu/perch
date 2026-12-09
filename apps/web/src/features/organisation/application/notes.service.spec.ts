@@ -5,7 +5,7 @@ import type { BusError } from '@workspace/cqrs'
 import type { Command } from '@workspace/data'
 import { FakeShapeRunner } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { identityIdFactory, idSchemas, isBoundId, noteIdFactory } from '@workspace/ids'
+import { boundIds, identityIdFactory, idSchemas, isBoundId, noteIdFactory } from '@workspace/ids'
 import {
   type Ability,
   CONTRACT_ROLES,
@@ -93,6 +93,16 @@ describe('NotesService', () => {
     stop()
 
     expect(runner.watching(organisationShape)).toBe(0)
+  })
+
+  it('adds a note under the id and the seed it is given', async () => {
+    const minted = await boundIds.note.stable(ann, 'seeded', '01m9d00000')
+
+    expect((await notes.add({ author: ann, text: 'Seeded' }, minted)).isOk()).toBe(true)
+    expect(commands.calls.map(({ params }) => params)).toEqual([
+      { id: minted.id, author: ann, text: 'Seeded' },
+    ])
+    expect(commands.options).toEqual([{ seed: 'seeded' }])
   })
 
   it('adds a note under a new id bound to the identity that writes it, by the seed its create carries, with its text trimmed', async () => {

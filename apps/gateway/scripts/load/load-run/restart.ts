@@ -32,6 +32,23 @@ async function untilBack(restart: Restart, signal: AbortSignal): Promise<void> {
   while (waiting() && !signal.aborted) await pause(RESTART_POLL_MS, signal)
 }
 
+/**
+ * Waits until every device that came back is caught up with its rows, or until `signal`
+ * aborts, the deadline.
+ */
+async function untilCaughtUp(restart: Restart, signal: AbortSignal): Promise<void> {
+  const behind = (): boolean =>
+    [...restart.devices].some(([sim, standing]) => standing === 'back' && !sim.rowComplete)
+
+  while (behind() && !signal.aborted) await pause(RESTART_POLL_MS, signal)
+}
+
+/** How many devices that came back are not caught up with their rows. */
+function notCaughtUp(restart: Restart): number {
+  return [...restart.devices].filter(([sim, standing]) => standing === 'back' && !sim.rowComplete)
+    .length
+}
+
 /** How many devices of the step stand as `standing`. */
 function count(restart: Restart, standing: 'waiting' | 'ended'): number {
   return [...restart.devices.values()].filter((value) => value === standing).length
@@ -45,7 +62,9 @@ function count(restart: Restart, standing: 'waiting' | 'ended'): number {
  * when there is none), and a timer at it aborts the loops: an open still waiting for its welcome
  * is cancelled and its socket closed, and a welcome after the deadline does not count. A new
  * gateway that does not start throws. The restart stays marked on the run: what the devices
- * receive after it no longer feeds the latency book.
+ * receive after it no longer feeds the latency book. Once the welcomes are in and measured, the
+ * step waits on, within the same deadline, for each device that came back to catch up with its
+ * rows, and counts those that did not.
  */
 export async function runRestart(run: Run): Promise<RestartReport | undefined> {
   const old = run.gateway ?? fail('no gateway to restart')
@@ -108,8 +127,8 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
 
     await untilBack(restart, abort.signal)
 
-    const gatewayRssMiB = procStats(gateway.pid).rssMiB
-    const report = restartReport({
+    // Taken at the welcomes, as before the rows: the rows' catch-up stays out of these.
+    const measure = {
       devices: devices.length,
       stoppedAt,
       healthyAt,
@@ -117,10 +136,14 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
       failedHellos: restart.failedHellos,
       gatewayCpu: sampled.gateway?.() ?? [],
       surrealCpu: stopSurrealSamples?.() ?? [],
-      gatewayRssMiB,
+      gatewayRssMiB: procStats(gateway.pid).rssMiB,
       notBack: count(restart, 'waiting'),
       ended: count(restart, 'ended'),
-    })
+    }
+
+    await untilCaughtUp(restart, abort.signal)
+
+    const report = restartReport({ ...measure, notCaughtUp: notCaughtUp(restart) })
 
     console.log('')
     console.log(RESTART_HEADER)

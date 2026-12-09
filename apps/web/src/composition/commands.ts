@@ -36,9 +36,13 @@ type RunCommand = Message<
 
 const toBusError = (error: DataError): BusError => ({ code: error.code, message: error.message })
 
-/** Checks params against the schema the modeling stage generated for the command. */
+/**
+ * Checks params against the schema the modeling stage generated for the command; the rest of the
+ * payload (a create's seed) goes on as it came.
+ */
 const validateParams: Middleware = (message, _context, next) => {
-  const { command, params } = (message as RunCommand).payload
+  const { payload } = message as RunCommand
+  const { command, params } = payload
 
   if (!command.schema) {
     return next(message)
@@ -49,7 +53,7 @@ const validateParams: Middleware = (message, _context, next) => {
   ).andThen((outcome) =>
     outcome.issues
       ? errAsync({ code: 'bus:INVALID_PAYLOAD', issues: outcome.issues })
-      : next({ ...message, payload: { command, params: outcome.value } }),
+      : next({ ...message, payload: { ...payload, params: outcome.value } }),
   )
 }
 

@@ -3,6 +3,7 @@ export {
   type LocalRowStoreOptions,
   rowWriteLockName,
 } from './adapters/local-row-store'
+export { baseOfUpsert } from './base-of-upsert'
 export { type RowCommandInput, type RowPeers, rowTargetOf, toRowCommand } from './command-of'
 export { bytesOf } from './driver-bytes'
 export { fieldText } from './field-document'

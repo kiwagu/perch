@@ -44,7 +44,7 @@ export function rowCommandOf<Params>(
     peers,
     base,
     seed,
-  }: { readonly peers: RowPeers; readonly base?: BaseRow; readonly seed?: string },
+  }: { readonly peers: RowPeers; readonly base?: BaseRow | undefined; readonly seed?: string },
 ): Result<OutboxEntry, DataError> {
   return toRowCommand({
     command,

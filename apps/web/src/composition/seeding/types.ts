@@ -5,7 +5,7 @@ import type { Result, ResultAsync } from 'neverthrow'
 import type { BusError } from '@workspace/cqrs'
 import type { AuthUser, DataError, SignInInput } from '@workspace/data'
 import type { Locale } from '@workspace/i18n'
-import type { ProfileId } from '@workspace/ids'
+import type { NoteId, ProfileId } from '@workspace/ids'
 import type { Membership } from '@workspace/replica/protocol'
 
 import type { NoteRow, NotesService } from '../../features/organisation/application/notes.service'
@@ -121,6 +121,12 @@ export interface SeedClient {
    * organisation, and waits until the gateway acknowledged everything.
    */
   ensureJoined(invitation: string): ResultAsync<Membership, SeedError>
+  /**
+   * Writes the signed-in account's note with `text` into the organisation `key`, once, under the
+   * id stable for that account; a second run finds it. Answers its id once the gateway
+   * acknowledged it.
+   */
+  ensureNote(key: string, text: string): ResultAsync<NoteId, SeedError>
   /** Signs in, makes the organisation current and reads its notes once the gateway's copy has arrived; writes nothing. */
   readOrganisation(key: string, input: SignInInput): ResultAsync<OrganisationView, SeedError>
   /** Signs in and reads the profile and the settings once the gateway's copy of the account's region has arrived; writes nothing. */
@@ -160,7 +166,7 @@ export interface SeedOrganisationDevice {
   readonly session: Pick<SeedSession, 'signIn' | 'memberships' | 'selectTenant' | 'currentTenant'>
   readonly organisations: Pick<OrganisationsPort, 'create' | 'invite'>
   readonly invitations: Pick<InvitationsPort, 'accept'>
-  readonly notes: Pick<NotesService, 'read'>
+  readonly notes: Pick<NotesService, 'read' | 'add'>
   enter(signIn: () => ResultAsync<AuthUser, SeedError>): ResultAsync<AuthUser, SeedError>
   settle(): ResultAsync<void, SeedError>
 }

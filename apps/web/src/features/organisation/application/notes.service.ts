@@ -70,7 +70,14 @@ export class NotesService {
   }
 
   /** Writes a new note by `author`, the signed-in identity: its document names the member `member:<key>`. */
-  add(input: { readonly author: IdentityId; readonly text: string }): ResultAsync<void, BusError> {
+  /**
+   * Adds a note by `input.author`, under a fresh id bound to it, or under `minted`, an id and
+   * the seed it was minted from with the author (a stable id the seed gives each run).
+   */
+  add(
+    input: { readonly author: IdentityId; readonly text: string },
+    minted?: { readonly id: NoteId; readonly seed: string },
+  ): ResultAsync<void, BusError> {
     const allowed: Result<string, BusError> = this.ability().can('create', 'note')
       ? ok(input.text)
       : err(forbidden)
@@ -79,7 +86,9 @@ export class NotesService {
     return allowed
       .andThen(noteText)
       .asyncAndThen((text) =>
-        ResultAsync.fromSafePromise(boundIds.note.allocate(input.author)).andThen(({ id, seed }) =>
+        ResultAsync.fromSafePromise(
+          minted === undefined ? boundIds.note.allocate(input.author) : Promise.resolve(minted),
+        ).andThen(({ id, seed }) =>
           this.commands.execute(
             this.model.commands.createNote,
             { id, author: input.author, text },

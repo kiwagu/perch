@@ -111,6 +111,26 @@ describe('createCommandBus', () => {
     })
   })
 
+  it("hands a command's seed to the write path once its parameters are checked", async () => {
+    const metas: unknown[] = []
+    const writePath: WritePathPort = {
+      run: (_command, _params, meta) => {
+        metas.push(meta)
+
+        return ResultAsync.fromSafePromise(Promise.resolve())
+      },
+    }
+
+    expect(profileCommands.createProfile.schema).toBeDefined()
+
+    const result = await bus(writePath).execute(profileCommands.createProfile, newProfile(), {
+      seed: 'seed-1',
+    })
+
+    expect(result.isOk()).toBe(true)
+    expect(metas).toEqual([expect.objectContaining({ seed: 'seed-1' })])
+  })
+
   it('refuses invalid parameters before anything is written', async () => {
     const result = await bus().execute(profileCommands.createProfile, {
       id: user.id as never,

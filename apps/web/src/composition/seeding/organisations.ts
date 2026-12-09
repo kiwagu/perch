@@ -1,12 +1,13 @@
 /**
  * The seed client's organisations: one created as the signed-in account, its administrator, a
- * member invited into it and joining it by accepting the invitation, and one read back as a
- * member's device sees it.
+ * note its administrator writes into it, a member invited into it and joining it by accepting
+ * the invitation, and one read back as a member's device sees it.
  */
 
-import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 
 import { dataError, type SignInInput } from '@workspace/data'
+import { boundIds, type IdentityId, type NoteId } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership } from '@workspace/replica/protocol'
 
@@ -88,4 +89,38 @@ export function readOrganisation(
             dataError('data:AUTH_FAILED', `the account is no member of ${key}`),
           )
     })
+}
+
+/**
+ * The seed and the time segment of the seeded note's id: with its author, the same id on every
+ * run, which the gateway accepts as bound to that author. The seed keeps no state between runs.
+ */
+export const SEEDED_NOTE = { seed: 'seeded-note', time: '01m9d00000' } as const
+
+/**
+ * Makes the organisation `key` current and writes the note of `author`, the signed-in account,
+ * with `text` under its stable id, once: a note under that id already there is found. Answers
+ * its id once the gateway acknowledged everything.
+ */
+export function ensureNote(
+  device: Pick<SeedOrganisationDevice, 'session' | 'notes' | 'settle'>,
+  key: string,
+  author: IdentityId,
+  text: string,
+): ResultAsync<NoteId, SeedError> {
+  device.session.selectTenant(key)
+
+  return ResultAsync.fromSafePromise(
+    boundIds.note.stable(author, SEEDED_NOTE.seed, SEEDED_NOTE.time),
+  ).andThen((minted) =>
+    device
+      .settle()
+      .andThen(() => device.notes.read())
+      .andThen((notes) =>
+        notes.some(({ id }) => id === minted.id)
+          ? okAsync<void, SeedError>(undefined)
+          : device.notes.add({ author, text }, minted).andThen(() => device.settle()),
+      )
+      .map(() => minted.id),
+  )
 }

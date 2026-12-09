@@ -10,7 +10,7 @@
 import { defineEntityPrefixes, type EntityIdOf } from 'entity-id'
 import { withSchemas } from 'entity-id/schema'
 
-import { allocateBoundId } from './bound-id'
+import { allocateBoundId, boundIdOf } from './bound-id'
 
 export { allocateBoundId, boundIdOf, boundRandomOf, isBoundId } from './bound-id'
 
@@ -82,17 +82,24 @@ export const idSchemas = withSchemas(registry)
 
 /**
  * Mints an id of `kind` bound to its creator (`allocateBoundId`), typed as the kind's id, with the
- * seed the creator's create carries so the gateway can check the binding.
+ * seed the creator's create carries so the gateway can check the binding; `stable` mints the one
+ * id a creator gets from a fixed seed and time segment, the same on every call.
  */
 function boundOf<K extends EntityKind>(kind: K) {
+  type Minted = { readonly id: EntityIdOf<typeof registry.prefixes, K>; readonly seed: string }
+
   return {
-    allocate: async (
-      creator: string,
-    ): Promise<{ readonly id: EntityIdOf<typeof registry.prefixes, K>; readonly seed: string }> => {
+    allocate: async (creator: string): Promise<Minted> => {
       const { id, seed } = await allocateBoundId(registry.prefixes[kind], creator)
 
       return { id: idSchemas[kind].schema.parse(id), seed }
     },
+    stable: async (creator: string, seed: string, time: string): Promise<Minted> => ({
+      id: idSchemas[kind].schema.parse(
+        await boundIdOf(registry.prefixes[kind], creator, seed, time),
+      ),
+      seed,
+    }),
   }
 }
 

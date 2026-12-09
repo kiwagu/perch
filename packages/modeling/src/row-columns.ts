@@ -46,12 +46,19 @@ export function rowColumnNames(columns: RowColumns): ReadonlySet<string> {
   return new Set([columns.version, columns.stamps, ...Object.values(columns.documents)])
 }
 
-/** The type each row column must have, as the database prints it. */
-function wantedKinds(columns: RowColumns): ReadonlyArray<readonly [string, string]> {
+/**
+ * The type each row column must have: as a table declares it, and as the database prints it
+ * back (an `option<T>` as `none | T`).
+ */
+function wantedKinds(
+  columns: RowColumns,
+): ReadonlyArray<readonly [column: string, declared: string, printed: string]> {
   return [
-    [columns.version, 'int'],
-    [columns.stamps, 'option<object>'],
-    ...Object.values(columns.documents).map((column) => [column, 'option<bytes>'] as const),
+    [columns.version, 'int', 'int'],
+    [columns.stamps, 'option<object>', 'none | object'],
+    ...Object.values(columns.documents).map(
+      (column) => [column, 'option<bytes>', 'none | bytes'] as const,
+    ),
   ]
 }
 
@@ -66,7 +73,7 @@ export function rowColumnsProblems(
 ): string[] {
   const kinds = new Map(fields.map((field) => [field.name, field.kind]))
 
-  return wantedKinds(columns).flatMap(([column, wanted]) => {
+  return wantedKinds(columns).flatMap(([column, wanted, printed]) => {
     const kind = kinds.get(column)
 
     if (kind === undefined) {
@@ -75,7 +82,7 @@ export function rowColumnsProblems(
       ]
     }
 
-    return kind === wanted
+    return kind === printed
       ? []
       : [
           `table ${table}: field ${column} is ${kind}, a table delivered by rows (-- @read) needs it ${wanted}`,

@@ -366,7 +366,7 @@ describe('loadSchemaModel', () => {
             { name: 'author', kind: 'record<member>' },
             { name: 'text', kind: 'string' },
             { name: 'row_version', kind: 'int' },
-            { name: 'row_stamps', kind: 'option<object>' },
+            { name: 'row_stamps', kind: 'none | object' },
           ],
           indexes: [],
         },
@@ -421,20 +421,22 @@ describe('loadSchemaModel', () => {
           'DEFINE FIELD body ON memo TYPE string;',
         ].join('\n'),
       ).problems
+    /** Each row column as a table declares it, and its kind as the database prints it. */
     const all = [
-      { name: 'row_version', kind: 'int' },
-      { name: 'row_stamps', kind: 'option<object>' },
-      { name: 'body_doc', kind: 'option<bytes>' },
+      { name: 'row_version', declared: 'int', kind: 'int' },
+      { name: 'row_stamps', declared: 'option<object>', kind: 'none | object' },
+      { name: 'body_doc', declared: 'option<bytes>', kind: 'none | bytes' },
     ]
+    const printed = (columns: typeof all) => columns.map(({ name, kind }) => ({ name, kind }))
 
     it('takes a table that defines its version, its stamps and a document for each mergeable text', () => {
-      expect(memo(all)).toEqual([])
+      expect(memo(printed(all))).toEqual([])
     })
 
     it('refuses a table that lacks one of them, naming the column', () => {
       for (const missing of all) {
-        expect(memo(all.filter((field) => field !== missing))).toEqual([
-          `table memo: a table delivered by rows (-- @read) needs the field ${missing.name} ${missing.kind}`,
+        expect(memo(printed(all.filter((field) => field !== missing)))).toEqual([
+          `table memo: a table delivered by rows (-- @read) needs the field ${missing.name} ${missing.declared}`,
         ])
       }
     })
