@@ -1,14 +1,8 @@
-import { TENANT_ROLES } from '@workspace/kernel'
+import { type ReadRule, TENANT_ROLES, type TenantRole, VISIBILITIES } from '@workspace/kernel'
 
 import { isKeyword, isPunct, tokenize } from './tokenizer'
 
-/** Who reads the rows of a tenant table delivered by rows, besides its owner. */
-export interface ReadRule {
-  /** The roles of the organisation whose members read every row. */
-  readonly roles: readonly string[]
-  /** The field whose value `organisation` lets every member read the row. */
-  readonly visibleBy?: string
-}
+export type { ReadRule }
 
 /** What the read rule of a table is judged against: the table's other annotations and its fields. */
 export interface ReadRuleContext {
@@ -27,9 +21,10 @@ export interface ReadRuleContext {
 const VISIBLE = 'visible:'
 
 /** The two values of a visibility field, the first its default. */
-const VISIBILITY_VALUES = ['private', 'organisation'] as const
+const VISIBILITY_VALUES = VISIBILITIES
 
-const isRole = (source: string): boolean => (TENANT_ROLES as readonly string[]).includes(source)
+const isRole = (source: string): source is TenantRole =>
+  (TENANT_ROLES as readonly string[]).includes(source)
 
 const unquoted = (text: string): string | undefined =>
   /^'[^']*'$/.test(text) ? text.slice(1, -1) : undefined
