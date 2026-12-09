@@ -134,6 +134,30 @@ describe('toRowCommand', () => {
     expect(textAfter(base.documents?.['body'], entry)).toBe('hello, world')
   })
 
+  it("refuses an update of a row still held in the reader's form, which has no document to build it on", () => {
+    // A member promoted to admin edits another's note before the writer's form of it arrived.
+    const plain: BaseRow = {
+      table: 'memo',
+      id: 'mmo_a',
+      version: 2,
+      form: 'plain',
+      values: base.values,
+    }
+    const edit = toRowCommand({
+      command: memoCommands.updateBody,
+      params: { id: 'mmo_a', body: 'hello, world' },
+      meta: {},
+      schema: memoSchema,
+      local: { base: plain, pending: [] },
+      peers,
+    })
+
+    expect(edit._unsafeUnwrapErr()).toMatchObject({
+      code: 'data:WRITE_REJECTED',
+      message: expect.stringContaining("writer's form") as unknown,
+    })
+  })
+
   it('turns a delete into a delete with nothing else', () => {
     const entry = toRowCommand({
       command: memoCommands.remove,

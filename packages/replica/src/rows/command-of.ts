@@ -112,6 +112,13 @@ export function toRowCommand<Params>(
       : err(reject(`${command.id} deletes ${table}:${id} along with other changes`))
   }
 
+  // A row held in the reader's form has neither documents nor stamps: an edit built on it would
+  // rewrite a text from nothing, which the merge would add to the stored one. It waits for the
+  // writer's form, which a member whose role now writes the row receives on its subscription.
+  if (!creates && local.base !== undefined && local.base.form !== 'writer') {
+    return err(reject(`${command.id}: ${table}:${id} is not held in the writer's form yet`))
+  }
+
   const view = creates ? undefined : mergeView(table, id, local.base, local.pending)
   const sets = new Map<string, RowSet>()
   const documents = new Map<string, RowDocumentChange>()

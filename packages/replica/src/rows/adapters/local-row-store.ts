@@ -6,7 +6,7 @@
  * identity asks for by the same name. No statement names a table: it comes as a parameter.
  */
 
-import { err, ok, type Result, ResultAsync } from 'neverthrow'
+import { err, ok, okAsync, type Result, ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError, type LocalDb } from '@workspace/data'
 import { z } from '@workspace/zod'
@@ -150,12 +150,15 @@ export class LocalRowStore implements RowLocalStore {
   applyUnit(
     upserts: readonly RowUpsert[],
     removals: readonly RowRemoval[],
+    current: () => boolean = () => true,
   ): ResultAsync<readonly OutboxEntry[], DataError> {
     return this.#exclusive(() =>
-      ResultAsync.combine([
-        ...removals.map(({ table, id }) => this.#removal(table, id)),
-        ...upserts.map((upsert) => this.#upsert(upsert)),
-      ]).andThen((changes) => this.#settle(changes)),
+      current()
+        ? ResultAsync.combine([
+            ...removals.map(({ table, id }) => this.#removal(table, id)),
+            ...upserts.map((upsert) => this.#upsert(upsert)),
+          ]).andThen((changes) => this.#settle(changes))
+        : okAsync<readonly OutboxEntry[], DataError>([]),
     )
   }
 

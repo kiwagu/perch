@@ -84,7 +84,11 @@ async function noteBy(
   return { id, command: sent(entry, membership, names) }
 }
 
-/** A rewrite by `writer`, in its tab `tab`, of the note `held` as its device holds it to `text`. */
+/**
+ * A rewrite by `writer`, in its tab `tab`, of the note `held` as its device holds it to `text`,
+ * built as a client that ignores the row's form would build it: a device refuses to edit a row it
+ * holds in the reader's form, and the gateway's judgement is what these specs prove.
+ */
 function editOf(
   writer: string,
   held: BaseRow,
@@ -97,7 +101,7 @@ function editOf(
     params: { id: held.id, text },
     meta: {},
     schema: replicaSchema,
-    local: { base: held, pending: [] },
+    local: { base: { ...held, form: 'writer' }, pending: [] },
     peers: peersOf(writer, names.tab),
   })._unsafeUnwrap()
 

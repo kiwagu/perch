@@ -1,5 +1,5 @@
 import type { ResultAsync } from 'neverthrow'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DataError, LocalDb } from '@workspace/data'
 import { openTestDb, readSchema } from '@workspace/data/testing'
@@ -22,6 +22,7 @@ const generation: MembershipGeneration = { at: '2026-12-09T10:00:00Z', id: 'mbr_
 
 let local: LocalDb
 let store: LocalRowStore
+let locks: FakeLocks
 let watched: WatchedRowStore
 let path: RowWritePath
 let channel: ReturnType<typeof fakeChannel>
@@ -81,7 +82,8 @@ beforeEach(async () => {
   local = (
     await openTestDb({ database: 'tenant', schema: `${readSchema('tenant')}\n${memoTable}` })
   )._unsafeUnwrap()
-  store = new LocalRowStore({ local, schema: memoSchema, locks: new FakeLocks(), lockName: 'rows' })
+  locks = new FakeLocks()
+  store = new LocalRowStore({ local, schema: memoSchema, locks, lockName: 'rows' })
   watched = watchedRowStore(store)
   path = new RowWritePath({
     store,
@@ -161,6 +163,39 @@ async function completeWith(...rows: RowUpsert[]): Promise<void> {
 }
 
 describe('createRowSync', () => {
+  it('applies none of the units a stopped sync had queued, so the newer row its replacement applied stays', async () => {
+    await completeWith(memo('mmo_a', 1))
+
+    let release: () => void = () => {}
+
+    void locks.request(
+      'rows',
+      { mode: 'exclusive' },
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    // Two older units: the first waits for the lock, the second behind it in the sync's work.
+    channel.push(frame({ upserts: [memo('mmo_a', 2)] }))
+    channel.push(frame({ upserts: [memo('mmo_a', 3)] }))
+    await vi.waitFor(() => {
+      expect(locks.queue).toHaveLength(1)
+    })
+
+    // The browser replaces the sync; the replacement applies the newest row first.
+    sync.stop()
+    const replacement = store.applyUnit([memo('mmo_a', 4)], [])
+
+    release()
+    expect((await replacement).isOk()).toBe(true)
+    await settle()
+
+    expect((await done(store.inventory())).find(({ id }) => id === 'mmo_a')).toMatchObject({
+      version: 4,
+    })
+  })
+
   it('subscribes with the base as its inventory, and again under a new sub on each channel up', async () => {
     await completeWith(memo('mmo_a', 2))
     await done(

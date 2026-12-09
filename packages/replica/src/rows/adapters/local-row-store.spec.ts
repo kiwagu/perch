@@ -90,6 +90,14 @@ const done = async <T>(pending: ResultAsync<T, DataError>): Promise<T> =>
   (await pending)._unsafeUnwrap()
 
 describe('LocalRowStore', () => {
+  it('applies nothing of a unit whose subscription was retired before the lock let it in', async () => {
+    expect((await store.applyUnit([writer('mmo_a', 1)], [], () => false))._unsafeUnwrap()).toEqual(
+      [],
+    )
+    expect(await base('mmo_a')).toBe(undefined)
+    expect(await view('mmo_a')).toBe(undefined)
+  })
+
   it('takes an upsert as the base and rebuilds the view with the pending commands on top, per field the greater stamp', async () => {
     expect((await store.applyUnit([writer('mmo_a', 1)], [])).isOk()).toBe(true)
     expect((await path.run(memoCommands.setTag, { id: 'mmo_a', tag: 'mine' })).isOk()).toBe(true)

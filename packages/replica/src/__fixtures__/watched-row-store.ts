@@ -33,7 +33,7 @@ export function watchedRowStore(inner: RowLocalStore): WatchedRowStore {
   return {
     store: {
       inventory: () => watch(inner.inventory()),
-      applyUnit: (upserts, removals) => watch(inner.applyUnit(upserts, removals)),
+      applyUnit: (upserts, removals, current) => watch(inner.applyUnit(upserts, removals, current)),
       localWrite: (table, id, prepare) => watch(inner.localWrite(table, id, prepare)),
       outbox: () => watch(inner.outbox()),
       close: (cid) => watch(inner.close(cid)),

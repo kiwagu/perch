@@ -217,15 +217,19 @@ class DeviceRowSync implements RowSync {
   }
 
   async #apply(sub: string, frames: readonly RowsFrame[]): Promise<void> {
-    // Checked again at the commit: a fenced subscription's unit changes nothing.
-    if (this.#sub !== sub) {
+    // A retired subscription's unit changes nothing: checked here and in the store's lock.
+    const current = () => !this.#stopped && this.#sub === sub
+    const applied = current()
+      ? await this.#options.local.applyUnit(
+          frames.flatMap(({ upserts }) => upserts),
+          frames.flatMap(({ removals }) => removals),
+          current,
+        )
+      : undefined
+
+    if (applied === undefined || !current()) {
       return
     }
-
-    const applied = await this.#options.local.applyUnit(
-      frames.flatMap(({ upserts }) => upserts),
-      frames.flatMap(({ removals }) => removals),
-    )
 
     if (applied.isErr()) {
       this.#options.transport.reconnect()

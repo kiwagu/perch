@@ -49,14 +49,19 @@ export async function sendNote(
   return { id, cid: entry.cid }
 }
 
-/** Sends `member`'s rewrite of note `id`, as it holds it, to `text`; answers the command's `cid`. */
+/**
+ * Sends `member`'s rewrite of note `id`, as it holds it, to `text`; answers the command's `cid`.
+ * It is built as a client that ignores the row's form would build it (a device refuses to edit a
+ * row it holds in the reader's form): the smoke proves what the gateway does with it.
+ */
 export function sendEdit(member: Member, id: string, text: string): string {
+  const held = member.held.get(id)
   const entry = unwrap(
     rowCommandOf(
       replicaSchema,
       noteCommands.update,
       { id, text },
-      { peers: member.peers, base: member.held.get(id) },
+      { peers: member.peers, base: held === undefined ? undefined : { ...held, form: 'writer' } },
     ),
   )
 

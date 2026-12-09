@@ -83,10 +83,14 @@ export interface RowLocalStore {
    * Applies one unit the server sent, whole: each upsert becomes the row's base and the view is
    * rebuilt from it and the row's pending commands; a plain upsert drops the row's pending
    * commands, as a removal drops the row with them. Answers the pending commands it dropped.
+   * `current` is asked once the lock let the unit in, before anything is read or written: a unit
+   * of a subscription retired while it waited (its sync stopped or replaced) writes nothing and
+   * answers no command.
    */
   applyUnit(
     upserts: readonly RowUpsert[],
     removals: readonly RowRemoval[],
+    current?: () => boolean,
   ): ResultAsync<readonly OutboxEntry[], DataError>
   /**
    * Reads the row's base and pending commands, runs `prepare` on them and, unless it refuses,
