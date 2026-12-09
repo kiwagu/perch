@@ -7,7 +7,6 @@ import { tabPeers } from '@workspace/replica/rows'
 
 import { noteCommands } from '../../../src/sync/__fixtures__/note'
 import { newRowId, rowCommandOf, type SignedIn } from '../../smoke'
-import type { RowSubscription } from '../device-rows'
 import { LoadDevice } from '../load-device'
 import type { Step } from '../metrics'
 import { RowInventory } from '../row-inventory'
@@ -16,6 +15,7 @@ import { organise, signUp } from './accounts'
 import { inParallel } from './pacing'
 import { awaitOpen, cameFor, simHandlers } from './sim-handlers'
 import { fail, type Run, type Sim } from './state'
+import { subscribeRows } from './subscribe-rows'
 
 const OPEN_TIMEOUT_MS = 30_000
 const HANDSHAKE_TIMEOUT_MS = 30_000
@@ -34,30 +34,6 @@ export function generationIn(
   region: string,
 ): MembershipGeneration | undefined {
   return welcome.memberships.find(({ tenant }) => `tenant:${tenant.key}` === region)?.generation
-}
-
-/**
- * Subscribes `sim`'s rows on `device` under `generation` with what the sim holds. The sim is
- * caught up once this subscription completes; a later subscription replaces it, so the
- * completion of an earlier one, on an earlier socket, never counts.
- */
-export function subscribeRows(
-  sim: Sim,
-  device: LoadDevice,
-  generation: MembershipGeneration,
-): RowSubscription {
-  const rows = device.rowSubscribe(sim.region, generation, sim.inventory)
-
-  sim.rows = rows
-  sim.rowComplete = false
-  rows.rowsComplete().then(
-    () => {
-      if (sim.rows === rows) sim.rowComplete = true
-    },
-    () => undefined,
-  )
-
-  return rows
 }
 
 /**

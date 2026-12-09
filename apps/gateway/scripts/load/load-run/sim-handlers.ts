@@ -3,6 +3,7 @@
 import type { DeviceHandlers } from '../load-device'
 
 import type { Run, Sim } from './state'
+import { subscribeRows } from './subscribe-rows'
 
 /**
  * The wait of a device's open for its first snapshot and its rows' `complete`, which its
@@ -56,7 +57,8 @@ export function retire(run: Run, sim: Sim): void {
  * otherwise a problem is counted as an error and a close retires the device, or, once the
  * gateway's restart has begun, starts its reconnect. The handlers of a socket opened again
  * after a restart are given no opening. A row that reaches a caught-up device is a delivery of
- * the command that wrote it, until the restart.
+ * the command that wrote it, until the restart. An open device the gateway asks to subscribe its
+ * rows again subscribes them again on the same socket; any other refusal of its rows is a problem.
  */
 export function simHandlers(run: Run, sim: Sim, opening?: Opening): DeviceHandlers {
   const { counters, book } = run
@@ -117,12 +119,31 @@ export function simHandlers(run: Run, sim: Sim, opening?: Opening): DeviceHandle
       book.rowAcked(sim.label, message.cid, at)
     },
     onRowRefused: (message) => {
-      if (message.cid === undefined) {
-        trouble(`its rows were refused: ${message.reason}`)
-      } else {
+      if (message.cid !== undefined) {
         counters.errors++
         counters.firstReject ??= `${message.reason} (row command ${message.cid})`
+
+        return
       }
+
+      const { device, generation, rows } = sim
+
+      // A write's commit went unknown: the gateway asks the open device to subscribe its rows
+      // again. It does on the same socket with what it holds, and writes and counts as a reader
+      // again once that subscription completes.
+      if (
+        open() &&
+        message.reason === 'not-subscribed' &&
+        message.sub === rows?.sub &&
+        device !== undefined &&
+        generation !== undefined
+      ) {
+        subscribeRows(sim, device, generation)
+
+        return
+      }
+
+      trouble(`its rows were refused: ${message.reason}`)
     },
     onError: trouble,
     onClose: (code) => {

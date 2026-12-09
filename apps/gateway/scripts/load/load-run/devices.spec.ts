@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { Mailbox } from '@workspace/mailbox'
@@ -13,6 +13,9 @@ import {
 import {
   decodeRowMessage,
   encodeRowMessage,
+  type RowClientMessage,
+  type RowServerMessage,
+  type RowUpsert,
   rowClientMessage,
   rowServerMessage,
 } from '@workspace/replica/rows'
@@ -28,11 +31,24 @@ const generation = { at: '2026-12-09T10:00:00.000Z', id: 'mbr_1' }
 /** What the gateway does with a device's subscription to the rows. */
 type RowsAnswer = 'complete' | 'never' | 'close'
 
+/** A note the gateway's first answer to a rows subscribe carries. */
+const held: RowUpsert = {
+  table: 'note',
+  id: 'nte_a',
+  version: 1,
+  form: 'plain',
+  values: { text: 'held' },
+}
+
 /**
  * A gateway that welcomes each hello as a member of acme, answers a region subscribe with an
- * empty snapshot and a rows subscribe as `answer` says.
+ * empty snapshot and a rows subscribe as `answer` says, its first `complete` carrying `held`. It
+ * keeps the rows subscribes it took, the hellos it counted, and a way to send to the last socket.
  */
 function gateway(answer: RowsAnswer) {
+  const subscribes: Extract<RowClientMessage, { readonly type: 'rows-subscribe' }>[] = []
+  const seen = { hellos: 0 }
+  let send: (message: RowServerMessage) => void = () => undefined
   const welcome: ServerMessage = {
     type: 'welcome',
     identity: 'idn_1',
@@ -62,6 +78,8 @@ function gateway(answer: RowsAnswer) {
 
         if (row.isOk()) {
           if (row.value.type !== 'rows-subscribe') return
+          send = (message) => socket.send(encodeRowMessage(rowServerMessage, message))
+          subscribes.push(row.value)
           if (answer === 'close') socket.close(4000, 'spec')
           if (answer !== 'complete') return
 
@@ -71,10 +89,10 @@ function gateway(answer: RowsAnswer) {
               region,
               generation,
               sub: row.value.sub,
-              unit: 'u1',
+              unit: `u${subscribes.length}`,
               last: true,
               complete: true,
-              upserts: [],
+              upserts: subscribes.length === 1 ? [held] : [],
               removals: [],
             }),
           )
@@ -84,7 +102,10 @@ function gateway(answer: RowsAnswer) {
 
         const message = decodeMessage(clientMessage, text)._unsafeUnwrap()
 
-        if (message.type === 'hello') socket.send(encodeMessage(serverMessage, welcome))
+        if (message.type === 'hello') {
+          seen.hellos++
+          socket.send(encodeMessage(serverMessage, welcome))
+        }
         if (message.type === 'subscribe') {
           socket.send(
             encodeMessage(serverMessage, {
@@ -100,7 +121,13 @@ function gateway(answer: RowsAnswer) {
     },
   })
 
-  return { base: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) }
+  return {
+    base: `http://127.0.0.1:${server.port}`,
+    subscribes,
+    seen,
+    send: (message: RowServerMessage) => send(message),
+    stop: () => server.stop(true),
+  }
 }
 
 function runOn(base: string): Run {
@@ -146,7 +173,7 @@ async function opened(answer: RowsAnswer) {
 
   stops.push(async () => sim?.device?.close())
 
-  return { run, sim }
+  return { run, sim, served }
 }
 
 describe('openSim', () => {
@@ -157,6 +184,53 @@ describe('openSim', () => {
     expect(sim?.rowComplete).toBe(true)
     expect(sim?.generation).toEqual(generation)
     expect(run.live.get(region)).toBe(1)
+    expect(run.counters.errors).toBe(0)
+  })
+
+  it('subscribes its rows again on the same socket with what it holds when the gateway asks, and takes the next write as a delivery', async () => {
+    const { run, sim, served } = await opened('complete')
+    const first = served.subscribes[0]
+
+    // A write's commit went unknown: the gateway asks every other device to subscribe again.
+    served.send({
+      type: 'row-refused',
+      region,
+      generation,
+      sub: first?.sub ?? '',
+      reason: 'not-subscribed',
+    })
+    await vi.waitFor(() => {
+      expect(served.subscribes).toHaveLength(2)
+    })
+    await vi.waitFor(() => {
+      expect(sim?.rowComplete).toBe(true)
+    })
+
+    const again = served.subscribes[1]
+
+    expect(served.seen.hellos).toBe(1)
+    expect(again?.inventory).toEqual([{ table: 'note', id: 'nte_a', version: 1, form: 'plain' }])
+    expect(sim?.rows?.sub).toBe(again?.sub)
+
+    // Another device's next write reaches it under the new subscription: one delivery.
+    const epoch = run.book.startEpoch()
+
+    run.book.commanded('dev9', 'c1', 'note:nte_b', 1, 0, new Set([sim?.label ?? '']))
+    run.book.rowAcked('dev9', 'c1', 1)
+    served.send({
+      type: 'rows',
+      region,
+      generation,
+      sub: again?.sub ?? '',
+      unit: 'u3',
+      last: true,
+      complete: false,
+      upserts: [{ ...held, id: 'nte_b' }],
+      removals: [],
+    })
+    await vi.waitFor(() => {
+      expect(run.book.status(epoch)).toEqual({ unacked: 0, undelivered: 0 })
+    })
     expect(run.counters.errors).toBe(0)
   })
 

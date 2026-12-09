@@ -4,10 +4,11 @@ import { type EndReason, endingOf, WELCOME_TIMEOUT_MS } from '@workspace/replica
 
 import { LoadDevice } from '../load-device'
 
-import { generationIn, subscribeRows, syncUrl } from './devices'
+import { generationIn, syncUrl } from './devices'
 import { reconnect } from './reconnect'
 import { simHandlers } from './sim-handlers'
 import type { Restart, Run, Sim } from './state'
+import { subscribeRows } from './subscribe-rows'
 
 /**
  * The version a device subscribes its region with, as the client engine's first subscription of
