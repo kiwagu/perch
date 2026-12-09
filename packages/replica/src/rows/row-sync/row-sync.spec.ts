@@ -7,6 +7,7 @@ import { openTestDb, readSchema } from '@workspace/data/testing'
 import memoTable from '../../__fixtures__/memo.surql'
 import memoViewStatement from '../../__fixtures__/memo-view.surql'
 import { memoCommands, memoSchema } from '../../__fixtures__/row-memo'
+import { type WatchedRowStore, watchedRowStore } from '../../__fixtures__/watched-row-store'
 import type { MembershipGeneration } from '../../protocol'
 import type { ChannelState } from '../../sync'
 import { FakeLocks } from '../../testing'
@@ -21,6 +22,7 @@ const generation: MembershipGeneration = { at: '2026-12-09T10:00:00Z', id: 'mbr_
 
 let local: LocalDb
 let store: LocalRowStore
+let watched: WatchedRowStore
 let path: RowWritePath
 let channel: ReturnType<typeof fakeChannel>
 let refusals: RowSyncRefusal[]
@@ -78,6 +80,7 @@ beforeEach(async () => {
     await openTestDb({ database: 'tenant', schema: `${readSchema('tenant')}\n${memoTable}` })
   )._unsafeUnwrap()
   store = new LocalRowStore({ local, schema: memoSchema, locks: new FakeLocks(), lockName: 'rows' })
+  watched = watchedRowStore(store)
   path = new RowWritePath({
     store,
     schema: memoSchema,
@@ -88,7 +91,7 @@ beforeEach(async () => {
   sync = createRowSync({
     region,
     generation,
-    local: store,
+    local: watched.store,
     transport: channel,
     onRefused: (refusal) => refusals.push(refusal),
     onChanged: () => {},
@@ -105,8 +108,8 @@ afterEach(async () => {
 const done = async <T>(pending: ResultAsync<T, DataError>): Promise<T> =>
   (await pending)._unsafeUnwrap()
 
-/** Lets the row sync's local work run. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+/** Waits for the row sync's local work: what it was handed so far is done. */
+const settle = () => watched.idle()
 
 const subscribes = () =>
   channel.sent.flatMap((message) => (message.type === 'rows-subscribe' ? [message] : []))

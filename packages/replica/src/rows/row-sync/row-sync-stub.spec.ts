@@ -1,21 +1,22 @@
 import type { ResultAsync } from 'neverthrow'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DataError, LocalDb } from '@workspace/data'
 import { openTestDb, readSchema } from '@workspace/data/testing'
-import { boundIdOf, boundRandomOf } from '@workspace/ids'
+import { boundIdOf } from '@workspace/ids'
 import { CONTRACT_ROLES, type TenantRole } from '@workspace/kernel'
 
 import memoTable from '../../__fixtures__/memo.surql'
 import memoViewStatement from '../../__fixtures__/memo-view.surql'
 import { memoCommands, memoSchema } from '../../__fixtures__/row-memo'
+import { watchedRowStore } from '../../__fixtures__/watched-row-store'
 import type { Membership } from '../../protocol'
 import { FakeLocks, type GatewayStub, gatewayStub, manualClock } from '../../testing'
 import { LocalRowStore } from '../adapters/local-row-store'
 import { bytesOf } from '../driver-bytes'
 import { RowWritePath, tabPeers } from '../row-write-path'
 
-import { createRowSync, type RowSyncRefusal } from './index'
+import { createRowSync, type RowSync, type RowSyncRefusal } from './index'
 
 const key = 'acme'
 const region = `tenant:${key}`
@@ -24,16 +25,12 @@ const FRAME = 1500
 let server: LocalDb
 let stub: GatewayStub
 const opened: LocalDb[] = []
+const devices: Device[] = []
 
 const membership = (identity: string, role: TenantRole): Membership => ({
   tenant: { id: 'tnt_acme', key, name: 'Acme' },
   role,
   generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${identity}` },
-})
-
-// The first digest of a process is slow to start; a command's id check takes one.
-beforeAll(async () => {
-  await boundRandomOf('idn_warm', 'up')
 })
 
 beforeEach(async () => {
@@ -57,6 +54,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  devices.length = 0
   await stub.close()
 
   for (const db of opened.splice(0)) {
@@ -70,10 +68,40 @@ afterEach(async () => {
 const done = async <T>(pending: ResultAsync<T, DataError>): Promise<T> =>
   (await pending)._unsafeUnwrap()
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 80))
+/** The longest a device takes to settle before the spec fails. */
+const SETTLE_MS = 4000
 
-/** A device of `identity`, its row sync started over its own database. */
-async function device(identity: string, name = 'device') {
+/**
+ * Waits, device by device, until each did the local work it was handed, holds a complete
+ * subscription and has nothing unsent. A sender goes first: its ack follows the units the hub
+ * handed every other reader of its write, so a reader waited for after it has them all.
+ */
+async function caughtUp(...waited: Device[]): Promise<void> {
+  for (const each of waited) {
+    await each.idle()
+    expect(await each.sync.settled(SETTLE_MS)).toBe(true)
+    await each.idle()
+  }
+}
+
+/** A device of one identity: its database, its row sync and its tabs' write paths. */
+interface Device {
+  readonly identity: string
+  readonly local: LocalDb
+  readonly store: LocalRowStore
+  readonly transport: ReturnType<GatewayStub['transport']>
+  readonly sync: RowSync
+  readonly refusals: RowSyncRefusal[]
+  readonly path: RowWritePath
+  /** Another tab's write path. */
+  tab(): RowWritePath
+  view(id: string): Promise<Record<string, unknown> | undefined>
+  /** Resolves once the row sync did the local work it was handed. */
+  idle(): Promise<void>
+}
+
+/** A device of `identity`, its row sync started over its own database and subscribed. */
+async function device(identity: string, name = 'device'): Promise<Device> {
   const local = (
     await openTestDb({ database: 'tenant', schema: `${readSchema('tenant')}\n${memoTable}` })
   )._unsafeUnwrap()
@@ -83,12 +111,13 @@ async function device(identity: string, name = 'device') {
     locks: new FakeLocks(),
     lockName: 'rows',
   })
+  const watched = watchedRowStore(store)
   const transport = stub.transport(identity, name)
   const refusals: RowSyncRefusal[] = []
   const sync = createRowSync({
     region,
     generation: membership(identity, CONTRACT_ROLES.member).generation,
-    local: store,
+    local: watched.store,
     transport,
     onRefused: (refusal) => refusals.push(refusal),
     onChanged: () => {},
@@ -98,16 +127,28 @@ async function device(identity: string, name = 'device') {
   opened.push(local)
   transport.start()
   sync.start()
-  await settle()
 
   const tab = () => new RowWritePath({ store, schema: memoSchema, peers: tabPeers() })
   const view = async (id: string) =>
     (await local.db.query<[Record<string, unknown> | undefined]>(memoViewStatement, { id }))[0]
+  const started: Device = {
+    identity,
+    local,
+    store,
+    transport,
+    sync,
+    refusals,
+    path: tab(),
+    tab,
+    view,
+    idle: watched.idle,
+  }
 
-  return { identity, local, store, transport, sync, refusals, path: tab(), tab, view }
+  devices.push(started)
+  await caughtUp(started)
+
+  return started
 }
-
-type Device = Awaited<ReturnType<typeof device>>
 
 /** 1990 characters that do not compress. */
 const noise = () =>
@@ -119,7 +160,10 @@ const noise = () =>
 /** A memo id `owner` may create, bound to it by the seed `seed-<name>`. */
 const idOf = (owner: string, name: string) => boundIdOf('mmo', owner, `seed-${name}`, '01hzzzzzzz')
 
-/** `owner` creates the memo named `name` with `body`, and its row sync sends it; answers its id. */
+/**
+ * `owner` creates the memo named `name` with `body`, and its row sync sends it; answers its id once
+ * every device took it.
+ */
 async function creates(owner: Device, name: string, body = `body of ${name}`): Promise<string> {
   const id = await idOf(owner.identity, name)
 
@@ -131,7 +175,7 @@ async function creates(owner: Device, name: string, body = `body of ${name}`): P
     ),
   )
   owner.sync.drain()
-  await settle()
+  await caughtUp(owner, ...devices.filter((each) => each !== owner))
 
   return id
 }
@@ -150,17 +194,17 @@ describe('createRowSync, against the stub', () => {
       ),
     )
     ann.sync.drain()
-    await settle()
+    await caughtUp(ann, bob)
     expect(await bob.view(id)).toMatchObject({ body: 'hello', row_version: 1 })
 
     await done(ann.path.run(memoCommands.setTag, { id, tag: 'final' }))
     ann.sync.drain()
-    await settle()
+    await caughtUp(ann, bob)
     expect(await bob.view(id)).toMatchObject({ tag: 'final', row_version: 2 })
 
     await done(ann.path.run(memoCommands.remove, { id }))
     ann.sync.drain()
-    await settle()
+    await caughtUp(ann, bob)
     expect(await bob.view(id)).toBeUndefined()
     expect(await done(ann.sync.unsent())).toBe(0)
     expect(ann.refusals).toEqual([])
@@ -182,8 +226,7 @@ describe('createRowSync, against the stub', () => {
     await done(ann.path.run(memoCommands.setTag, { id, tag: 'x' }))
     await done(ann.path.run(memoCommands.remove, { id }))
     ann.transport.goOnline()
-    await settle()
-    await settle()
+    await caughtUp(ann, bob)
 
     expect(await done(ann.sync.unsent())).toBe(0)
     expect(await ann.view(id)).toBeUndefined()
@@ -199,16 +242,18 @@ describe('createRowSync, against the stub', () => {
     stub.dropNextRowAck()
     await done(ann.path.run(memoCommands.setTag, { id, tag: 'one' }))
     ann.sync.drain()
-    await settle()
+    // The hub wrote it: the other reader holds it, while its ack never came.
+    await vi.waitFor(async () => expect(await bob.view(id)).toMatchObject({ tag: 'one' }), {
+      timeout: SETTLE_MS,
+    })
     await done(ann.path.run(memoCommands.setTag, { id, tag: 'two' }))
     ann.sync.drain()
-    await settle()
+    await ann.idle()
 
     expect(await done(ann.sync.unsent())).toBe(2)
 
     stub.restartRowHub()
-    await settle()
-    await settle()
+    await caughtUp(ann, bob)
 
     expect(await done(ann.sync.unsent())).toBe(0)
     expect(await bob.view(id)).toMatchObject({ tag: 'two', row_version: 3 })
@@ -216,10 +261,11 @@ describe('createRowSync, against the stub', () => {
     stub.dropNextRowAck()
     await done(ann.path.run(memoCommands.remove, { id }))
     ann.sync.drain()
-    await settle()
+    await vi.waitFor(async () => expect(await bob.view(id)).toBeUndefined(), {
+      timeout: SETTLE_MS,
+    })
     stub.restartRowHub()
-    await settle()
-    await settle()
+    await caughtUp(ann, bob)
 
     expect(await done(ann.sync.unsent())).toBe(0)
     expect(ann.refusals).toEqual([])
@@ -235,10 +281,9 @@ describe('createRowSync, against the stub', () => {
     await done(ann.path.run(memoCommands.setTag, { id, tag: 'late' }))
     await done(other.path.run(memoCommands.remove, { id }))
     other.sync.drain()
-    await settle()
+    await caughtUp(other)
     ann.transport.goOnline()
-    await settle()
-    await settle()
+    await caughtUp(ann)
 
     expect(await ann.view(id)).toBeUndefined()
     expect(await done(ann.sync.unsent())).toBe(0)
@@ -254,8 +299,7 @@ describe('createRowSync, against the stub', () => {
 
     await done(ada.path.run(memoCommands.setTag, { id, tag: 'admin was here' }))
     await stub.changeRole('idn_ada', key, CONTRACT_ROLES.member)
-    await settle()
-    await settle()
+    await caughtUp(ada)
 
     expect(ada.refusals.map(({ reason }) => reason)).toEqual(['dropped'])
     expect(await done(ada.sync.unsent())).toBe(0)
@@ -271,13 +315,13 @@ describe('createRowSync, against the stub', () => {
     ada.transport.goOffline()
     await stub.changeRole('idn_ada', key, CONTRACT_ROLES.member)
     ada.transport.goOnline()
-    await settle()
+    await caughtUp(ada)
     expect((await ada.view(id))?.['body_doc']).toBeUndefined()
 
     ada.transport.goOffline()
     await stub.changeRole('idn_ada', key, CONTRACT_ROLES.admin)
     ada.transport.goOnline()
-    await settle()
+    await caughtUp(ada)
     expect((await ada.view(id))?.['body_doc']).toBeDefined()
     expect((await ada.view(id))?.['row_stamps']).toBeDefined()
   })
@@ -292,8 +336,7 @@ describe('createRowSync, against the stub', () => {
       done(ann.tab().run(memoCommands.setTag, { id, tag: 'second' })),
     ])
     ann.sync.drain()
-    await settle()
-    await settle()
+    await caughtUp(ann, bob)
 
     expect(await ann.view(id)).toMatchObject({ tag: 'second' })
     expect(await bob.view(id)).toMatchObject({ tag: 'second' })
@@ -309,7 +352,7 @@ describe('createRowSync, against the stub', () => {
     for (const body of [noise(), last]) {
       await done(ann.path.run(memoCommands.updateBody, { id, body }))
       ann.sync.drain()
-      await settle()
+      await caughtUp(ann, other)
     }
 
     const held = await other.view(id)

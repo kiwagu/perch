@@ -1,10 +1,10 @@
 import { LoroDoc } from 'loro-crdt'
 import { errAsync, okAsync, ResultAsync } from 'neverthrow'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { dataError, type LocalDb } from '@workspace/data'
 import { openTestDb, readSchema } from '@workspace/data/testing'
-import { allocateBoundId, boundRandomOf } from '@workspace/ids'
+import { allocateBoundId } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 
 import memoTable from '../../__fixtures__/memo.surql'
@@ -51,15 +51,11 @@ beforeEach(async () => {
   members = new Map([[ann.identity, ann]])
   lookupFails = false
   failures = []
+  running.clear()
 })
 
 afterEach(async () => {
   await local.close()
-})
-
-// The first digest of a process is slow to start; a command's id check takes one.
-beforeAll(async () => {
-  await boundRandomOf('idn_warm', 'up')
 })
 
 /** The directory as a step reads it in the tenant's turn: the test's members. */
@@ -73,8 +69,27 @@ const turn: TenantTurn = {
   pendingPurges: () => okAsync([]),
 }
 
+/** The turns the hub entered that have not ended yet. */
+const running = new Set<Promise<void>>()
+
+/** `inner`, with each turn it runs kept in `running` until it ends. */
+function tracked(inner: RowAuthority): RowAuthority {
+  return {
+    inTurn: (key, step) => {
+      const result = inner.inTurn(key, step)
+      const ended: Promise<void> = Promise.resolve(result).then(() => {
+        running.delete(ended)
+      })
+
+      running.add(ended)
+
+      return result
+    },
+  }
+}
+
 /** The directory's turns as the hub enters them; this one takes none, each step runs at once. */
-const authority: RowAuthority = { inTurn: (_key, step) => step(turn) }
+const authority = tracked({ inTurn: (_key, step) => step(turn) })
 
 function hub(frameBytes?: number): RowHub {
   return new RowHub({
@@ -143,8 +158,17 @@ async function memo(id: string, author: string, body: string): Promise<void> {
   ).toBe(true)
 }
 
-/** Lets the hub's turn and sender run. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+/**
+ * Waits for every turn the hub entered to end, then for its senders: once a turn ended they run on
+ * promise callbacks alone, so the next task finds them done or waiting for a drain.
+ */
+async function settle(): Promise<void> {
+  while (running.size > 0) {
+    await Promise.all(running)
+  }
+
+  await new Promise((resolve) => setImmediate(resolve))
+}
 
 /** The `rows` frames among `sent`, the parts put back together. */
 function framesOf(sent: readonly RowServerMessage[]) {
@@ -1000,7 +1024,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
   it('runs the fence and the reconcile inside the turn a membership path holds, without waiting for itself', async () => {
     let queue: Promise<unknown> = Promise.resolve()
-    const serial: RowAuthority = {
+    const serial = tracked({
       inTurn: (_key, step) => {
         const run = queue.then(() => step(turn))
 
@@ -1008,7 +1032,7 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
         return new ResultAsync(run)
       },
-    }
+    })
     const rows = new RowHub({
       store,
       authority: serial,
@@ -1027,12 +1051,9 @@ describe('RowHub, a membership change in the tenant turn', () => {
 
       return rows.reconcileMember(held, region, bob.identity)
     })
-    const outcome = await Promise.race([
-      path.then((result) => (result.isOk() ? 'done' : 'failed')),
-      new Promise((resolve) => setTimeout(() => resolve('deadlocked'), 1000)),
-    ])
 
-    expect(outcome).toBe('done')
+    // A step that asked for its own turn would never end, and the spec would time out.
+    expect((await path).isOk()).toBe(true)
   })
 
   it('retires every subscription of a tenant that is gone, without a frame', async () => {
