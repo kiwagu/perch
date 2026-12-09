@@ -625,6 +625,50 @@ describe('RowHub.command', () => {
     expect(a.closed).toEqual(['failed'])
   })
 
+  it('asks every other device of the region to subscribe again when a write may have committed but its answer was lost', async () => {
+    members.set(bob.identity, bob)
+
+    const lossy: RowStore = {
+      rows: (at, table) => store.rows(at, table),
+      row: (at, table, id) => store.row(at, table, id),
+      write: (at, write) => store.write(at, write),
+      remove: (at, table, id) =>
+        store
+          .remove(at, table, id)
+          .andThen(() => errAsync(dataError('data:WRITE_FAILED', 'the connection dropped'))),
+      tombstoned: (at, table, id) => store.tombstoned(at, table, id),
+    }
+    const rows = new RowHub({
+      store: lossy,
+      authority,
+      schema: memoSchema,
+      clock,
+      onError: (error) => failures.push(error),
+    })
+    const a = subscriber()
+    const b = subscriber(bob.identity)
+    const create = await annCreates('hello')
+
+    rows.subscribe(a.socket, subscribe())
+    rows.subscribe(b.socket, bobSubscribes())
+    await settle()
+    rows.command(a.socket, create)
+    await settle()
+
+    const answered = b.sent.length
+
+    rows.command(a.socket, rowCommand({ cid: 'cmd-delete', op: 'delete', id: create.id }))
+    await settle()
+
+    // The tombstone committed; Bob's device is told to subscribe again, so its inventory loses it.
+    expect(b.sent.slice(answered)).toEqual([
+      expect.objectContaining({ type: 'row-refused', reason: 'not-subscribed' }),
+    ])
+    expect(b.sent.at(-1)).not.toHaveProperty('cid')
+    expect(rows.held(b.socket.id, region).size).toBe(0)
+    expect(a.closed).toEqual(['failed'])
+  })
+
   it('creates a row: the sender receives it before its ack, and every other reader receives it', async () => {
     const { rows, a, b } = await annAndBob()
     const create = await annCreates('hello')

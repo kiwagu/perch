@@ -70,6 +70,7 @@ export class RowHub {
       store: options.store,
       schema: options.schema,
       subscriptions: this.#subscriptions,
+      clock: options.clock,
       frameBytes: this.#frameBytes,
       refuse: (subscriber, message, reason) => this.#refuse(subscriber, message, reason),
     }

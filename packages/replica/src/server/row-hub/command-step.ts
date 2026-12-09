@@ -12,6 +12,7 @@ import type { DataError } from '@workspace/data'
 import { isBoundId } from '@workspace/ids'
 import { defineAbilityFor, type Member } from '@workspace/kernel'
 
+import type { Clock } from '../../clock'
 import { sameGeneration } from '../../protocol'
 import type { RegionRef } from '../../region-doc'
 import type { RowCommand, RowRefusalReason, RowServerMessage } from '../../rows'
@@ -20,7 +21,7 @@ import type { ReplicaSchema, ReplicaTable } from '../../schema'
 import { type Judgement, judgeCommand } from './command-judge'
 import { effectiveRead } from './effective-read'
 import { fanOut } from './fan-out'
-import type { RowSubscriber } from './outbound'
+import { Outbound, type RowSubscriber } from './outbound'
 import type { TenantMember, TenantTurn } from './row-authority.port'
 import type { RowStore, StoredRow } from './row-store.port'
 import { enqueueRows, type Subscription, type Subscriptions } from './subscriptions'
@@ -30,6 +31,7 @@ export interface CommandHub {
   readonly store: RowStore
   readonly schema: ReplicaSchema
   readonly subscriptions: Subscriptions
+  readonly clock: Clock
   readonly frameBytes: number
   /** Answers `message` with `row-refused` for `reason`. */
   refuse(subscriber: RowSubscriber, message: RowCommand, reason: RowRefusalReason): void
@@ -37,6 +39,21 @@ export interface CommandHub {
 
 /** A unit of one frame. */
 export const single = (frame: RowServerMessage) => ({ id: crypto.randomUUID(), frames: [frame] })
+
+/**
+ * Ends `subscription`, already dropped, by asking its device to subscribe again: one `row-refused`
+ * with no command and the reason `not-subscribed`, on a sender of its own; the device answers with
+ * its inventory and gets what it lacks.
+ */
+export function askToSubscribeAgain(
+  at: { readonly clock: Clock; readonly frameBytes: number },
+  subscription: Subscription,
+): void {
+  new Outbound(subscription.subscriber, at.clock, at.frameBytes).enqueue(
+    single({ type: 'row-refused', ...subscription.envelope, reason: 'not-subscribed' }),
+    () => {},
+  )
+}
 
 export function takeCommand(
   hub: CommandHub,
@@ -146,17 +163,32 @@ function carryOut(
     return undefined
   }
 
+  // A write or a removal that failed may have committed all the same (its answer lost on the way
+  // back): every other device of the region subscribes again, so its inventory meets the row as
+  // it is; the sender's connection closes and does the same.
+  const unknown = (error: DataError) => {
+    for (const subscription of hub.subscriptions.ofRegion(message.region)) {
+      if (subscription !== sender) {
+        hub.subscriptions.drop(subscription.subscriber.id, message.region)
+        askToSubscribeAgain(hub, subscription)
+      }
+    }
+
+    return errAsync(error)
+  }
+
   switch (judgement.kind) {
     case 'no-change':
       ack('written')
 
       return okAsync(undefined)
     case 'remove':
-      return turn
-        .members()
-        .andThen((members) =>
-          store.remove(ref, message.table, message.id).map(() => changed(members, undefined)),
-        )
+      return turn.members().andThen((members) =>
+        store
+          .remove(ref, message.table, message.id)
+          .orElse(unknown)
+          .map(() => changed(members, undefined)),
+      )
     case 'write':
       return turn.members().andThen((members) =>
         store
@@ -167,7 +199,7 @@ function carryOut(
               ? okAsync<StoredRow | RowRefusalReason, DataError>(
                   error.message.startsWith('peer') ? 'forbidden' : 'invalid',
                 )
-              : errAsync(error),
+              : unknown(error),
           )
           .map((written) => (typeof written === 'string' ? written : changed(members, written))),
       )

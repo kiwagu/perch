@@ -20,9 +20,8 @@ import type { RegionRef } from '../../region-doc'
 import { regionRefOf } from '../../region-ref'
 import type { ReplicaSchema } from '../../schema'
 
-import { single } from './command-step'
+import { askToSubscribeAgain } from './command-step'
 import { toUpsert } from './forms'
-import { Outbound } from './outbound'
 import type { TenantMember, TenantTurn } from './row-authority.port'
 import type { RowStore } from './row-store.port'
 import { enqueueRows, rowOfKey, type Subscription, type Subscriptions } from './subscriptions'
@@ -70,10 +69,7 @@ export function reconcileMember(
   return turn.member(identity).andThen((member) => {
     for (const subscription of ofMember(hub, region, identity)) {
       if (member !== undefined) {
-        new Outbound(subscription.subscriber, hub.clock, hub.frameBytes).enqueue(
-          single({ type: 'row-refused', ...subscription.envelope, reason: 'not-subscribed' }),
-          () => {},
-        )
+        askToSubscribeAgain(hub, subscription)
       }
 
       hub.subscriptions.drop(subscription.subscriber.id, region)
