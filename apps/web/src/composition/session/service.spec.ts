@@ -6,7 +6,6 @@ import { interceptQueries } from '@workspace/data/testing'
 import {
   type IdentityId,
   identityIdFactory,
-  noteIdFactory,
   profileIdFactory,
   tenantIdFactory,
 } from '@workspace/ids'
@@ -17,7 +16,7 @@ import { type FakeHintChannel, FakeLocks, interceptRegionResets } from '@workspa
 
 import { profileCommands } from '../../features/user/presentation/pages/profile/profile.model.gen'
 import { fakeGatewayAuth, verifiedElsewhere } from '../__fixtures__/gateway-auth'
-import { createNote, organisationShape } from '../__fixtures__/note'
+import { createSettings, settingsIdOf, settingsShape } from '../__fixtures__/organisation-settings'
 import { createProfile, profileById } from '../__fixtures__/profile'
 import {
   browserDatabases,
@@ -69,6 +68,9 @@ const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
 }
+
+/** Ann in Globex as its admin, for a write the gateway takes from an admin only. */
+const globexAsAdmin: Membership = { ...globex, role: CONTRACT_ROLES.admin }
 
 /** Ann's token as a sign-out on device `device-1` left it to sign out. */
 const annLeft = { token: ann.token, device: 'device-1' }
@@ -389,11 +391,7 @@ describe('SessionService', () => {
 
     expect(
       (
-        await session.writePath.run(createNote, {
-          id: noteIdFactory.create(),
-          author: ann.identity.id,
-          text: 'not sent',
-        })
+        await session.writePath.run(createSettings, { id: settingsIdOf('acme'), locale: 'en' })
       ).isOk(),
     ).toBe(true)
 
@@ -1417,17 +1415,13 @@ describe('SessionService memberships', () => {
 
     await vi.waitFor(() => expect(holding.state.waiting).toBe(1))
 
-    // Tab A hears Ann join Globex, opens its database and writes a note there, offline: unsent.
+    // Tab A hears Ann join Globex, opens its database and writes there, offline: unsent.
     a.contexts()[0]?.onMemberships([acme, globex])
     await vi.waitFor(() => expect(a.session.space()?.tenants()).toEqual(['acme', 'globex']))
     a.session.selectTenant('globex')
     expect(
       (
-        await a.session.writePath.run(createNote, {
-          id: noteIdFactory.create(),
-          author: ann.identity.id,
-          text: 'At Globex, unsent',
-        })
+        await a.session.writePath.run(createSettings, { id: settingsIdOf('globex'), locale: 'es' })
       ).isOk(),
     ).toBe(true)
 
@@ -1581,27 +1575,23 @@ describe('SessionService memberships', () => {
   })
 
   it("a watch through the session's runner follows the organisation selected", async () => {
-    const { session } = await bootSession({ saved: annIn([acme, globex]) })
+    const { session } = await bootSession({ saved: annIn([acme, globexAsAdmin]) })
     const trees: string[][] = []
-    const write = (text: string) =>
-      session.writePath.run(createNote, {
-        id: noteIdFactory.create(),
-        author: ann.identity.id,
-        text,
-      })
+    const write = (key: string, locale: 'en' | 'es') =>
+      session.writePath.run(createSettings, { id: settingsIdOf(key), locale })
 
-    expect((await write('At Acme')).isOk()).toBe(true)
+    expect((await write('acme', 'en')).isOk()).toBe(true)
     session.selectTenant('globex')
-    expect((await write('At Globex')).isOk()).toBe(true)
+    expect((await write('globex', 'es')).isOk()).toBe(true)
     session.selectTenant('acme')
 
-    const stop = session.runner.watch(organisationShape, {}, (tree) =>
-      trees.push(tree.map(({ text }) => text)),
+    const stop = session.runner.watch(settingsShape, {}, (tree) =>
+      trees.push(tree.map(({ locale }) => locale ?? 'none')),
     )
 
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Acme']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['en']))
     session.selectTenant('globex')
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Globex']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['es']))
     stop()
   })
 })

@@ -4,11 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DataError, dataError, type LocalDb } from '@workspace/data'
 import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { type IdentityId, identityIdFactory, noteIdFactory, tenantIdFactory } from '@workspace/ids'
+import { type IdentityId, identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership } from '@workspace/replica/protocol'
 
-import { createNote, organisationShape } from './__fixtures__/note'
+import { createSettings, settingsIdOf, settingsShape } from './__fixtures__/organisation-settings'
 import { openTenantSpace, type TenantSpace, TenantSpaces } from './tenant-space'
 
 const ann = identityIdFactory.create()
@@ -85,17 +85,15 @@ describe('openTenantSpace', () => {
         onError: (error) => expect.unreachable(error.message),
       })
     )._unsafeUnwrap()
-    const id = noteIdFactory.create()
+    const id = settingsIdOf('acme')
 
     expect(tenant.key).toBe('acme')
     expect(tenant.region.ref).toEqual({ kind: 'tenant', id: 'tenant:acme' })
     expect((await tenant.unsent())._unsafeUnwrap()).toBe(false)
-    expect((await tenant.writePath.run(createNote, { id, author: ann, text: 'Hi' })).isOk()).toBe(
-      true,
-    )
+    expect((await tenant.writePath.run(createSettings, { id, locale: 'en' })).isOk()).toBe(true)
     expect((await tenant.flush()).isOk()).toBe(true)
-    expect((await tenant.runner.read(organisationShape, {}))._unsafeUnwrap()).toMatchObject([
-      { id, author: ann, text: 'Hi' },
+    expect((await tenant.runner.read(settingsShape, {}))._unsafeUnwrap()).toEqual([
+      { id, locale: 'en' },
     ])
     expect((await tenant.unsent())._unsafeUnwrap()).toBe(true)
 
