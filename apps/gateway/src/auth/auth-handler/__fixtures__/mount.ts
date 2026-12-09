@@ -23,7 +23,7 @@ import { linkToken, type Outbox } from '../../../mail/__fixtures__/outbox'
 import { ConnectionRegistry, type MembershipsListener } from '../../../sync/connections'
 import { specInvitations } from '../../../tenants/__fixtures__/invitations'
 import { invitedTo } from '../../../tenants/__fixtures__/invited-language'
-import { noMembershipRows, noRows } from '../../../tenants/__fixtures__/no-rows'
+import { noMembershipRows } from '../../../tenants/__fixtures__/no-rows'
 import { specRetell } from '../../../tenants/__fixtures__/retell'
 import { AccountDeparture } from '../../../tenants/account-departure'
 import { InvitedLanguage } from '../../../tenants/invited-language'
@@ -340,7 +340,7 @@ function organisationsOver(directory: LocalDb, onError: (code: string) => void) 
     rerole: async () => {},
     hub,
     turns: new MembershipTurns(),
-    rows: noRows,
+    rows: noMembershipRows,
     invitations: specInvitations(directory),
     retell: specRetell(),
   })

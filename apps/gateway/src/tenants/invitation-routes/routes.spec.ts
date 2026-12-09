@@ -13,7 +13,7 @@ import { RequestLimits } from '../../limits/request-limits'
 import { ADDRESS_LINK_ATTEMPTS } from '../../limits/windows'
 import { anyRevision, bareOf } from '../__fixtures__/bare-memberships'
 import { specInvitations } from '../__fixtures__/invitations'
-import { noRows } from '../__fixtures__/no-rows'
+import { noMembershipRows } from '../__fixtures__/no-rows'
 import {
   ADDRESS,
   answer,
@@ -594,7 +594,7 @@ describe('invitationRoutes', () => {
           rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
           hub: root.hub,
           turns: new MembershipTurns(),
-          rows: noRows,
+          rows: noMembershipRows,
           invitations: specInvitations(directory),
           retell: specRetell(),
         }),

@@ -4,7 +4,7 @@ import type { TenantRole } from '@workspace/replica/protocol'
 import type { RegionHub } from '@workspace/replica/server'
 
 import type { InvitationMailer, PendingInvitations } from '../invitations'
-import type { MembershipRowHub, MembershipRows } from '../membership-rows'
+import type { MembershipRows } from '../membership-rows'
 import type { OrganisationLookup } from '../organisation-lookup'
 import type { TenantDatabases } from '../tenant-databases'
 
@@ -57,10 +57,11 @@ export interface OrganisationsOptions {
    */
   readonly turns: MembershipTurns
   /**
-   * The row hub, which a change of memberships fences and brings in step in the organisation's
-   * turn it holds, and which lets go of the rows of an organisation a departure takes whole.
+   * The row hub's steps, built by the composition root over its row hub and the reads of its row
+   * authority: a change of memberships fences the hub and brings it in step in the organisation's
+   * turn it holds, and lets go of the rows of an organisation a departure takes whole.
    */
-  readonly rows: MembershipRowHub
+  readonly rows: MembershipRows
   /** The invitations to organisations: their store, their mail and the link the mail carries. */
   readonly invitations: InvitationsOptions
   /** What the re-tells of a failed tell run on: their clock, their jitter and their log. */

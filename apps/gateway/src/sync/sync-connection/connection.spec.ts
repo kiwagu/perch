@@ -52,7 +52,7 @@ import { RequestLimits } from '../../limits/request-limits'
 import { linkToken } from '../../mail/__fixtures__/outbox'
 import { anyGeneration, anyRevision } from '../../tenants/__fixtures__/bare-memberships'
 import { admitted, specInvitations } from '../../tenants/__fixtures__/invitations'
-import { noRows } from '../../tenants/__fixtures__/no-rows'
+import { noMembershipRows } from '../../tenants/__fixtures__/no-rows'
 import { specRetell } from '../../tenants/__fixtures__/retell'
 import { MembershipTurns, Organisations } from '../../tenants/organisations'
 import { regionDatabases } from '../../tenants/region-databases'
@@ -237,7 +237,7 @@ async function openGateway(options: GatewayOptions = {}) {
     rerole: (identity, region, role) => connections.rerole(identity, region, role),
     hub,
     turns: new MembershipTurns(),
-    rows: noRows,
+    rows: noMembershipRows,
     invitations: specInvitations(local),
     retell: specRetell({ clock }),
   })

@@ -20,7 +20,7 @@ import membershipsOfStatement from '../surql/memberships-of.surql'
 
 import { type BareMembership, bareOf } from './bare-memberships'
 import { specInvitations } from './invitations'
-import { noRows } from './no-rows'
+import { noMembershipRows } from './no-rows'
 
 export function specRetell(overrides: Partial<RetellOptions> = {}): RetellOptions {
   return {
@@ -63,7 +63,7 @@ export function organisationsRetelling(root: GatewayRoot, statement: string) {
     rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
     hub: root.hub,
     turns: new MembershipTurns(),
-    rows: noRows,
+    rows: noMembershipRows,
     invitations: specInvitations(root.local),
     retell: specRetell({ clock }),
   })

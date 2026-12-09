@@ -42,6 +42,7 @@ import { readFailingAfter, specRetell } from '../__fixtures__/retell'
 import tenantInterrupt from '../__fixtures__/tenant-interrupt.surql'
 import tenantRows from '../__fixtures__/tenant-rows.surql'
 import tenantSweep from '../__fixtures__/tenant-sweep.surql'
+import { MembershipRows } from '../membership-rows'
 import { OrganisationLookup } from '../organisation-lookup'
 import type { OrganisationRefusalCode } from '../organisation-refusal'
 import { keyOf } from '../organisation-rows'
@@ -140,6 +141,8 @@ async function harness() {
   /** Whether the connections take a re-judging. */
   let rerolls = true
   const steps: string[] = []
+  /** The organisations whose memberships the row steps read, by id, in order. */
+  const rowReads: string[] = []
   const databases = new TenantDatabases({
     open: (key) => {
       opened.push(key)
@@ -203,7 +206,17 @@ async function harness() {
     // No device subscribes to a region here: the hub has none to let go of.
     hub: { retire: () => okAsync(undefined) },
     turns: new MembershipTurns(),
-    rows: noRows,
+    // The root's row steps: no row hub here, and reads that record the organisation they read.
+    rows: new MembershipRows(noRows, (tenantId) => {
+      rowReads.push(tenantId)
+
+      return {
+        tenantId,
+        member: () => okAsync(undefined),
+        members: () => okAsync([]),
+        pendingPurges: () => okAsync([]),
+      }
+    }),
     invitations: specInvitations(directory),
     retell: specRetell({ clock }),
   })
@@ -402,6 +415,7 @@ async function harness() {
     clock,
     heard,
     steps,
+    rowReads,
     ann,
     bob,
     cat,
@@ -931,6 +945,21 @@ describe('Organisations.setRole', () => {
 
     return setup
   }
+
+  it('brings the row steps in step through the reads the root gave it', async () => {
+    const { organisations, ann, bob, acme, rowReads } = await withBob()
+
+    rowReads.splice(0)
+    expect(
+      await organisations.setRole({
+        actor: ann.id,
+        key: 'acme',
+        identity: bob.id,
+        role: CONTRACT_ROLES.admin,
+      }),
+    ).toEqual(ok(undefined))
+    expect(rowReads).toEqual([acme.tenant.id])
+  })
 
   it("promotes a member: the directory, the member row and the promoted identity's listeners all say admin", async () => {
     const { organisations, ann, bob, acme, heard, memberRolesIn, rolesOf } = await withBob()

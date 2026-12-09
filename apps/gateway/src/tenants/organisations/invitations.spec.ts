@@ -23,7 +23,7 @@ import { type MailedInvitation, specInvitations, specLink } from '../__fixtures_
 import memberForget from '../__fixtures__/member-forget.surql'
 import memberRows from '../__fixtures__/member-rows.surql'
 import membershipRows from '../__fixtures__/membership-rows.surql'
-import { noRows } from '../__fixtures__/no-rows'
+import { noMembershipRows } from '../__fixtures__/no-rows'
 import { readFailingAfter, specRetell } from '../__fixtures__/retell'
 import { INVITATION_LIFETIME_MS } from '../invitations'
 import { OrganisationLookup } from '../organisation-lookup'
@@ -132,7 +132,7 @@ async function harness() {
     rerole: async () => {},
     hub: { retire: () => okAsync(undefined) },
     turns: new MembershipTurns(),
-    rows: noRows,
+    rows: noMembershipRows,
     invitations,
     retell: specRetell({ clock }),
   })

@@ -5,7 +5,7 @@ import type { IdentityId } from '@workspace/ids'
 import type { MembershipJoin, MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import { AccountDeparture, type DepartureError, type DepartureSteps } from '../account-departure'
-import { MembershipRows } from '../membership-rows'
+import type { MembershipRows } from '../membership-rows'
 import { newOrganisationOf } from '../new-organisation'
 import { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
@@ -21,7 +21,6 @@ import { MembersList } from './members-list'
 import type { OrganisationsOptions } from './options'
 import { OrganisationRemoval } from './removal'
 import { OrganisationRoleChange } from './role-change'
-import { MembershipRowAuthority } from './row-authority'
 import type { MembershipTurns } from './turns'
 
 /**
@@ -67,9 +66,7 @@ export class Organisations {
 
     this.#turns = options.turns
 
-    const rows = new MembershipRows(options.rows, (tenantId) =>
-      new MembershipRowAuthority({ directory, turns: this.#turns }).readsOf(tenantId),
-    )
+    const { rows } = options
 
     this.#rows = rows
     const lookup = new OrganisationLookup(directory)

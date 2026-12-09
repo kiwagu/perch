@@ -231,13 +231,16 @@ export function createGatewayRoot(
     })
     // The order of the changes of memberships, which the row hub's steps take their turns in too.
     const turns = new MembershipTurns()
+    const rowAuthority = new MembershipRowAuthority({ directory: local, turns })
     const rows = rowHubOf({
       directory: local,
       databases,
-      turns,
+      authority: rowAuthority,
       schema: schema.replica,
       clock: options.clock,
     })
+    // The row hub's steps a change of memberships takes, reading the organisation it holds.
+    const membershipRows = new MembershipRows(rows, (tenantId) => rowAuthority.readsOf(tenantId))
     // The code and the gateway's own message, never the cause: a socket's text may hold anything.
     const connections = new ConnectionRegistry({
       onFailure: (error) => connectionsLog.error({ code: error.code }, error.message),
@@ -263,7 +266,7 @@ export function createGatewayRoot(
       rerole: (identity, region, role) => connections.rerole(identity, region, role),
       hub,
       turns,
-      rows,
+      rows: membershipRows,
       invitations: {
         pending: new PendingInvitations({
           directory: local,
@@ -282,9 +285,7 @@ export function createGatewayRoot(
       directory: local,
       databases,
       hub,
-      rows: new MembershipRows(rows, (tenantId) =>
-        new MembershipRowAuthority({ directory: local, turns }).readsOf(tenantId),
-      ),
+      rows: membershipRows,
     })
 
     // One account's work, one turn at a time: the auth mount's, the profile's email's and the

@@ -34,7 +34,7 @@ import { admitted, specInvitations } from './invitations'
 import memberRows from './member-rows.surql'
 import membershipRows from './membership-rows.surql'
 import namespaceInfo from './namespace-info.surql'
-import { noMembershipRows, noRows } from './no-rows'
+import { noMembershipRows } from './no-rows'
 import noteRows from './note-rows.surql'
 import noteWrite from './note-write.surql'
 import { specRetell } from './retell'
@@ -126,7 +126,7 @@ export async function departureHarness() {
     rerole: async () => {},
     hub,
     turns: new MembershipTurns(),
-    rows: noRows,
+    rows: noMembershipRows,
     invitations: specInvitations(directory),
     retell: specRetell(),
   })
