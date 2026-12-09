@@ -16,12 +16,13 @@ import {
   sampleCpu,
 } from '../metrics'
 
+import { cameBack, notCaughtUp } from './catch-up'
 import { liveSims } from './devices'
 import { startGateway, stopGateway } from './gateway'
 import { outage, restartDeadline } from './outage'
 import { pause } from './pacing'
 import { reconnectSim } from './sim-reconnect'
-import { fail, type Restart, type Run, resetCounters } from './state'
+import { fail, type Restart, type Run, resetCounters, type Sim } from './state'
 
 const RESTART_POLL_MS = 100
 
@@ -33,21 +34,25 @@ async function untilBack(restart: Restart, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Waits until every device that came back is caught up with its rows, or until `signal`
- * aborts, the deadline.
+ * Waits until every device in `back` is caught up with its rows (`notCaughtUp`), or until
+ * `signal` aborts, the deadline; a device ended meanwhile is not waited for, and still counts.
  */
-async function untilCaughtUp(restart: Restart, signal: AbortSignal): Promise<void> {
+async function untilCaughtUp(
+  restart: Restart,
+  back: ReadonlySet<Sim>,
+  signal: AbortSignal,
+): Promise<void> {
   const behind = (): boolean =>
-    [...restart.devices].some(([sim, standing]) => standing === 'back' && !sim.rowComplete)
+    [...back].some(
+      (sim) =>
+        restart.devices.get(sim) !== 'ended' &&
+        notCaughtUp(new Set([sim]), restart.devices, rowCompleteOf) > 0,
+    )
 
   while (behind() && !signal.aborted) await pause(RESTART_POLL_MS, signal)
 }
 
-/** How many devices that came back are not caught up with their rows. */
-function notCaughtUp(restart: Restart): number {
-  return [...restart.devices].filter(([sim, standing]) => standing === 'back' && !sim.rowComplete)
-    .length
-}
+const rowCompleteOf = (sim: Sim): boolean => sim.rowComplete
 
 /** How many devices of the step stand as `standing`. */
 function count(restart: Restart, standing: 'waiting' | 'ended'): number {
@@ -141,9 +146,16 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
       ended: count(restart, 'ended'),
     }
 
-    await untilCaughtUp(restart, abort.signal)
+    // The devices that came back by the welcomes: each counts until it is caught up, even when
+    // its socket closes again during the catch-up.
+    const back = cameBack(restart.devices)
 
-    const report = restartReport({ ...measure, notCaughtUp: notCaughtUp(restart) })
+    await untilCaughtUp(restart, back, abort.signal)
+
+    const report = restartReport({
+      ...measure,
+      notCaughtUp: notCaughtUp(back, restart.devices, rowCompleteOf),
+    })
 
     console.log('')
     console.log(RESTART_HEADER)
