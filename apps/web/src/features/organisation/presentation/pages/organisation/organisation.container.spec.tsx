@@ -124,7 +124,11 @@ async function openPage(
           { shape: organisationShape, commands: organisationCommands },
           () => organisations.ability(),
           tenants,
-          (key) => organisations.memberships().some(({ tenant }) => tenant.key === key),
+          (key) => {
+            const membership = organisations.memberships().find(({ tenant }) => tenant.key === key)
+
+            return membership && { identity: ann.id, generation: membership.generation }
+          },
         ),
     )
     .singleton(

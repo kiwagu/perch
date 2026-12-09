@@ -187,6 +187,52 @@ describe('OrganisationModule', () => {
     expect(await outboxIn('globex')).toBe(0)
   })
 
+  it('refuses a note added under a membership that was replaced while its id was allocated: nothing is written', async () => {
+    const ann = (
+      await signUpVerified(world.session, auth, {
+        email: 'ann@example.test',
+        password: 'Secret-ann1',
+        name: 'Ann',
+        locale: 'en',
+      })
+    )._unsafeUnwrap()
+    const organisation = container.get(ORGANISATION_SERVICE)
+
+    expect(organisation.current()).toEqual(acme)
+
+    const minted = await boundIds.note.allocate(ann.id)
+    let allocated = (): void => {}
+    const allocating = new Promise<typeof minted>((resolve) => {
+      allocated = () => resolve(minted)
+    })
+
+    vi.spyOn(boundIds.note, 'allocate').mockReturnValueOnce(allocating)
+
+    const added = container
+      .get(NOTES_SERVICE)
+      .add({ author: ann.id, text: 'Under the old membership', key: 'acme' })
+    // Removed from acme and admitted again: the same key, a membership of another generation.
+    const again: Membership = {
+      ...acme,
+      generation: { at: '2026-12-09T11:00:00Z', id: 'mbr_acme_again' },
+    }
+
+    world.stub.setMemberships(ann.id, { memberships: [again], revision: 1 })
+    await vi.waitFor(() => expect(organisation.current()).toEqual(again))
+    allocated()
+
+    expect((await added).isErr()).toBe(true)
+
+    const local = tenants.get('acme') ?? expect.unreachable("acme's database")
+    const [[text], [counts]] = await Promise.all([
+      local.db.query<[string | undefined]>(noteTextStatement, { id: minted.id }),
+      local.db.query<[Array<{ readonly count: number }>]>(rowOutboxCountStatement),
+    ])
+
+    expect(text ?? undefined).toBeUndefined()
+    expect(counts[0]?.count ?? 0).toBe(0)
+  })
+
   it('routes signed-in users to the organisation page, and anyone to the invitation page', () => {
     expect(
       OrganisationModule.routes.map(({ path, page, guard, roles }) => ({

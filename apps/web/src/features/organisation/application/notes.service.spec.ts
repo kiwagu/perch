@@ -21,7 +21,7 @@ import {
   organisationShape,
 } from '../presentation/pages/organisation/organisation.model.gen'
 
-import { NotesService } from './notes.service'
+import { NotesService, type OrganisationWriter } from './notes.service'
 
 /** Records the commands it is asked to run and runs none. */
 class RecordingCommands implements CommandsPort {
@@ -63,8 +63,8 @@ let runner: FakeShapeRunner
 let commands: RecordingCommands
 let notes: NotesService
 let ability: Ability
-/** The organisations the account is a member of now. */
-let members: Set<string>
+/** Who writes in each organisation now, by its key. */
+let writers: Map<string, OrganisationWriter>
 /** The organisations a write was asked of, each with what admits it. */
 let asked: Array<{ readonly key: string; readonly admitted: (() => boolean) | undefined }>
 
@@ -73,7 +73,9 @@ beforeEach(() => {
   commands = new RecordingCommands()
   ability = defineAbilityFor({ id: ann, role: CONTRACT_ROLES.member }, replicaSchema)
   runner.set(organisationShape, tree)
-  members = new Set(['acme'])
+  writers = new Map([
+    ['acme', { identity: ann, generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_ann' } }],
+  ])
   asked = []
   notes = new NotesService(
     runner,
@@ -87,7 +89,7 @@ beforeEach(() => {
         return commands
       },
     },
-    (key) => members.has(key),
+    (key) => writers.get(key),
   )
 })
 
@@ -138,7 +140,7 @@ describe('NotesService', () => {
     expect(await isBoundId(noteId, 'nte', ann, seed)).toBe(true)
   })
 
-  it('writes a new note into the organisation it was added in, admitted only while the account is its member', async () => {
+  it('writes a new note into the organisation it was added in, admitted only while its author holds the membership it was added under', async () => {
     expect((await notes.add({ author: ann, text: 'Plans', key: 'acme' })).isOk()).toBe(true)
 
     const [write, ...others] = asked
@@ -148,7 +150,15 @@ describe('NotesService', () => {
     expect(write?.key).toBe('acme')
     expect(admitted()).toBe(true)
 
-    members.delete('acme')
+    // Removed and admitted again: the same organisation, a membership of another generation.
+    writers.set('acme', {
+      identity: ann,
+      generation: { at: '2026-12-09T11:00:00Z', id: 'mbr_ann_again' },
+    })
+
+    expect(admitted()).toBe(false)
+
+    writers.delete('acme')
 
     expect(admitted()).toBe(false)
   })
