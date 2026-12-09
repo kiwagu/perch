@@ -1,3 +1,10 @@
+export {
+  LocalRowStore,
+  type LocalRowStoreOptions,
+  rowWriteLockName,
+} from './adapters/local-row-store'
+export { type RowCommandInput, type RowPeers, rowTargetOf, toRowCommand } from './command-of'
+export { bytesOf } from './driver-bytes'
 export { fieldText } from './field-document'
 export { encodedSize, PartAssembly, type SubscriptionRef, splitParts } from './fragments'
 export { ROW_FRAME_BYTES, ROW_INVENTORY_LIMIT_BYTES, ROW_UNIT_STALL_MS } from './limits'
@@ -22,4 +29,17 @@ export {
   rowServerMessage,
   rowValue,
 } from './messages'
+export type {
+  BaseRow,
+  InventoryEntry,
+  LocalRow,
+  OutboxEntry,
+  PreparedWrite,
+  RowDocumentChange,
+  RowLocalStore,
+  RowSet,
+  ViewRow,
+} from './row-local-store.port'
+export { RowWritePath, type RowWritePathOptions, tabPeers } from './row-write-path'
 export { nextStamp, type Stamp, stamp, stampOrder } from './stamps'
+export { mergeView } from './view-merge'

@@ -18,7 +18,7 @@ import { z } from '@workspace/zod'
 
 import { toColumns } from '../../../projection-values'
 import type { RegionRef } from '../../../region-doc'
-import { type RowValue, rowValue, stamp } from '../../../rows'
+import { bytesOf, type RowValue, rowValue, stamp } from '../../../rows'
 import type { ReplicaSchema } from '../../../schema'
 import { acceptRefusal } from '../../accept-refusal'
 import type { RegionDatabases } from '../../region-databases'
@@ -209,13 +209,4 @@ function rowValueOf(value: unknown): RowValue | undefined {
   const parsed = rowValue.safeParse(plain instanceof Date ? plain.toISOString() : plain)
 
   return parsed.success ? parsed.data : undefined
-}
-
-/** A driver's bytes as an array of bytes of its own; none for any other value. */
-function bytesOf(value: unknown): Uint8Array<ArrayBuffer> | undefined {
-  if (value instanceof Uint8Array) {
-    return Uint8Array.from(value)
-  }
-
-  return value instanceof ArrayBuffer ? new Uint8Array(value) : undefined
 }

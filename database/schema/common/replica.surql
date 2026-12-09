@@ -78,3 +78,30 @@ DEFINE FIELD OVERWRITE pulled ON _replica_cursor TYPE int DEFAULT 0;
 DEFINE TABLE OVERWRITE _row_tombstone SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE table ON _row_tombstone TYPE string;
 DEFINE FIELD OVERWRITE row ON _row_tombstone TYPE string;
+
+-- On a device, each row of a table delivered by rows as the server last confirmed it, in the
+-- form the device receives it: its version, its plain values and, for a member who may write it,
+-- the stamps of its fields and its text fields' documents. What a device subscribes with.
+-- @replicate none
+DEFINE TABLE OVERWRITE _row_base SCHEMAFULL PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE table ON _row_base TYPE string;
+DEFINE FIELD OVERWRITE row ON _row_base TYPE string;
+DEFINE FIELD OVERWRITE version ON _row_base TYPE int;
+DEFINE FIELD OVERWRITE form ON _row_base TYPE string;
+DEFINE FIELD OVERWRITE values ON _row_base TYPE object FLEXIBLE;
+DEFINE FIELD OVERWRITE stamps ON _row_base TYPE option<object> FLEXIBLE;
+DEFINE FIELD OVERWRITE documents ON _row_base TYPE option<object> FLEXIBLE;
+
+-- On a device, the commands on rows not yet answered by the server, in the order they were
+-- written; each holds its whole command, a create's seed included, for its replay.
+-- @replicate none
+DEFINE TABLE OVERWRITE _row_outbox SCHEMAFULL PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE seq ON _row_outbox TYPE int;
+DEFINE FIELD OVERWRITE cid ON _row_outbox TYPE string;
+DEFINE FIELD OVERWRITE table ON _row_outbox TYPE string;
+DEFINE FIELD OVERWRITE row ON _row_outbox TYPE string;
+DEFINE FIELD OVERWRITE entry ON _row_outbox TYPE object FLEXIBLE;
+
+DEFINE INDEX OVERWRITE row_outbox_seq ON _row_outbox FIELDS seq UNIQUE;
+DEFINE INDEX OVERWRITE row_outbox_cid ON _row_outbox FIELDS cid UNIQUE;
+DEFINE INDEX OVERWRITE row_outbox_row ON _row_outbox FIELDS table, row;

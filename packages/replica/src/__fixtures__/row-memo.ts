@@ -8,6 +8,7 @@
 
 import { type LoroDoc, LoroMap, LoroText } from 'loro-crdt'
 
+import type { Command } from '@workspace/data'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 
 import { recordKey } from '../keys'
@@ -68,4 +69,55 @@ export function memoGoneFromRegion(doc: LoroDoc, id: string): Uint8Array {
   doc.commit()
 
   return doc.export({ mode: 'update', from })
+}
+
+const memoParam = { name: 'id', type: 'record<memo>' }
+
+/** A command of the fixture over one memo, `$id`, as the modeling stage compiles one. */
+function memoCommand<Params>(
+  id: string,
+  params: Command<Params>['params'],
+  ops: Command<Params>['ops'],
+): Command<Params> {
+  return { id, kind: 'command', text: `-- ${id}`, params, tables: ['memo'], region: 'tenant', ops }
+}
+
+/** The fixture's commands over memos: create, set and clear the tag, update the body, delete. */
+export const memoCommands = {
+  create: memoCommand<{ id: string; author: string; body: string }>(
+    'createMemo',
+    [memoParam, { name: 'author', type: 'record<member>' }, { name: 'body', type: 'string' }],
+    [
+      {
+        op: 'create',
+        record: 'id',
+        fields: { author: { param: 'author' }, body: { param: 'body' } },
+      },
+    ],
+  ),
+  setTag: memoCommand<{ id: string; tag: string }>(
+    'setMemoTag',
+    [memoParam, { name: 'tag', type: 'string' }],
+    [{ op: 'set', record: 'id', field: 'tag', value: { param: 'tag' } }],
+  ),
+  clearTag: memoCommand<{ id: string }>(
+    'clearMemoTag',
+    [memoParam],
+    [{ op: 'unset', record: 'id', field: 'tag' }],
+  ),
+  updateBody: memoCommand<{ id: string; body: string }>(
+    'updateMemoBody',
+    [memoParam, { name: 'body', type: 'string' }],
+    [{ op: 'text.update', record: 'id', field: 'body', value: { param: 'body' } }],
+  ),
+  remove: memoCommand<{ id: string }>('deleteMemo', [memoParam], [{ op: 'delete', record: 'id' }]),
+  /** A command over two memos at once, which the row path refuses. */
+  tagTwo: memoCommand<{ id: string; other: string; tag: string }>(
+    'tagTwoMemos',
+    [memoParam, { name: 'other', type: 'record<memo>' }, { name: 'tag', type: 'string' }],
+    [
+      { op: 'set', record: 'id', field: 'tag', value: { param: 'tag' } },
+      { op: 'set', record: 'other', field: 'tag', value: { param: 'tag' } },
+    ],
+  ),
 }

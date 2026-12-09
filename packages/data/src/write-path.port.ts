@@ -9,6 +9,11 @@ import type { Command } from './types'
 export interface CommandMeta {
   readonly actorId?: string
   readonly correlationId?: string
+  /**
+   * The seed a create's id was minted from, on a table delivered by rows: the id is bound to its
+   * creator through it, and the create is refused without it.
+   */
+  readonly seed?: string
 }
 
 /** Executes declared commands. The product path writes through the replica; tests may write directly. */
