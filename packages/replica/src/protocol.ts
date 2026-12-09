@@ -47,7 +47,7 @@ function fromBase64(text: string): Uint8Array<ArrayBuffer> {
 }
 
 /** Loro bytes travel as base64 text inside JSON messages. */
-const bytes = z.codec(z.base64(), z.instanceof(Uint8Array), {
+export const bytes = z.codec(z.base64(), z.instanceof(Uint8Array), {
   decode: fromBase64,
   encode: toBase64,
 })

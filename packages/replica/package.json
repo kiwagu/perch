@@ -13,6 +13,10 @@
       "types": "./src/protocol.ts",
       "import": "./src/protocol.ts"
     },
+    "./rows": {
+      "types": "./src/rows/index.ts",
+      "import": "./src/rows/index.ts"
+    },
     "./server": {
       "types": "./src/server/index.ts",
       "import": "./src/server/index.ts"
