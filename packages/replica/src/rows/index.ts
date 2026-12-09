@@ -8,10 +8,12 @@ export {
   type RowPart,
   type RowRefusalReason,
   type RowServerMessage,
+  type RowValue,
   rowClientMessage,
   rowForm,
   rowPart,
   rowRefusalReason,
   rowServerMessage,
+  rowValue,
 } from './messages'
 export { nextStamp, type Stamp, stamp, stampOrder } from './stamps'

@@ -25,6 +25,11 @@ const rowId = z.string().min(1).max(200)
 
 const field = z.string().min(1).max(100)
 
+/** A plain value of a row as JSON carries it: a reference as `table:key`, a datetime as ISO text. */
+export const rowValue = z.json()
+
+export type RowValue = z.output<typeof rowValue>
+
 /** A row's version, which only the server sets: 0 for a create the server has not taken yet. */
 const version = z.int().nonnegative()
 
@@ -63,7 +68,7 @@ export const rowPart = z.object({
 const inventoryEntry = z.object({ table, id: rowId, version, form: rowForm })
 
 /** A set of a scalar field: its value (null for none) and its stamp. */
-const rowSet = z.object({ field, value: z.json(), stamp })
+const rowSet = z.object({ field, value: rowValue, stamp })
 
 /** A change of a text field's own document: the Loro update and the version it was built on. */
 const rowDocument = z.object({ field, update: bytes, base: bytes })
@@ -91,7 +96,7 @@ const rowUpsert = z.object({
   id: rowId,
   version,
   form: rowForm,
-  values: z.record(field, z.json()),
+  values: z.record(field, rowValue),
   stamps: z.record(field, stamp).optional(),
   documents: z.record(field, bytes).optional(),
 })

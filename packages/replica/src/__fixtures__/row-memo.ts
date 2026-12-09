@@ -24,6 +24,7 @@ export const memoSchema: ReplicaSchema = {
     fields: {
       author: { kind: 'record', table: 'member', readonly: true },
       body: { kind: 'text' },
+      tag: { kind: 'plain' },
       created_at: { kind: 'datetime', readonly: true },
     },
     owner: 'author',

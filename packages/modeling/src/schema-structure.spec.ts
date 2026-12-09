@@ -240,6 +240,7 @@ describe('loadSchemaModel', () => {
       '_replica_projected',
       '_replica_snapshot',
       '_replica_update',
+      '_row_tombstone',
       'account',
       'device_session',
       'identity',

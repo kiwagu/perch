@@ -70,3 +70,11 @@ DEFINE FIELD OVERWRITE generation ON _replica_head TYPE int DEFAULT 0;
 DEFINE TABLE OVERWRITE _replica_cursor SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE region ON _replica_cursor TYPE string;
 DEFINE FIELD OVERWRITE pulled ON _replica_cursor TYPE int DEFAULT 0;
+
+-- The rows of tables delivered by rows that were deleted, one per row, kept until a reset: a
+-- create on a tombstoned id, and an update or a delete of one, answer that the row is unknown,
+-- so a replayed command never revives a deleted row. Ids are random and never reused.
+-- @replicate none
+DEFINE TABLE OVERWRITE _row_tombstone SCHEMAFULL PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE table ON _row_tombstone TYPE string;
+DEFINE FIELD OVERWRITE row ON _row_tombstone TYPE string;
