@@ -91,6 +91,10 @@ export function simHandlers(run: Run, sim: Sim, opening?: Opening): DeviceHandle
       counters.errors++
       counters.firstReject ??= `${message.reason} (${message.detail})`
     },
+    // A device subscribes to no rows yet: nothing of the rows can come.
+    onRows: () => undefined,
+    onRowAck: () => undefined,
+    onRowRefused: () => undefined,
     onError: trouble,
     onClose: (code) => {
       if (!snapshotted()) {
