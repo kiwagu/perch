@@ -5,12 +5,14 @@
  * subscribe again with their inventories.
  */
 
-import type { Outbound } from './outbound'
+import type { Outbound, RowSubscriber } from './outbound'
 import type { Envelope, Unit } from './units'
 import type { HeldRow } from './visible-diff'
 
 /** One connection's subscription to one tenant region. */
 export interface Subscription {
+  /** The connection. */
+  readonly subscriber: RowSubscriber
   /** The identity the connection signed in as. */
   readonly identity: string
   readonly envelope: Envelope
@@ -21,10 +23,19 @@ export interface Subscription {
   readonly outbound: Outbound
   /** Whether the answer to its subscribe was handed to the socket whole, its `complete` frame included. */
   complete: boolean
+  /** Whether a membership change in the tenant's turn stopped it until it is reconciled. */
+  fenced: boolean
 }
 
 /** The key of a row in a held set. */
 export const heldKey = (table: string, id: string): string => `${table}:${id}`
+
+/** The table and the id of the row a held set's key names. */
+export function rowOfKey(key: string): { readonly table: string; readonly id: string } {
+  const colon = key.indexOf(':')
+
+  return { table: key.slice(0, colon), id: key.slice(colon + 1) }
+}
 
 /**
  * Queues `unit` on `subscription`: its held set takes the unit's rows once the unit's last frame

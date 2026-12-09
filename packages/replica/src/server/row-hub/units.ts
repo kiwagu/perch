@@ -45,7 +45,18 @@ function frameOf(envelope: Envelope, unit: string, items: readonly Item[]): Rows
   }
 }
 
-const sizeOf = (frame: RowsFrame) => encodedSize(encodeRowMessage(rowServerMessage, frame))
+/** A unit id as long as the ones `crypto.randomUUID` gives, for measuring a frame before it has its own. */
+const UNIT_ID_SIZED = '00000000-0000-0000-0000-000000000000'
+
+/** The encoded size of a frame of `items` at its largest: a unit id of full length, both flags false. */
+const sizeOf = (envelope: Envelope, items: readonly Item[]) =>
+  encodedSize(
+    encodeRowMessage(rowServerMessage, {
+      ...frameOf(envelope, UNIT_ID_SIZED, items),
+      last: false,
+      complete: false,
+    }),
+  )
 
 /** `items` cut into the groups of frames under `frameBytes`, removals first; one empty group for none. */
 function grouped(
@@ -53,13 +64,14 @@ function grouped(
   items: readonly Item[],
   frameBytes: number,
 ): Array<readonly Item[]> {
-  const empty = sizeOf(frameOf(envelope, 'unit', []))
+  const empty = sizeOf(envelope, [])
   const groups: Item[][] = []
   let current: Item[] = []
   let size = empty
 
   for (const item of items) {
-    const itemSize = sizeOf(frameOf(envelope, 'unit', [item])) - empty
+    // The comma that parts it from the item before it counts too.
+    const itemSize = sizeOf(envelope, [item]) - empty + 1
 
     if (current.length > 0 && size + itemSize > frameBytes) {
       groups.push(current)

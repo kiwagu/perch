@@ -9,10 +9,9 @@
  * only computes and queues; each subscription's sender sends after it.
  */
 
-import { okAsync, ResultAsync } from 'neverthrow'
+import { okAsync, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
-import { defineAbilityFor, type Member } from '@workspace/kernel'
 
 import type { Clock } from '../../clock'
 import { sameGeneration } from '../../protocol'
@@ -25,17 +24,18 @@ import {
   type RowServerMessage,
   type RowsSubscribe,
 } from '../../rows'
-import { type ReplicaSchema, rowTablesOf } from '../../schema'
+import type { ReplicaSchema } from '../../schema'
 
 import { type CommandHub, single, takeCommand } from './command-step'
-import { effectiveRead } from './effective-read'
-import { formOf, toUpsert } from './forms'
+import { toUpsert } from './forms'
+import { fenceMember, type MembershipHub, reconcileMember, retireTenant } from './membership-steps'
 import { Outbound, type RowSubscriber } from './outbound'
-import type { RowAuthority, TenantMember, TenantTurn } from './row-authority.port'
-import type { RowStore, StoredRow } from './row-store.port'
+import type { RowAuthority, TenantTurn } from './row-authority.port'
+import type { RowStore } from './row-store.port'
 import { enqueueRows, heldKey, type Subscription, Subscriptions } from './subscriptions'
 import { completed, type Envelope, frameUnits, wholeUnit } from './units'
 import { type HeldRow, visibleDiff } from './visible-diff'
+import { type VisibleRows, visibleRows } from './visible-rows'
 
 export type { RowSubscriber } from './outbound'
 export { heldKey } from './subscriptions'
@@ -50,14 +50,13 @@ export interface RowHubOptions {
   readonly frameBytes?: number
 }
 
-type Visible = ReadonlyMap<string, { readonly row: StoredRow; readonly held: HeldRow }>
-
 export class RowHub {
   readonly #options: RowHubOptions
   readonly #frameBytes: number
   readonly #subscriptions = new Subscriptions()
 
   readonly #commandHub: CommandHub
+  readonly #membershipHub: MembershipHub
 
   constructor(options: RowHubOptions) {
     this.#options = options
@@ -68,6 +67,13 @@ export class RowHub {
       subscriptions: this.#subscriptions,
       frameBytes: this.#frameBytes,
       refuse: (subscriber, message, reason) => this.#refuse(subscriber, message, reason),
+    }
+    this.#membershipHub = {
+      store: options.store,
+      schema: options.schema,
+      subscriptions: this.#subscriptions,
+      clock: options.clock,
+      frameBytes: this.#frameBytes,
     }
   }
 
@@ -98,6 +104,37 @@ export class RowHub {
   /** What the hub advertised to the subscription of connection `subscriber` to `region`. */
   held(subscriber: string, region: string): ReadonlyMap<string, HeldRow> {
     return this.#subscriptions.get(subscriber, region)?.held ?? new Map()
+  }
+
+  /** What the hub advertised and queued to the subscription of connection `subscriber` to `region`. */
+  projected(subscriber: string, region: string): ReadonlyMap<string, HeldRow> {
+    return this.#subscriptions.get(subscriber, region)?.projected ?? new Map()
+  }
+
+  /**
+   * In the tenant's turn a membership path holds (it asks for none): fences the subscriptions of
+   * `identity` to `region`, which send nothing more until `reconcileMember` ends them.
+   */
+  fenceMember(region: string, identity: string): void {
+    fenceMember(this.#membershipHub, region, identity)
+  }
+
+  /**
+   * In the tenant's turn a membership path holds, once the directory committed the change: ends
+   * the fenced subscriptions of `identity` to `region` as its membership now stands, and brings
+   * every other subscription of the region to what the directory committed.
+   */
+  reconcileMember(
+    turn: TenantTurn,
+    region: string,
+    identity: string,
+  ): ResultAsync<void, DataError> {
+    return reconcileMember(this.#membershipHub, turn, region, identity)
+  }
+
+  /** The tenant of `region` is gone: every subscription to it stops and goes, without a frame. */
+  retireTenant(region: string): void {
+    retireTenant(this.#membershipHub, region)
   }
 
   /** The connection is gone: its subscriptions stop and go. */
@@ -149,30 +186,9 @@ export class RowHub {
         return okAsync(undefined)
       }
 
-      return this.#visible(ref, member).map((visible) => this.#start(subscriber, message, visible))
-    })
-  }
-
-  /** Every row of the region's row tables `member` reads, each with the form it receives, by key. */
-  #visible(ref: RegionRef, member: TenantMember): ResultAsync<Visible, DataError> {
-    const { schema, store } = this.#options
-    const tables = rowTablesOf(schema, 'tenant')
-    const actor: Member = { id: member.identity, role: member.role }
-    const ability = defineAbilityFor(actor, schema)
-
-    return ResultAsync.combine(tables.map((table) => store.rows(ref, table))).map((byTable) => {
-      const visible = new Map<string, { readonly row: StoredRow; readonly held: HeldRow }>()
-
-      for (const row of byTable.flat()) {
-        if (effectiveRead(actor, schema[row.table], row.values, false)) {
-          visible.set(heldKey(row.table, row.id), {
-            row,
-            held: { version: row.version, form: formOf(ability, row.table, row.values) },
-          })
-        }
-      }
-
-      return visible
+      return visibleRows(this.#options.store, this.#options.schema, ref, member).map((visible) =>
+        this.#start(subscriber, message, visible),
+      )
     })
   }
 
@@ -181,7 +197,7 @@ export class RowHub {
    * changes go first as one unit, then the removals and the other rows in units of one frame, the
    * last frame marked complete, which completes the subscription once it was handed over.
    */
-  #start(subscriber: RowSubscriber, message: RowsSubscribe, visible: Visible): void {
+  #start(subscriber: RowSubscriber, message: RowsSubscribe, visible: VisibleRows): void {
     const envelope: Envelope = {
       region: message.region,
       generation: message.generation,
@@ -211,12 +227,14 @@ export class RowHub {
       ...frameUnits(envelope, diff.upserts.flatMap(upsertOf), removals, this.#frameBytes),
     ])
     const subscription: Subscription = {
+      subscriber,
       identity: subscriber.identity,
       envelope,
       held: new Map(diff.unchanged.flatMap((key) => heldOf(views, key))),
       projected: new Map(views),
       outbound: new Outbound(subscriber, this.#options.clock, this.#frameBytes),
       complete: false,
+      fenced: false,
     }
 
     this.#subscriptions.set(subscriber.id, subscription)

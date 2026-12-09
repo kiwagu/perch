@@ -1,5 +1,5 @@
 import { LoroDoc } from 'loro-crdt'
-import { errAsync, okAsync } from 'neverthrow'
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { dataError, type LocalDb } from '@workspace/data'
@@ -23,7 +23,7 @@ import { type ManualClock, manualClock } from '../../testing'
 import { singleDatabase } from '../region-databases'
 
 import { SurrealRowStore } from './adapters/surreal-row-store'
-import type { RowAuthority, TenantMember } from './row-authority.port'
+import type { RowAuthority, TenantMember, TenantTurn } from './row-authority.port'
 import { RowHub, type RowSubscriber } from './row-hub'
 import type { RowStore } from './row-store.port'
 
@@ -57,19 +57,19 @@ afterEach(async () => {
   await local.close()
 })
 
-/** The directory as the hub reads it in the tenant's turn: the test's members, one turn at a time. */
-const authority: RowAuthority = {
-  inTurn: (_key, step) =>
-    step({
-      tenantId: 'tnt_acme',
-      member: (identity) =>
-        lookupFails
-          ? errAsync(dataError('data:QUERY_FAILED', 'the directory is down'))
-          : okAsync(members.get(identity)),
-      members: () => okAsync([...members.values()]),
-      pendingPurges: () => okAsync([]),
-    }),
+/** The directory as a step reads it in the tenant's turn: the test's members. */
+const turn: TenantTurn = {
+  tenantId: 'tnt_acme',
+  member: (identity) =>
+    lookupFails
+      ? errAsync(dataError('data:QUERY_FAILED', 'the directory is down'))
+      : okAsync(members.get(identity)),
+  members: () => okAsync([...members.values()]),
+  pendingPurges: () => okAsync([]),
 }
+
+/** The directory's turns as the hub enters them; this one takes none, each step runs at once. */
+const authority: RowAuthority = { inTurn: (_key, step) => step(turn) }
 
 function hub(frameBytes?: number): RowHub {
   return new RowHub({
@@ -777,5 +777,267 @@ describe('RowHub.command', () => {
     await settle()
 
     expect(removalsOf(a.sent).map(({ id }) => id)).toEqual(['mmo_b'])
+  })
+})
+
+const ada: TenantMember = {
+  identity: 'idn_ada',
+  role: CONTRACT_ROLES.admin,
+  generation: generation('mbr_ada'),
+}
+
+/** Ada's subscribe of the region with `inventory`, as `sub`. */
+const adaSubscribes = (
+  inventory: RowsSubscribe['inventory'] = [],
+  sub = 'sub-ada',
+): RowsSubscribe => ({
+  ...subscribe(inventory, sub),
+  generation: ada.generation,
+})
+
+/** `member`, demoted to an ordinary member in the directory. */
+const demoted = (member: TenantMember): TenantMember => ({ ...member, role: CONTRACT_ROLES.member })
+
+/** The frames among `sent` after the first `from` of them. */
+const after = (sent: readonly RowServerMessage[], from: number) => sent.slice(from)
+
+describe('RowHub, a membership change in the tenant turn', () => {
+  it("ends a demoted member's subscription with one row-refused frame, and its resubscribe recomputes every row in the new form as one unit", async () => {
+    await memo('mmo_a', ann.identity, 'x'.repeat(700))
+    await memo('mmo_b', ann.identity, 'y'.repeat(700))
+    members.set(ada.identity, ada)
+
+    const rows = hub(1100)
+    const a = subscriber(ada.identity)
+
+    rows.subscribe(a.socket, adaSubscribes())
+    await settle()
+
+    const answered = a.sent.length
+
+    expect(upsertsOf(a.sent).map(({ form }) => form)).toEqual(['writer', 'writer'])
+
+    members.set(ada.identity, demoted(ada))
+    rows.fenceMember(region, ada.identity)
+    expect((await rows.reconcileMember(turn, region, ada.identity)).isOk()).toBe(true)
+    await settle()
+
+    expect(after(a.sent, answered)).toEqual([
+      {
+        type: 'row-refused',
+        region,
+        generation: ada.generation,
+        sub: 'sub-ada',
+        reason: 'not-subscribed',
+      },
+    ])
+
+    const inventory = upsertsOf(a.sent).map(({ table, id, version, form }) => ({
+      table,
+      id,
+      version,
+      form,
+    }))
+    const resubscribed = a.sent.length
+
+    rows.subscribe(a.socket, adaSubscribes(inventory, 'sub-ada-2'))
+    await settle()
+
+    const frames = framesOf(after(a.sent, resubscribed)).filter((frame) => frame.type === 'rows')
+    const changed = frames.filter((frame) => frame.upserts.length > 0)
+
+    expect(changed.length).toBeGreaterThan(1)
+    expect(new Set(changed.map((frame) => frame.unit)).size).toBe(1)
+    expect(changed.map((frame) => frame.last)).toEqual([...changed.slice(1).map(() => false), true])
+    expect(
+      changed.flatMap((frame) => frame.upserts).map(({ id, form, stamps }) => [id, form, stamps]),
+    ).toEqual([
+      ['mmo_a', 'plain', undefined],
+      ['mmo_b', 'plain', undefined],
+    ])
+  })
+
+  it('fences a unit sent halfway: its rest is never sent, the queued ack is dropped, and the projected set falls back to the held one', async () => {
+    members.set(ada.identity, ada)
+
+    const { rows, a } = await annAndBob(1100)
+    const admin = subscriber(ada.identity)
+
+    rows.subscribe(admin.socket, adaSubscribes())
+    await settle()
+    admin.socket.state.mode = 'queued'
+    a.socket.state.mode = 'queued'
+
+    const create = await annCreates('x'.repeat(1500))
+    const ackless = a.sent.length
+
+    rows.command(a.socket, create)
+    await settle()
+
+    // One part of the row went to each socket, which has not drained.
+    expect(admin.sent.filter(({ type }) => type === 'row-part')).toHaveLength(1)
+
+    rows.fenceMember(region, ada.identity)
+    rows.fenceMember(region, ann.identity)
+    admin.socket.state.mode = 'sent'
+    a.socket.state.mode = 'sent'
+    admin.drain()
+    a.drain()
+    await settle()
+
+    expect(admin.sent.filter(({ type }) => type === 'row-part')).toHaveLength(1)
+    expect(after(a.sent, ackless).some(({ type }) => type === 'row-ack')).toBe(false)
+    expect(rows.held(admin.socket.id, region).has(`memo:${create.id}`)).toBe(false)
+    expect(rows.projected(admin.socket.id, region).has(`memo:${create.id}`)).toBe(false)
+  })
+
+  it('fences a subscription before its complete went: the units handed over stay held, the rest goes, and it ends the same way', async () => {
+    await memo('mmo_a', ann.identity, 'one')
+    await memo('mmo_b', ann.identity, 'two')
+    await memo('mmo_c', ann.identity, 'three')
+    members.set(ada.identity, ada)
+
+    const rows = hub(1100)
+    const a = subscriber(ada.identity)
+
+    a.socket.state.mode = 'queued'
+    rows.subscribe(a.socket, adaSubscribes())
+    await settle()
+    rows.fenceMember(region, ada.identity)
+
+    expect(rows.held(a.socket.id, region).size).toBe(1)
+
+    a.socket.state.mode = 'sent'
+    a.drain()
+    expect((await rows.reconcileMember(turn, region, ada.identity)).isOk()).toBe(true)
+    await settle()
+
+    expect(upsertsOf(a.sent)).toHaveLength(1)
+    expect(a.sent.at(-1)).toMatchObject({
+      type: 'row-refused',
+      sub: 'sub-ada',
+      reason: 'not-subscribed',
+    })
+    expect(framesOf(a.sent).some((frame) => frame.type === 'rows' && frame.complete)).toBe(false)
+  })
+
+  it("closes an ended member's subscriptions without a frame, and sends it nothing after", async () => {
+    const { rows, a, b } = await annAndBob()
+    const answered = b.sent.length
+
+    members.delete(bob.identity)
+    rows.fenceMember(region, bob.identity)
+    expect((await rows.reconcileMember(turn, region, bob.identity)).isOk()).toBe(true)
+    rows.command(a.socket, await annCreates('after'))
+    await settle()
+
+    expect(b.sent).toHaveLength(answered)
+    expect(rows.held(b.socket.id, region).size).toBe(0)
+    expect(answersOf(a.sent)).toEqual([{ cid: 'cmd-create', outcome: 'written' }])
+  })
+
+  it('sends a fenced subscription nothing until it is reconciled', async () => {
+    const { rows, a, b } = await annAndBob()
+    const answered = b.sent.length
+
+    rows.fenceMember(region, bob.identity)
+    rows.command(a.socket, await annCreates('while fenced'))
+    await settle()
+
+    expect(b.sent).toHaveLength(answered)
+  })
+
+  it('brings another connection to what the directory committed, a loss larger than a frame going as one unit', async () => {
+    // Only admins read every memo here; a member reads its own.
+    const adminsRead = {
+      ...memoSchema,
+      memo: { ...memoSchema['memo']!, read: { roles: [CONTRACT_ROLES.admin] } },
+    }
+    const ids = Array.from({ length: 30 }, (_, at) => `mmo_${String(at).padStart(2, '0')}`)
+
+    for (const id of ids) {
+      await memo(id, ann.identity, id)
+    }
+
+    members.set(ada.identity, ada)
+    members.set(bob.identity, { ...bob, role: CONTRACT_ROLES.admin })
+
+    const rows = new RowHub({
+      store: new SurrealRowStore({ databases: singleDatabase(local), schema: adminsRead }),
+      authority,
+      schema: adminsRead,
+      clock,
+      onError: (error) => failures.push(error),
+      frameBytes: 1100,
+    })
+    const b = subscriber(bob.identity)
+
+    rows.subscribe(b.socket, bobSubscribes())
+    await settle()
+    expect(upsertsOf(b.sent)).toHaveLength(30)
+
+    const answered = b.sent.length
+
+    // Ada leaves; the same write also demoted Bob, whose connection is not the member's.
+    members.delete(ada.identity)
+    members.set(bob.identity, bob)
+    rows.fenceMember(region, ada.identity)
+    expect((await rows.reconcileMember(turn, region, ada.identity)).isOk()).toBe(true)
+    await settle()
+
+    const losses = framesOf(after(b.sent, answered)).filter((frame) => frame.type === 'rows')
+
+    expect(losses.length).toBeGreaterThan(1)
+    expect(new Set(losses.map((frame) => frame.type === 'rows' && frame.unit)).size).toBe(1)
+    expect(removalsOf(losses).map(({ id }) => id)).toEqual(ids)
+    expect(rows.held(b.socket.id, region).size).toBe(0)
+  })
+
+  it('runs the fence and the reconcile inside the turn a membership path holds, without waiting for itself', async () => {
+    let queue: Promise<unknown> = Promise.resolve()
+    const serial: RowAuthority = {
+      inTurn: (_key, step) => {
+        const run = queue.then(() => step(turn))
+
+        queue = run.catch(() => undefined)
+
+        return new ResultAsync(run)
+      },
+    }
+    const rows = new RowHub({
+      store,
+      authority: serial,
+      schema: memoSchema,
+      clock,
+      onError: (error) => failures.push(error),
+    })
+    const b = subscriber(bob.identity)
+
+    members.set(bob.identity, bob)
+    rows.subscribe(b.socket, bobSubscribes())
+    await settle()
+
+    const path = serial.inTurn('acme', (held) => {
+      rows.fenceMember(region, bob.identity)
+
+      return rows.reconcileMember(held, region, bob.identity)
+    })
+    const outcome = await Promise.race([
+      path.then((result) => (result.isOk() ? 'done' : 'failed')),
+      new Promise((resolve) => setTimeout(() => resolve('deadlocked'), 1000)),
+    ])
+
+    expect(outcome).toBe('done')
+  })
+
+  it('retires every subscription of a tenant that is gone, without a frame', async () => {
+    const { rows, a, b } = await annAndBob()
+    const sent = [a.sent.length, b.sent.length]
+
+    rows.retireTenant(region)
+    await settle()
+
+    expect([a.sent.length, b.sent.length]).toEqual(sent)
+    expect(rows.held(a.socket.id, region).size + rows.held(b.socket.id, region).size).toBe(0)
   })
 })

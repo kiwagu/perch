@@ -4,7 +4,8 @@
  * in its form, unless what it holds or has queued holds it so already; one whose held or queued
  * rows hold a row its member may no longer read, or a deleted row, gets its removal. Each
  * difference is one unit, and the subscription's projected set advances as it is queued, so a
- * removal queued behind the create still waiting to be sent reaches the device after it.
+ * removal queued behind the create still waiting to be sent reaches the device after it. A
+ * subscription a membership change fenced gets nothing.
  */
 
 import { defineAbilityFor, type Member } from '@workspace/kernel'
@@ -52,7 +53,7 @@ export function fanOut(input: FanOut): void {
   const { table, id, row, frameBytes } = input
   const key = heldKey(table, id)
 
-  for (const subscription of input.subscriptions) {
+  for (const subscription of input.subscriptions.filter(({ fenced }) => !fenced)) {
     const now = viewOf(input.members.get(subscription.identity), input.schema, row)
     const before = subscription.projected.get(key)
 
