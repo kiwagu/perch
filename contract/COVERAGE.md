@@ -105,7 +105,7 @@ packages/ui/src/components/ui/sheet.tsx:65: Button — no screen renders a sheet
 | Screen | Anchors | Scenarios |
 | --- | ---: | ---: |
 | not-found | 3 | 3 |
-| app-shell | 22 | 98 |
+| app-shell | 22 | 100 |
 | user.confirm-email | 5 | 6 |
 | console.account | 39 | 9 |
 | console.users | 14 | 10 |
@@ -113,8 +113,8 @@ packages/ui/src/components/ui/sheet.tsx:65: Button — no screen renders a sheet
 | device | 10 | 6 |
 | user.forgot-password | 6 | 13 |
 | organisation.invitation | 8 | 7 |
-| user.profile | 10 | 81 |
-| organisation | 48 | 23 |
+| user.profile | 10 | 84 |
+| organisation | 48 | 26 |
 | user.reset-password | 15 | 10 |
 | user.settings | 47 | 32 |
 | user.sign-in | 24 | 63 |
