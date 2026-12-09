@@ -105,6 +105,7 @@ export class SurrealRowStore implements RowStore {
           table: write.table,
           id: write.id,
           create: write.create,
+          version: columns.version,
           content,
         }),
       'data:WRITE_FAILED',

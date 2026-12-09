@@ -7,7 +7,9 @@ import { openTestDb, readSchema } from '@workspace/data/testing'
 
 import memoTable from '../../../__fixtures__/memo.surql'
 import { memoSchema } from '../../../__fixtures__/row-memo'
+import versionedMemoTable from '../../../__fixtures__/versioned-memo.surql'
 import type { RegionRef } from '../../../region-doc'
+import type { ReplicaSchema } from '../../../schema'
 import { singleDatabase } from '../../region-databases'
 import { SERVER_PEER } from '../../server-peer'
 import type { RowWrite } from '../row-store.port'
@@ -104,6 +106,33 @@ describe('SurrealRowStore', () => {
       values: { author: 'member:idn_ann', body: 'hello there', tag: 'draft' },
       stamps: { author: { counter: 1, peer: '7' }, tag: { counter: 2, peer: '7' } },
     })
+  })
+
+  it('moves the version in the column the metadata names: 1 on a create, one past the stored one on an update', async () => {
+    const memo = memoSchema['memo'] ?? expect.unreachable('memo')
+    const rows = memo.rows ?? expect.unreachable('the rows of memo')
+    const schema: ReplicaSchema = {
+      versioned_memo: { ...memo, rows: { ...rows, version: 'revision' } },
+    }
+    const versioned = (
+      await openTestDb({
+        database: 'tenant',
+        schema: `${readSchema('tenant')}\n${versionedMemoTable}`,
+      })
+    )._unsafeUnwrap()
+    const writes = new SurrealRowStore({ databases: singleDatabase(versioned), schema })
+    const create: RowWrite = { ...annCreates('mmo_a', 'hello'), table: 'versioned_memo' }
+
+    try {
+      expect((await writes.write(acme, create))._unsafeUnwrap()).toMatchObject({ version: 1 })
+      expect(
+        (
+          await writes.write(acme, { ...create, create: false, values: { body: 'hello there' } })
+        )._unsafeUnwrap(),
+      ).toMatchObject({ version: 2, values: { body: 'hello there' } })
+    } finally {
+      await versioned.close()
+    }
   })
 
   it("writes nothing when the table refuses the merged row, its peers' binding included", async () => {
