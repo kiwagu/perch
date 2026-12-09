@@ -112,6 +112,27 @@ invariants:
     rule: "An account makes {limit} invitations in {window}, a network address {addressLimit} of those, each in its own window, before the email's check if address-mails allows; the next answers rate-limited."
     refuses: rate-limited
     values: { limit: 30, addressLimit: 60, window: { minutes: 10 } }
+  readable-rows:
+    rule: "No frame sent to a connection carries a row, a column, a stamp or a document its member cannot read when the frame is handed to the socket, command answers included."
+    system: true
+  converging-rows:
+    rule: "After a row write or a change of visibility, role or membership, each open connection's held set converges to what its member may read, in its form; losses are sent, never left to expire."
+    system: true
+  maximum-level:
+    rule: "A member's level on a record is the maximum over its sources; a new source never lowers it."
+    system: true
+  server-row-truth:
+    rule: "The server's row is the truth; a device's is the server's merged with its own pending, unrefused commands: per scalar field the greater stamp, per document the union of operations."
+    system: true
+  write-level:
+    rule: "A write needs the level its operation requires, as the entity's can grants it; a member never writes a row it cannot read."
+    system: true
+  unnamed-tables:
+    rule: "No mechanism code names a table: the path and the rules of each come from the model."
+    system: true
+  harmless-replays:
+    rule: "A replayed command never undoes a later write and never revives a deleted row."
+    system: true
 actions:
   sign-up:
     description: Creates an account with its name and its language, and sends the mail whose link verifies its email; this device is not signed in.
