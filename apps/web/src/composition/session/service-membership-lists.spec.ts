@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import type { Membership, MembershipGeneration } from '@workspace/replica/protocol'
+import type { Membership, MembershipGeneration, MembershipList } from '@workspace/replica/protocol'
 
 import { fakeGatewayAuth } from '../__fixtures__/gateway-auth'
 import {
@@ -91,31 +91,65 @@ async function signedIn(device: KeptDevice = ann, options: TestWorldOptions = {}
 
 const keys = (memberships: readonly Membership[]) => memberships.map(({ tenant }) => tenant.key)
 
+type SignedIn = Awaited<ReturnType<typeof signedIn>>
+
+/**
+ * Has `stale` arrive, then the newer list `next` over the channel after it, and answers the keys
+ * of every list the session showed meanwhile: lists are applied in the order they came, so once
+ * `next` shows, the stale one had its turn and was applied or ignored.
+ */
+async function shownUntil(
+  { session, channel }: SignedIn,
+  stale: () => void,
+  next: MembershipList,
+): Promise<string[][]> {
+  const shown: string[][] = []
+  const stop = session.subscribeMemberships(() => shown.push(keys(session.memberships())))
+
+  stale()
+  channel.onMemberships(next)
+  await vi.waitFor(() => expect(keys(session.memberships())).toEqual(keys(next.memberships)))
+  stop()
+
+  return shown
+}
+
 describe('the revision of the membership lists a device applies', () => {
   it('ignores a list over the channel whose revision is not greater than the last applied', async () => {
-    const { session, channel } = await signedIn()
+    const tab = await signedIn()
+    const { session, channel } = tab
 
     channel.onMemberships({ memberships: [acme, globex], revision: 3 })
     await vi.waitFor(() => expect(keys(session.memberships())).toEqual(['acme', 'globex']))
 
-    channel.onMemberships({ memberships: [acme], revision: 2 })
-    channel.onMemberships({ memberships: [], revision: 3 })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    const shown = await shownUntil(
+      tab,
+      () => {
+        channel.onMemberships({ memberships: [acme], revision: 2 })
+        channel.onMemberships({ memberships: [], revision: 3 })
+      },
+      { memberships: [globex], revision: 4 },
+    )
 
-    expect(keys(session.memberships())).toEqual(['acme', 'globex'])
+    expect(shown).not.toContainEqual(['acme'])
+    expect(shown).not.toContainEqual([])
   })
 
   it('keeps the revision of a list that names no organisation, and ignores an older one after it', async () => {
-    const { session, storage, saved, channel } = await signedIn({ ...ann, memberships: [acme] })
+    const tab = await signedIn({ ...ann, memberships: [acme] })
+    const { session, storage, saved, channel } = tab
 
     channel.onMemberships({ memberships: [], revision: 4 })
     await vi.waitFor(() => expect(session.memberships()).toEqual([]))
     expect(savedMembershipList(storage, saved)).toEqual({ memberships: [], revision: 4 })
 
-    channel.onMemberships({ memberships: [acme], revision: 3 })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    const shown = await shownUntil(
+      tab,
+      () => channel.onMemberships({ memberships: [acme], revision: 3 }),
+      { memberships: [globex], revision: 5 },
+    )
 
-    expect(session.memberships()).toEqual([])
+    expect(shown).not.toContainEqual(['acme'])
   })
 
   it('ignores a join answer older than a list heard over the channel', async () => {
@@ -132,21 +166,26 @@ describe('the revision of the membership lists a device applies', () => {
   })
 
   it('ignores a list over the channel older than a join answer applied', async () => {
-    const { session, channel } = await signedIn()
+    const tab = await signedIn()
+    const { session, channel } = tab
     const adopt = session.membershipAdopter()
 
     await adopt({ memberships: [acme], revision: 4 })
     expect(keys(session.memberships())).toEqual(['acme'])
 
     // The list of an earlier change of memberships, still on its way when the join answered.
-    channel.onMemberships({ memberships: [], revision: 3 })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    const shown = await shownUntil(
+      tab,
+      () => channel.onMemberships({ memberships: [], revision: 3 }),
+      { memberships: [acme, globex], revision: 5 },
+    )
 
-    expect(keys(session.memberships())).toEqual(['acme'])
+    expect(shown).not.toContainEqual([])
   })
 
   it('ignores a list over the channel older than the one another tab saved', async () => {
-    const { session, storage, saved, channel } = await signedIn()
+    const tab = await signedIn()
+    const { session, storage, saved, channel } = tab
 
     // Another tab, which led before, saved the list of revision 7.
     storage.changeElsewhere(
@@ -155,11 +194,14 @@ describe('the revision of the membership lists a device applies', () => {
     )
     await vi.waitFor(() => expect(keys(session.memberships())).toEqual(['acme']))
 
-    channel.onMemberships({ memberships: [acme, globex], revision: 6 })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    const shown = await shownUntil(
+      tab,
+      () => channel.onMemberships({ memberships: [acme, globex], revision: 6 }),
+      { memberships: [globex], revision: 8 },
+    )
 
-    expect(keys(session.memberships())).toEqual(['acme'])
-    expect(savedMembershipList(storage, saved)?.revision).toBe(7)
+    expect(shown).not.toContainEqual(['acme', 'globex'])
+    expect(savedMembershipList(storage, saved)?.revision).toBe(8)
   })
 
   it('ignores a welcome whose list is not newer than the one the sign-in read', async () => {
