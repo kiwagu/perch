@@ -126,14 +126,20 @@ function readersOf(run: Run, sim: Sim): Set<string> {
   )
 }
 
-/** Writes one note into the sim's organisation, as a row command, once its rows are caught up. */
-async function write(run: Run, sim: Sim): Promise<void> {
+/**
+ * Writes one note into the sim's organisation, as a row command, once its rows are caught up. The
+ * check is made again once the note's id came: the device may have closed, or subscribed its rows
+ * again meanwhile, and a command goes only under a current subscription that completed.
+ */
+export async function write(run: Run, sim: Sim): Promise<void> {
+  if (sim.retired || sim.rows === undefined || !sim.rowComplete) return
+
+  const author = sim.account.identity.id
+  const { id, seed } = await newRowId(replicaSchema, 'note', author)
   const rows = sim.rows
 
   if (sim.retired || rows === undefined || !sim.rowComplete) return
 
-  const author = sim.account.identity.id
-  const { id, seed } = await newRowId(replicaSchema, 'note', author)
   const text = `note ${sim.batch + 1} from ${sim.label} at ${new Date().toISOString()}`
 
   rowCommandOf(

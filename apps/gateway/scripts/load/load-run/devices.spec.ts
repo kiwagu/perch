@@ -22,8 +22,9 @@ import {
 
 import { LatencyBook, parseArgs } from '../metrics'
 
-import { openSim } from './devices'
+import { openSim, write } from './devices'
 import type { Run } from './state'
+import { subscribeRows } from './subscribe-rows'
 
 const region = 'tenant:acme'
 const generation = { at: '2026-12-09T10:00:00.000Z', id: 'mbr_1' }
@@ -232,6 +233,29 @@ describe('openSim', () => {
       expect(run.book.status(epoch)).toEqual({ unacked: 0, undelivered: 0 })
     })
     expect(run.counters.errors).toBe(0)
+  })
+
+  it('sends no write under a subscription its rows were subscribed again past while it waited for its id', async () => {
+    const { run, sim } = await opened('complete')
+    const device = sim?.device
+    const generation = sim?.generation
+
+    if (sim === undefined || device === undefined || generation === undefined) {
+      throw new Error('the device did not open')
+    }
+
+    const stale = sim.rows?.sub
+    const sent = vi.spyOn(device, 'rowCommand')
+
+    run.book.startEpoch()
+
+    // The write waits for its note's id; meanwhile the gateway asks for the rows again.
+    const writing = write(run, sim)
+
+    subscribeRows(sim, device, generation)
+    await writing
+
+    expect(sent.mock.calls.map(([rows]) => rows.sub)).not.toContain(stale)
   })
 
   it('drops a device whose rows do not complete in time after its snapshot: one error, not live', async () => {
