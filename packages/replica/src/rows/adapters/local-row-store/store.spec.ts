@@ -5,16 +5,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DataError, fromDriverValue, type LocalDb } from '@workspace/data'
 import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 
-import memoTable from '../../__fixtures__/memo.surql'
-import memoBaseStatement from '../../__fixtures__/memo-base.surql'
-import memoViewStatement from '../../__fixtures__/memo-view.surql'
-import { memoCommands, memoSchema } from '../../__fixtures__/row-memo'
-import { FakeLocks } from '../../testing'
-import { fieldText } from '../field-document'
-import type { RowUpsert } from '../messages'
-import { RowWritePath } from '../row-write-path'
+import memoTable from '../../../__fixtures__/memo.surql'
+import memoBaseStatement from '../../../__fixtures__/memo-base.surql'
+import memoViewStatement from '../../../__fixtures__/memo-view.surql'
+import { memoCommands, memoSchema } from '../../../__fixtures__/row-memo'
+import { FakeLocks } from '../../../testing'
+import { fieldText } from '../../field-document'
+import type { RowUpsert } from '../../messages'
+import { RowWritePath } from '../../row-write-path'
 
-import { LocalRowStore } from './local-row-store'
+import { LocalRowStore } from './store'
 
 let local: LocalDb
 let store: LocalRowStore

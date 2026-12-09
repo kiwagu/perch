@@ -6,17 +6,17 @@
  * identity asks for by the same name. No statement names a table: it comes as a parameter.
  */
 
-import { err, ok, okAsync, type Result, ResultAsync } from 'neverthrow'
+import { errAsync, ok, okAsync, type Result, ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError, type LocalDb } from '@workspace/data'
 import { z } from '@workspace/zod'
 
-import { toColumns } from '../../projection-values'
-import { type ReplicaSchema, rowTablesOf } from '../../schema'
-import type { LockManagerLike } from '../../sync'
-import { baseOfUpsert } from '../base-of-upsert'
-import { bytesOf } from '../driver-bytes'
-import { type RowRemoval, type RowUpsert, rowForm, rowValue } from '../messages'
+import { messageOf } from '../../../failure'
+import { toColumns } from '../../../projection-values'
+import { type ReplicaSchema, rowTablesOf } from '../../../schema'
+import type { LockManagerLike } from '../../../sync'
+import { baseOfUpsert } from '../../base-of-upsert'
+import type { RowRemoval, RowUpsert } from '../../messages'
 import type {
   BaseRow,
   InventoryEntry,
@@ -25,15 +25,24 @@ import type {
   PreparedWrite,
   RowLocalStore,
   ViewRow,
-} from '../row-local-store.port'
-import { stamp } from '../stamps'
-import { mergeView } from '../view-merge'
+} from '../../row-local-store.port'
+import { mergeView } from '../../view-merge'
 
+import {
+  baseOf,
+  entryOf,
+  inventoryRow,
+  parsed,
+  type StoredLocalRow,
+  storedBase,
+  storedEntry,
+} from './stored-rows'
 import clearStatement from './surql/row-local-clear.surql'
 import commitStatement from './surql/row-local-commit.surql'
 import inventoryStatement from './surql/row-local-inventory.surql'
 import outboxStatement from './surql/row-local-outbox.surql'
 import readStatement from './surql/row-local-read.surql'
+import viewCheckStatement from './surql/row-local-view-check.surql'
 
 export interface LocalRowStoreOptions {
   readonly local: LocalDb
@@ -47,51 +56,6 @@ export interface LocalRowStoreOptions {
 export const rowWriteLockName = (identity: string, key: string): string =>
   `perch-rows:${identity}:${key}`
 
-const bytes = z.unknown().transform((value, context) => {
-  const found = bytesOf(value)
-
-  if (found === undefined) {
-    context.addIssue({ code: 'custom', message: 'not bytes' })
-
-    return z.NEVER
-  }
-
-  return found
-})
-
-const storedEntry = z.object({
-  cid: z.string(),
-  table: z.string(),
-  id: z.string(),
-  op: z.enum(['create', 'update', 'delete']),
-  seed: z.string().optional(),
-  sets: z.array(z.object({ field: z.string(), value: rowValue, stamp })),
-  documents: z.array(z.object({ field: z.string(), update: bytes, base: bytes })),
-})
-
-const storedBase = z.object({
-  table: z.string(),
-  row: z.string(),
-  version: z.int(),
-  form: rowForm,
-  values: z.record(z.string(), rowValue),
-  stamps: z.record(z.string(), stamp).optional(),
-  documents: z.record(z.string(), bytes).optional(),
-})
-
-const inventoryRow = z.object({
-  table: z.string(),
-  row: z.string(),
-  version: z.int(),
-  form: rowForm,
-})
-
-/** What the device's database holds of one row, as the read statement answers it. */
-interface StoredLocalRow {
-  readonly base?: unknown
-  readonly pending: ReadonlyArray<{ readonly entry: unknown }>
-}
-
 /** One row's change in a commit: its view again, and its base when `rebase` holds. */
 interface RowChange {
   readonly table: string
@@ -100,6 +64,19 @@ interface RowChange {
   readonly rebase: boolean
   readonly base?: Record<string, unknown>
 }
+
+/**
+ * A row's change to settle, with the pending commands it drops; `bare`, the same change with the
+ * view of its base alone, when its view merges pending commands it keeps.
+ */
+interface SettledChange {
+  readonly change: RowChange
+  readonly dropped: readonly OutboxEntry[]
+  readonly bare?: RowChange
+}
+
+/** What the view check throws once the table took the row, as SurrealDB reports a THROW. */
+const VIEW_TAKEN = /^An error occurred: view-taken$/
 
 export class LocalRowStore implements RowLocalStore {
   readonly #local: LocalDb
@@ -220,32 +197,66 @@ export class LocalRowStore implements RowLocalStore {
    * An upsert becomes the row's base. A writer's keeps the row's pending commands, merged on top
    * in the view; a reader's drops them, as the member may no longer write the row.
    */
-  #upsert(upsert: RowUpsert) {
+  #upsert(upsert: RowUpsert): ResultAsync<SettledChange, DataError> {
     const { table, id } = upsert
+    const base = baseOfUpsert(upsert)
 
     return this.#read(table, id).map(({ pending }) => {
       const kept = upsert.form === 'writer' ? pending : []
 
       return {
-        change: this.#rowChange(table, id, baseOfUpsert(upsert), kept),
+        change: this.#rowChange(table, id, base, kept),
         dropped: upsert.form === 'writer' ? [] : pending,
+        ...(kept.length === 0 ? {} : { bare: this.#rowChange(table, id, base, []) }),
       }
     })
   }
 
-  /** Commits `changes` in one transaction, their dropped commands leaving the outbox; answers those. */
-  #settle(
-    changes: ReadonlyArray<{
-      readonly change: RowChange
-      readonly dropped: readonly OutboxEntry[]
-    }>,
-  ): ResultAsync<readonly OutboxEntry[], DataError> {
+  /**
+   * Commits `changes` in one transaction, their dropped commands leaving the outbox; answers those.
+   * Should the table refuse a row's view with the pending commands it keeps merged on top, as two
+   * edits each within a field's limit may pass it together, that row shows its base alone and
+   * the commit is made again: its commands stay in the outbox for the gateway to judge.
+   */
+  #settle(changes: readonly SettledChange[]): ResultAsync<readonly OutboxEntry[], DataError> {
     const dropped = changes.flatMap((each) => each.dropped)
+    const commit = (rows: readonly RowChange[]) =>
+      this.#commit(
+        rows,
+        dropped.map(({ cid }) => cid),
+      ).map(() => dropped)
 
-    return this.#commit(
-      changes.map(({ change }) => change),
-      dropped.map(({ cid }) => cid),
-    ).map(() => dropped)
+    return commit(changes.map(({ change }) => change)).orElse((error) =>
+      this.#takenViews(changes).andThen((rows) =>
+        rows === undefined ? errAsync(error) : commit(rows),
+      ),
+    )
+  }
+
+  /**
+   * The changes, each view that merges pending commands and that the table refuses replaced by
+   * its row's base alone; none when the table takes every such view.
+   */
+  #takenViews(
+    changes: readonly SettledChange[],
+  ): ResultAsync<readonly RowChange[] | undefined, DataError> {
+    return ResultAsync.combine(
+      changes.map(({ change, bare }) =>
+        bare === undefined || change.view === undefined
+          ? okAsync<RowChange, DataError>(change)
+          : this.#takes(change).map((taken) => (taken ? change : bare)),
+      ),
+    ).map((rows) => (rows.some((row, at) => row !== changes[at]?.change) ? rows : undefined))
+  }
+
+  /** Whether the table takes `change`'s view row: written in a transaction that never commits. */
+  #takes({ table, id, view }: RowChange): ResultAsync<boolean, DataError> {
+    return ResultAsync.fromSafePromise(
+      Promise.resolve(this.#local.db.query(viewCheckStatement, { table, id, view })).then(
+        () => false,
+        (cause: unknown) => VIEW_TAKEN.test(messageOf(cause)),
+      ),
+    )
   }
 
   /** The change that makes `base` the row's base and rebuilds its view with `pending` on top. */
@@ -361,34 +372,5 @@ export class LocalRowStore implements RowLocalStore {
     return ResultAsync.fromPromise(held, (cause) =>
       dataError('data:WRITE_FAILED', 'the rows lock failed', cause),
     ).andThen((outcome) => outcome)
-  }
-}
-
-/** `value` read by `schema`, or the error of a store whose rows have another shape. */
-function parsed<T>(schema: z.ZodType<T>, value: unknown): Result<T, DataError> {
-  const result = schema.safeParse(value)
-
-  return result.success
-    ? ok(result.data)
-    : err(
-        dataError(
-          'data:QUERY_FAILED',
-          `the rows of this device have an unknown shape: ${result.error.message}`,
-        ),
-      )
-}
-
-/** A stored command as the outbox holds it, its optional seed left out when it has none. */
-function entryOf({ seed, ...entry }: z.output<typeof storedEntry>): OutboxEntry {
-  return seed === undefined ? entry : { ...entry, seed }
-}
-
-/** A stored base as a row's base, its optional parts left out when it has none. */
-function baseOf({ row, stamps, documents, ...base }: z.output<typeof storedBase>): BaseRow {
-  return {
-    ...base,
-    id: row,
-    ...(stamps === undefined ? {} : { stamps }),
-    ...(documents === undefined ? {} : { documents }),
   }
 }

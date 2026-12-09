@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type AuthUser, type DataError, type LocalDb, onChange } from '@workspace/data'
 import { openTestDb, readSchema } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { allocateBoundId, identityIdFactory, tenantIdFactory } from '@workspace/ids'
+import { allocateBoundId, boundIds, identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership, MembershipGeneration } from '@workspace/replica/protocol'
 import { leadership, lockName, syncHints } from '@workspace/replica/sync'
@@ -19,7 +19,9 @@ import {
   memoTable,
 } from '@workspace/replica/testing'
 
+import { organisationCommands } from '../../features/organisation/presentation/pages/organisation/organisation.model.gen'
 import memoByIdStatement from '../__fixtures__/memo-by-id.surql'
+import noteTextStatement from '../__fixtures__/note-text-by-id.surql'
 import rowOutboxCountStatement from '../__fixtures__/row-outbox-count.surql'
 import type { TenantDatabaseInventory } from '../retained-tenant-databases'
 
@@ -140,10 +142,11 @@ function inventory(): TenantDatabaseInventory {
 async function openTab(
   gateway: { stub: GatewayStub },
   browser: Browser,
-  options: { readonly offline?: boolean } = {},
+  options: { readonly offline?: boolean; readonly device?: string } = {},
 ) {
   const errors: DataError[] = []
   const changes = new EventTarget()
+  const transports: Array<ReturnType<GatewayStub['transport']>> = []
   const space: IdentitySpace = (
     await openIdentitySpace({
       identity: ann,
@@ -156,11 +159,13 @@ async function openTab(
       tenant: 'acme',
       schema,
       transport: () => {
-        const transport = gateway.stub.transport(ann.id)
+        const transport = gateway.stub.transport(ann.id, options.device)
 
         if (options.offline === true) {
           transport.goOffline()
         }
+
+        transports.push(transport)
 
         return transport
       },
@@ -175,7 +180,10 @@ async function openTab(
 
   cleanups.push(() => space.close())
 
-  return { space, errors, changes }
+  /** The transport the tab's space opened last. */
+  const transport = () => transports.at(-1) ?? expect.unreachable('a transport')
+
+  return { space, errors, changes, transport }
 }
 
 /** A create of a memo by Ann with `body`, under a fresh id bound to her, and the id. */
@@ -202,6 +210,13 @@ async function served(server: LocalDb, id: string) {
   })
 
   return row
+}
+
+/** The text of the note `id` as `local` holds it. */
+async function noteText(local: LocalDb, id: string): Promise<string | undefined> {
+  const [text] = await local.db.query<[string | undefined]>(noteTextStatement, { id })
+
+  return text ?? undefined
 }
 
 /** How many commands of acme's rows wait in the browser's outbox. */
@@ -307,4 +322,73 @@ describe('the rows of an organisation in an identity space', () => {
     expect(refused.cause).toMatchObject({ region: 'tenant:acme', reason: 'forbidden' })
     expect(await outboxOf(browser)).toBe(0)
   })
+
+  it('catches a device up past two offline edits of a note that together pass its length: the gateway refuses the later, and both devices hold the text it took', async () => {
+    const gateway = await openGateway()
+    const one = await openBrowser()
+    const other = await openBrowser()
+    const first = await openTab(gateway, one, { device: 'one' })
+    const second = await openTab(gateway, other, { device: 'other' })
+
+    await vi.waitFor(() => expect(first.space.sync).toBeDefined(), WAIT)
+    await vi.waitFor(() => expect(second.space.sync).toBeDefined(), WAIT)
+
+    const middle = 'm'.repeat(300)
+    const { id, seed } = await boundIds.note.allocate(ann.id)
+    const ran = async (written: ReturnType<IdentitySpace['writePath']['run']>) =>
+      expect((await written).isOk()).toBe(true)
+
+    await ran(
+      first.space.writePath.run(
+        organisationCommands.createNote,
+        { id, author: ann.id, text: middle },
+        { actorId: ann.id, seed },
+      ),
+    )
+    await first.space.settled(WAIT.timeout)
+    await vi.waitFor(
+      async () => expect(await noteText(await other.tenant('acme'), id)).toBe(middle),
+      WAIT,
+    )
+
+    // Offline, each device edits the note within its 500 characters; merged, the edits pass them.
+    first.transport().goOffline()
+    second.transport().goOffline()
+
+    const prepended = `${'a'.repeat(150)}${middle}`
+
+    await ran(
+      first.space.writePath.run(
+        organisationCommands.updateNote,
+        { id, text: prepended },
+        { actorId: ann.id },
+      ),
+    )
+    await ran(
+      second.space.writePath.run(
+        organisationCommands.updateNote,
+        { id, text: `${middle}${'b'.repeat(150)}` },
+        { actorId: ann.id },
+      ),
+    )
+
+    first.transport().goOnline()
+    await first.space.settled(WAIT.timeout)
+
+    expect(await noteText(gateway.server, id)).toBe(prepended)
+
+    // The other device catches up, sends its edit, and the gateway refuses the text it would make.
+    second.transport().goOnline()
+    await second.space.settled(WAIT.timeout)
+
+    const refused =
+      second.errors.find(({ code }) => code === 'data:PUSH_REJECTED') ??
+      expect.unreachable('a refused push')
+
+    expect(refused.cause).toMatchObject({ region: 'tenant:acme', reason: 'invalid' })
+    expect(await outboxOf(other)).toBe(0)
+    expect(await noteText(await other.tenant('acme'), id)).toBe(prepended)
+    expect(await noteText(await one.tenant('acme'), id)).toBe(prepended)
+    expect(await noteText(gateway.server, id)).toBe(prepended)
+  }, 30_000)
 })

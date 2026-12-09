@@ -85,7 +85,9 @@ export interface RowLocalStore {
   /**
    * Applies one unit the server sent, whole: each upsert becomes the row's base and the view is
    * rebuilt from it and the row's pending commands; a plain upsert drops the row's pending
-   * commands, as a removal drops the row with them. Answers the pending commands it dropped.
+   * commands, as a removal drops the row with them. A row whose view, its pending commands merged
+   * on top, the table refuses shows its base alone, its commands kept for the gateway to judge.
+   * Answers the pending commands it dropped.
    * `current` is asked once the lock let the unit in, before anything is read, and again right
    * before the commit: a unit of a subscription retired while it waited or read (its sync stopped
    * or replaced) writes nothing and answers no command.
