@@ -69,8 +69,8 @@ const withWithout: ReferenceRule = {
       '```',
     ].join('\n'),
     'An anchor rendered in each entry of a list, in the part of its `item` or `row` (`<part>.<name>`, like the entry) or declared under it (see the rule `entries-of-a-list`), names anchors of the same entry and means the same entry: `device.list.revoke-button` with `without: [ device.list.current-badge, device.list.revoked-cell ]` shows on every entry but the one of this device and those signed out already. An anchor outside the entries may name one of them, and then means any entry.',
-    "`contract:check` refuses an entry that names the element itself; an anchor of another screen (a screen's element never names the frame's, nor the frame's a screen's) or one its screen does not declare; a code the named anchor does not carry, as loaded (the codes the loader derives included); an anchor named twice, in one list or in both; an anchor that names the element back, directly or through others, a cycle, which is said on one of its anchors only; and, under an entry, an anchor outside that entry. The manifest carries `with` and `without` in `ids`.",
-    "An e2e run holds them in every settled state of the element's screen (see the rule `settled-state`), unless the element is rendered in each entry of a list, which the report does not tell apart: it is not visible while a `with` entry does not render or a `without` entry does. A state that lists the element, or one it is under, in `meta.renders` requires it on the page only while its entries say it shows; while it is not visible, neither the parts derived from it nor the anchors nested under it are required. A control that no state lists, neither itself nor one it is under, which nothing besides its state decides, is visible once each of its `with` entries renders, one at least, and no `without` entry does; any other element shows by its own data too (a cell its value, a list its entries, a message its code), and an element with no `with` entry has nothing on the page that says the area holding it is shown. A code entry reads the `data-code` the report carries; where the report carries none, it is judged only when its anchor is not visible, and then it does not render.",
+    "`contract:check` refuses an entry that names the element itself; an anchor of another screen (a screen's element never names the frame's, nor the frame's a screen's) or one its screen does not declare; a code the named anchor does not carry, as loaded (the codes the loader derives included); an anchor named twice, in one list or in both; an anchor that names the element back, directly or through others, a cycle, which is said on one of its anchors only; under an entry, an anchor outside that entry; and, on the entry itself (its `item` or `row`), an anchor of that entry: the anchors in it are conditioned instead. The manifest carries `with` and `without` in `ids`.",
+    "An e2e run holds them in every settled state of the element's screen (see the rule `settled-state`): it is not visible while a `with` entry does not render or a `without` entry does. An element rendered in each entry of a list, which the page-wide check does not tell apart, is held to them only where it shows by its row (`entry`, see the rule `entry-conditions`): on each entry, those it declares or inherits from an anchor of that entry judged on that entry, and those it inherits from an anchor outside the entries (a list above them) on the whole page. A state that lists the element, or one it is under, in `meta.renders` requires it on the page only while its entries say it shows; while it is not visible, neither the parts derived from it nor the anchors nested under it are required. A control that no state lists, neither itself nor one it is under, which nothing besides its state decides, is visible once each of its `with` entries renders, one at least, and no `without` entry does; any other element shows by its own data too (a cell its value, a list its entries, a message its code), and an element with no `with` entry has nothing on the page that says the area holding it is shown. A code entry reads the `data-code` the report carries; where the report carries none, it is judged only when its anchor is not visible, and then it does not render.",
   ].join('\n\n'),
   keys: ['screen.anchors.<name>.with', 'screen.anchors.<name>.without'],
 }
@@ -104,6 +104,20 @@ const ownEntries: ReferenceRule = {
     'screen.anchors.<name>.own',
     'manifest.screens.anchors.<name>.own',
     'manifest.ids.<name>.own',
+  ],
+}
+
+const entryConditions: ReferenceRule = {
+  id: 'entry-conditions',
+  title: "When an element shows by its row's fields: entry",
+  text: [
+    "`entry`: Shown only on the entries whose row holds one of the listed values in each field named, all of them: `entry: { visibility: [ private ] }`. The anchor sits inside an item or a row (`entryOf`) whose `dataId` names an entity of the model, and reads that item's own row; each field it names is a field of that entity with an `enum`, each value one of its values, named once, and it names one field at least (`entryConditionProblems`). Anywhere else, on the item itself or on a list, it is refused. It holds together with `roles` and `own`: the anchor shows on an entry only while all of them hold.",
+    "A state of a flow that renders the anchor holds it only while its condition holds, so the e2e run's settled check judges it per entry: the page reports each item's row facts, `data-row-<field>` on the item's element for each field a condition under it names, for the read rule's `visibleBy` field and for the entity's `owner` field where one of those anchors is `own` or the entity has a read rule (`rowFactsOf`, one derivation for both checks), the item each such anchor sits in (the item's anchor and `data-id`; an anchor of the item's part rendered outside the list, a create form, reports none and needs none) and the reader (its id; `roles`, every role the device holds, which an anchor's `roles` are judged by; and `organisationRoles`, its roles in the organisation whose rows the page shows, none when it belongs to none, which a row's read rule is judged by). A published row (`visibleBy` is `organisation`) is shown only to a member of that organisation, a reader that holds a role there. Each visible item reports its own `data-id`, each once, and an anchor's `with` and `without` are judged on the entry it is on (the anchors of that entry and those of the page outside the item), those it inherits from an anchor outside the entries (a list above them) on the whole page. The sources check holds a view to render those row facts on the item, in strict mode (ahead mode lets the app lag), and the consumers check holds an e2e test's `toHaveAttribute('data-row-<field>', <value>)` to an item, a field of its entity and one of its values; asserted on a locator it cannot read (a helper's, a variable's), to a field and a value of an entity whose rows an item tells. The hand-over diff lists each condition as `<anchor> <field> <value>` under `anchor entry conditions added` and `removed`, for an anchor added or removed whole too.",
+  ].join('\n\n'),
+  keys: [
+    'screen.anchors.<name>.entry',
+    'manifest.screens.anchors.<name>.entry',
+    'manifest.ids.<name>.entry',
   ],
 }
 
@@ -141,6 +155,7 @@ export const RENDER_RULES: readonly ReferenceRule[] = [
   withWithout,
   anchorRoles,
   ownEntries,
+  entryConditions,
   emptyList,
   emptyCell,
   errorPlacement,

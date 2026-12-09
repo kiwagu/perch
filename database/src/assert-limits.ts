@@ -31,7 +31,8 @@ const MATCHES = /^string::matches\(\$value, ('.*'|".*")\)$/
 const INSIDE = /^\$value INSIDE \[(.*)\]$/
 
 /** A SurrealQL string literal's text: the quotes off, `\\` and an escaped quote resolved. */
-const unquote = (literal: string): string => literal.slice(1, -1).replace(/\\([\\'"])/g, '$1')
+export const unquote = (literal: string): string =>
+  literal.slice(1, -1).replace(/\\([\\'"])/g, '$1')
 
 /** Splits `text` at each `keyword` outside quotes and brackets. */
 function splitAt(text: string, keyword: 'AND' | 'OR'): string[] {

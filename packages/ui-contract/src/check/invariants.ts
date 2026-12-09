@@ -1,12 +1,14 @@
 /**
- * The invariants of the platform (`platform.invariants`), each a rule several actions keep, said
- * once and named by each action under the code it refuses with, alone or among several. Its rule
- * writes each number it declares under `values` as `{name}`. Five rules hold them: each invariant
- * an action names exists, and its `refuses` is the code it is named under, both at that code; an
- * invariant no action names is refused, at the invariant; a placeholder of a rule names a value of
- * its invariant, and a brace stands in a placeholder alone, at the rule; a value the rule never names,
- * and one emitted under the name another value has (`window` beside `windowMs`), is refused, at the
- * value.
+ * The invariants of the platform (`platform.invariants`), each a rule said once: kept by several
+ * actions, each naming it under the code it refuses with, alone or among several; or, with
+ * `system: true`, kept by the platform itself, with no code and no action naming it. Its rule
+ * writes each number it declares under `values` as `{name}`. The rules that hold them: an
+ * invariant says exactly one of `refuses` and `system`, at the invariant; each invariant an action
+ * names exists, refuses with a code, and that code is the one it is named under, all at that code;
+ * an invariant with `refuses` that no action names is refused, at the invariant; a placeholder of a
+ * rule names a value of its invariant, and a brace stands in a placeholder alone, at the rule; a
+ * value the rule never names, and one emitted under the name another value has (`window` beside
+ * `windowMs`), is refused, at the value.
  */
 
 import { codeEntriesOf, emittedName, invariantActions, PLACEHOLDER, type Problem } from '../files'
@@ -19,6 +21,29 @@ export function invariantsProblems(contract: Contract): Problem[] {
   const invariants = platform.invariants ?? {}
 
   return [
+    ...Object.entries(invariants).flatMap(([name, invariant]) => {
+      const at = ['platform', 'invariants', name]
+
+      if (invariant.system === true) {
+        return invariant.refuses === undefined
+          ? []
+          : [
+              inScreens(
+                at,
+                'a system invariant refuses with no code: drop refuses, or drop system and name it in the actions that refuse by it',
+              ),
+            ]
+      }
+
+      return invariant.refuses === undefined
+        ? [
+            inScreens(
+              at,
+              'an invariant names the code it refuses with (refuses: <code>), or says system: true when the platform keeps it with no action refusing by it',
+            ),
+          ]
+        : []
+    }),
     ...Object.entries(platform.actions).flatMap(([name, action]) =>
       codeEntriesOf(action.codes).flatMap(({ code, at, invariants: named }) =>
         named.flatMap((invariant) => {
@@ -29,7 +54,16 @@ export function invariantsProblems(contract: Contract): Problem[] {
             return [inScreens(here, `"${invariant}" is no invariant of platform.invariants`)]
           }
 
-          return declared.refuses === code
+          if (declared.system === true) {
+            return [
+              inScreens(
+                here,
+                `the invariant "${invariant}" is kept by the platform and refuses with no code, so no action names it`,
+              ),
+            ]
+          }
+
+          return declared.refuses === undefined || declared.refuses === code
             ? []
             : [
                 inScreens(
@@ -41,7 +75,9 @@ export function invariantsProblems(contract: Contract): Problem[] {
       ),
     ),
     ...Object.entries(invariantActions(platform)).flatMap(([name, actions]) =>
-      actions.length > 0
+      actions.length > 0 ||
+      invariants[name]?.refuses === undefined ||
+      invariants[name]?.system === true
         ? []
         : [
             inScreens(

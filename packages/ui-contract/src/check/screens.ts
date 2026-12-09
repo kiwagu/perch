@@ -21,6 +21,7 @@ import {
 import type { Problem, Screen } from '../files'
 
 import { type Contract, declaredAnchors, has, knownAnchors, locate } from './contract'
+import { entryConditionProblems } from './entry-conditions'
 
 function screenIdProblems({ screens }: Contract): Problem[] {
   const inScreens = locate(screens)
@@ -294,6 +295,7 @@ export const screensProblems = (contract: Contract): Problem[] => [
   ...duplicateProblems(contract),
   ...derivedNameProblems(contract),
   ...entryProblems(contract),
+  ...entryConditionProblems(contract),
   ...bindingProblems(contract),
   ...nameProblems(contract),
   ...fieldsProblems(contract),
