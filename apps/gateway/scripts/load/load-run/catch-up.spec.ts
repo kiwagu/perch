@@ -4,15 +4,8 @@ import { cameBack, notBack, notCaughtUp } from './catch-up'
 import type { Standing } from './state'
 
 describe('the restart step catch-up', () => {
-  it('waits for the devices welcomed and not ended once the welcomes are measured, and only those', () => {
-    const devices = new Map<string, Standing>([
-      ['a', 'back'],
-      ['b', 'waiting'],
-      ['c', 'ended'],
-      ['d', 'back'],
-    ])
-
-    expect([...cameBack(devices, new Set(['a', 'c', 'd']))]).toEqual(['a', 'd'])
+  it('waits for every device welcomed once the welcomes are measured, an ended one included', () => {
+    expect([...cameBack(new Set(['a', 'c', 'd']))]).toEqual(['a', 'c', 'd'])
   })
 
   it('counts a device welcomed and dropped before the welcomes are measured in not caught up, not in not back', () => {
@@ -25,7 +18,20 @@ describe('the restart step catch-up', () => {
     const welcomed = new Set(['a', 'b'])
 
     expect(notBack(devices, welcomed)).toBe(1)
-    expect(notCaughtUp(cameBack(devices, welcomed), devices, (sim) => sim === 'a')).toBe(1)
+    expect(notCaughtUp(cameBack(welcomed), devices, (sim) => sim === 'a')).toBe(1)
+  })
+
+  it('counts a device welcomed and ended before the welcomes are measured in not caught up, and one ended before any welcome in none but ended', () => {
+    // b was welcomed, dropped and ended on its reconnect before the measure; c ended unwelcomed.
+    const devices = new Map<string, Standing>([
+      ['a', 'back'],
+      ['b', 'ended'],
+      ['c', 'ended'],
+    ])
+    const welcomed = new Set(['a', 'b'])
+
+    expect(notBack(devices, welcomed)).toBe(0)
+    expect(notCaughtUp(cameBack(welcomed), devices, (sim) => sim === 'a')).toBe(1)
   })
 
   it('counts a device that came back and closed again before its rows completed', () => {
@@ -34,7 +40,7 @@ describe('the restart step catch-up', () => {
       ['b', 'back'],
       ['c', 'back'],
     ])
-    const back = cameBack(devices, new Set(['a', 'b', 'c']))
+    const back = cameBack(new Set(['a', 'b', 'c']))
 
     // During the catch-up b's socket closes before its rows complete: it waits to come back.
     devices.set('b', 'waiting')
@@ -44,7 +50,7 @@ describe('the restart step catch-up', () => {
 
   it('counts a device that came back and was ended before its rows completed', () => {
     const devices = new Map<string, Standing>([['a', 'back']])
-    const back = cameBack(devices, new Set(['a']))
+    const back = cameBack(new Set(['a']))
 
     devices.set('a', 'ended')
 
@@ -58,14 +64,14 @@ describe('the restart step catch-up', () => {
     ])
     const welcomed = new Set(['a', 'b'])
 
-    expect(notCaughtUp(cameBack(devices, welcomed), devices, (sim) => sim === 'a')).toBe(1)
-    expect(notCaughtUp(cameBack(devices, welcomed), devices, () => true)).toBe(0)
+    expect(notCaughtUp(cameBack(welcomed), devices, (sim) => sim === 'a')).toBe(1)
+    expect(notCaughtUp(cameBack(welcomed), devices, () => true)).toBe(0)
     expect(notBack(devices, welcomed)).toBe(0)
   })
 
   it('counts a device standing waiting at the end even when an earlier socket had completed its rows', () => {
     const devices = new Map<string, Standing>([['a', 'back']])
-    const back = cameBack(devices, new Set(['a']))
+    const back = cameBack(new Set(['a']))
 
     devices.set('a', 'waiting')
 

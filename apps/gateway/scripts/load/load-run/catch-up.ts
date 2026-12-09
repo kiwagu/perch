@@ -13,21 +13,18 @@ export function notBack<S>(devices: ReadonlyMap<S, Standing>, welcomed: Readonly
 }
 
 /**
- * The devices that came back: those welcomed and not ended once the welcomes are measured (an
- * ended one counts as `ended`), whatever their socket stands as then.
+ * The devices that came back: every one welcomed once the welcomes are measured, whatever its
+ * socket did after; one ended since is counted in `ended` as well when that was before the measure.
  */
-export function cameBack<S>(
-  devices: ReadonlyMap<S, Standing>,
-  welcomed: ReadonlySet<S>,
-): ReadonlySet<S> {
-  return new Set([...welcomed].filter((sim) => devices.get(sim) !== 'ended'))
+export function cameBack<S>(welcomed: ReadonlySet<S>): ReadonlySet<S> {
+  return new Set(welcomed)
 }
 
 /**
  * How many of the devices in `back` are not caught up: each is counted from where it stands now,
  * caught up only while it stands back with the rows of its current socket complete. A device
- * that came back and then closed (waiting again) or was ended before that counts, whatever an
- * earlier socket had completed.
+ * that came back and then closed (waiting again) or was ended, before the welcomes were measured
+ * or after, counts, whatever an earlier socket had completed.
  */
 export function notCaughtUp<S>(
   back: ReadonlySet<S>,

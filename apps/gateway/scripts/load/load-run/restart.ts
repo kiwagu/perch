@@ -148,8 +148,8 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
     }
 
     // The devices that came back by the welcomes: each counts until it is caught up, even when
-    // its socket closes again during the catch-up.
-    const back = cameBack(restart.devices, restart.welcomed)
+    // its socket closes again or it is ended, before the measure or during the catch-up.
+    const back = cameBack(restart.welcomed)
 
     await untilCaughtUp(restart, back, abort.signal)
 
