@@ -7,7 +7,7 @@
  */
 
 import type { ReplicaSchema } from '@workspace/replica'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import { memberActor, regionsFor } from './device-regions'
 import type { ConnectionHost } from './host'
@@ -45,7 +45,7 @@ export class RegionChanges {
   }
 
   /** The identity's memberships are now `next`; resolves once they were sent, or the socket closed. */
-  memberships(next: readonly Membership[]): Promise<void> {
+  memberships(next: MembershipList): Promise<void> {
     return this.#change(() => this.#changeMemberships(next))
   }
 
@@ -108,21 +108,25 @@ export class RegionChanges {
   }
 
   /** Leaves the regions the device may no longer name, replaces its regions and tells it. */
-  #changeMemberships(next: readonly Membership[]): void {
+  #changeMemberships(next: MembershipList): void {
     const device = this.#host.device()
 
     if (device === undefined) {
       return
     }
 
-    const regions = regionsFor(device.identity.id, next, this.#schema)
+    const regions = regionsFor(device.identity.id, next.memberships, this.#schema)
 
     this.#subscriptions.keepOnly(regions)
     // The kept regions push as the new memberships allow from the next batch the hub takes in,
     // before the device hears them: a role changed is judged at once.
     this.#subscriptions.changeActors(regions)
     this.#host.ready({ ...device, regions })
-    this.#host.send({ type: 'memberships', memberships: [...next] })
+    this.#host.send({
+      type: 'memberships',
+      memberships: [...next.memberships],
+      revision: next.revision,
+    })
   }
 
   /**

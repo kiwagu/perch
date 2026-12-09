@@ -144,7 +144,7 @@ export class ConnectionHello {
       id: hello.device,
       identity,
       token: hello.token,
-      regions: regionsFor(identity.id, memberships.value, this.#schema),
+      regions: regionsFor(identity.id, memberships.value.memberships, this.#schema),
     }
     const heads = await welcomeHeads(this.#hub, device.regions, this.#log)
 
@@ -163,7 +163,8 @@ export class ConnectionHello {
       type: 'welcome',
       identity: identity.id,
       regions: heads.value.map(({ region, head }) => ({ region, head })),
-      memberships: [...memberships.value],
+      memberships: [...memberships.value.memberships],
+      revision: memberships.value.revision,
       roles: [...roles],
       time: this.#clock.now(),
     })

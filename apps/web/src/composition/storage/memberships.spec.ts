@@ -27,6 +27,7 @@ const ann = {
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 describe('memberships and the current tenant', () => {
@@ -54,9 +55,9 @@ describe('memberships and the current tenant', () => {
     const annAgain = { signIn: newSignInId(), identity: ann.identity.id }
     const bob = { signIn: newSignInId(), identity: identityIdFactory.create() }
 
-    saveMemberships(storage, annFirst, [acme])
-    saveMemberships(storage, bob, [])
-    saveMemberships(storage, annAgain, [])
+    saveMemberships(storage, annFirst, { memberships: [acme], revision: 1 })
+    saveMemberships(storage, bob, { memberships: [], revision: 2 })
+    saveMemberships(storage, annAgain, { memberships: [], revision: 3 })
 
     expect(savedMemberships(storage, annFirst)).toEqual([acme])
   })
@@ -65,12 +66,13 @@ describe('memberships and the current tenant', () => {
     const storage = memoryStorage()
     const owner = { signIn: newSignInId(), identity: ann.identity.id }
 
-    saveMemberships(storage, owner, [acme])
+    saveMemberships(storage, owner, { memberships: [acme], revision: 4 })
 
     expect(savedMemberships(storage, owner)).toEqual([acme])
     expect(JSON.parse(storage.get(membershipsKeyOf(owner.signIn)) ?? 'null')).toEqual({
       identity: ann.identity.id,
       memberships: [acme],
+      revision: 4,
     })
   })
 
@@ -85,7 +87,7 @@ describe('memberships and the current tenant', () => {
     const storage = memoryStorage()
     const owner = { signIn: newSignInId(), identity: ann.identity.id }
 
-    saveMemberships(storage, owner, [acme])
+    saveMemberships(storage, owner, { memberships: [acme], revision: 5 })
 
     expect(
       savedMemberships(storage, { signIn: owner.signIn, identity: identityIdFactory.create() }),
@@ -121,9 +123,9 @@ describe('memberships and the current tenant', () => {
     const bob = { signIn: newSignInId(), identity: identityIdFactory.create() }
 
     saveTenant(storage, session.signIn, 'acme')
-    saveMemberships(storage, annAgain, [acme])
+    saveMemberships(storage, annAgain, { memberships: [acme], revision: 6 })
     saveTenant(storage, annAgain.signIn, 'acme')
-    saveMemberships(storage, bob, [acme])
+    saveMemberships(storage, bob, { memberships: [acme], revision: 7 })
     saveTenant(storage, bob.signIn, 'globex')
     forgetSignIn(storage, session.signIn)
 

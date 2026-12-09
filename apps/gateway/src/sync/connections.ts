@@ -1,6 +1,6 @@
 import { type DataError, dataError } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import type { EndCode } from './sync-connection'
 
@@ -10,7 +10,7 @@ export interface MembershipsListener {
    * The identity's memberships are now `next`: the device may name only their regions from now
    * on. Resolves once the device was sent them; never rejects.
    */
-  memberships(next: readonly Membership[]): Promise<void>
+  memberships(next: MembershipList): Promise<void>
   /**
    * The identity left the organisation of `region`: the device may no longer name it and leaves
    * it at once, whatever it is doing. Resolves once that holds; never rejects.
@@ -130,8 +130,8 @@ export class ConnectionRegistry {
   }
 
   /** Tells every live connection of `identity` its memberships; resolves once each was told. */
-  async tell(identity: IdentityId, memberships: readonly Membership[]): Promise<void> {
-    await Promise.all(this.forIdentity(identity).map((each) => each.memberships(memberships)))
+  async tell(identity: IdentityId, list: MembershipList): Promise<void> {
+    await Promise.all(this.forIdentity(identity).map((each) => each.memberships(list)))
   }
 
   /**

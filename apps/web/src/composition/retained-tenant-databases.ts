@@ -8,19 +8,28 @@ import type { ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
+import type { Membership, MembershipGeneration } from '@workspace/replica/protocol'
 
 /**
  * The organisation databases this device may hold for an identity, kept across its sessions
- * and shared by its tabs, with the memberships saved for it. Every writer saves the memberships
- * before it counts the databases of a list: a database counted for a current membership is in
- * the memberships read after the count.
+ * and shared by its tabs, each with the generation of the membership whose rows it holds, with
+ * the memberships saved for it. Every writer saves the memberships before it counts the
+ * databases of a list: a database counted for a current membership is in the memberships read
+ * after the count.
  */
 export interface TenantDatabaseInventory {
   /** Their keys, those of databases not open included. */
   keys(): readonly string[]
-  /** Counts the databases of `keys`, before they open. */
-  add(keys: readonly string[]): void
+  /** The generation whose rows the database of `key` holds, while it is counted. */
+  generationOf(key: string): MembershipGeneration | undefined
+  /**
+   * Counts the databases of the organisations of `memberships` not counted yet, before they open,
+   * under their memberships' generations; a database counted already keeps the generation it was
+   * counted under, until it is deleted or `record` names another.
+   */
+  add(memberships: readonly Membership[]): void
+  /** The database of `key` holds the rows of `generation` from now on: it is new, or was deleted. */
+  record(key: string, generation: MembershipGeneration): void
   /** Stops counting the databases of `keys`, once they are deleted. */
   drop(keys: readonly string[]): void
   /** The memberships saved for the identity on this device now, by whichever of its tabs heard them last. */

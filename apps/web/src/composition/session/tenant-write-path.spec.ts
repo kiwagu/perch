@@ -23,17 +23,20 @@ import { type KeptDevice, memoryStorage } from '../storage'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [acme, globex],
+  revision: 0,
 }
 
 const worlds: TestWorld[] = []

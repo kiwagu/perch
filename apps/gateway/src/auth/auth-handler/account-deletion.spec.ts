@@ -377,7 +377,9 @@ describe('authHandler, the deletion of an account by its link', () => {
     const token = await deletionLink(mounted, ann.on('laptop'))
 
     expect((await mounted.route(press(token), FROM))?.status).toBe(200)
-    expect((await organisations.membershipsOf(ann.identity))._unsafeUnwrap()).toEqual([])
+    expect((await organisations.membershipsOf(ann.identity))._unsafeUnwrap().memberships).toEqual(
+      [],
+    )
     expect(
       (await organisations.membersOf({ actor: bob.identity, key: 'shared' }))
         ._unsafeUnwrap()
@@ -653,7 +655,7 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect(
       (await mounted.organisations.membershipsOf(ann.identity))
         ._unsafeUnwrap()
-        .map((membership) => membership.tenant.key),
+        .memberships.map((membership) => membership.tenant.key),
     ).toEqual(['shared'])
   })
 

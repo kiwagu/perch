@@ -203,10 +203,9 @@ describe('seeding through the gateway', () => {
       await readOrganisation(client, acme.key, beto ?? expect.unreachable('beto'))
     )._unsafeUnwrap()
 
-    expect(seenByBeto.membership).toEqual({
-      tenant: { id: acme.id, key: acme.key, name: 'Acme Corp' },
-      role: CONTRACT_ROLES.member,
-    })
+    expect(seenByBeto.membership.tenant).toEqual({ id: acme.id, key: acme.key, name: 'Acme Corp' })
+    expect(seenByBeto.membership.role).toBe(CONTRACT_ROLES.member)
+    expect(seenByBeto.membership.generation.id).toMatch(/^mbr_/)
     expect(seenByBeto.notes).toEqual([])
 
     const seenByAnn = (

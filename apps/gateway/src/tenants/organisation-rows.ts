@@ -2,7 +2,7 @@ import { err, ok, type Result, ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError, fromDriverValue } from '@workspace/data'
 import { type IdentityId, identityIdFactory } from '@workspace/ids'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { Membership, MembershipGeneration, TenantRole } from '@workspace/replica/protocol'
 
 /** A member of an organisation as its members see it: the identity, its email and its role. */
 export interface Member {
@@ -37,12 +37,16 @@ export interface TenantRow {
   readonly created_by: unknown
 }
 
-/** A membership with its organisation's id, key and name, as `memberships-of` reads it. */
+/**
+ * A membership with its organisation's id, key and name and its own generation, as
+ * `memberships-of` reads it.
+ */
 export interface MembershipRow {
   readonly role: TenantRole
   readonly id: unknown
   readonly key: string
   readonly name: string
+  readonly generation: MembershipGeneration
 }
 
 export interface IdentityRow {
@@ -97,5 +101,9 @@ export function toTenant(row: TenantRow): Tenant {
 }
 
 export function toMembership(row: MembershipRow): Membership {
-  return { tenant: { id: keyOf(row.id), key: row.key, name: row.name }, role: row.role }
+  return {
+    tenant: { id: keyOf(row.id), key: row.key, name: row.name },
+    role: row.role,
+    generation: { at: row.generation.at, id: String(fromDriverValue(row.generation.id)) },
+  }
 }

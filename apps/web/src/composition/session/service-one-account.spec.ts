@@ -14,6 +14,7 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [],
+  revision: 0,
 }
 
 const annSignUp = { email: 'ann@example.test', password: 'Pass-word-1', name: 'Ann', locale: 'en' }

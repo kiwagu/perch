@@ -1,7 +1,7 @@
 import { match } from 'ts-pattern'
 
 import type { PlatformRole } from '@workspace/kernel'
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipList } from '@workspace/replica/protocol'
 import type { DeviceCredentials } from '@workspace/replica/sync'
 
 import { deviceIdFrom, type KeptSession, type KeyValueStorage, sessionKept } from '../storage'
@@ -10,7 +10,7 @@ import type { TransportContext } from './options'
 
 /** What the session does with what the channel of one identity hears from the gateway. */
 export interface SessionChannelEvents {
-  readonly memberships: (memberships: readonly Membership[]) => void
+  readonly memberships: (list: MembershipList) => void
   /** The account's platform roles a welcome carried. */
   readonly roles: (roles: readonly PlatformRole[]) => void
   /** The gateway refused the session token: it will not work again. */

@@ -8,6 +8,7 @@ import {
   decodeMessage,
   encodeMessage,
   type Membership,
+  type MembershipList,
   PROTOCOL_VERSION,
   type ServerMessage,
   serverMessage,
@@ -58,12 +59,14 @@ const welcome: ServerMessage = {
   identity: 'idn_a',
   regions: [],
   memberships: [],
+  revision: 0,
   roles: [],
   time: 0,
 }
 
 const acme: Membership = {
   tenant: { id: 'tnt_a', key: 'acme', name: 'Acme' },
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_a' },
   role: CONTRACT_ROLES.member,
 }
 
@@ -99,7 +102,7 @@ function harness(
   const sockets: FakeSocket[] = []
   const events: string[] = []
   const received: ServerMessage[] = []
-  const memberships: Array<readonly Membership[]> = []
+  const memberships: MembershipList[] = []
   const transport = new WebSocketTransport({
     url: 'wss://gateway.example.test/sync',
     credentials,
@@ -554,15 +557,18 @@ describe('WebSocket transport', () => {
 
   it("hands the welcome's memberships and a later memberships message to onMemberships", () => {
     const { transport, socket, memberships, received } = harness(noDraw)
-    const update: ServerMessage = { type: 'memberships', memberships: [] }
+    const update: ServerMessage = { type: 'memberships', memberships: [], revision: 2 }
 
     transport.start()
     socket().open()
-    socket().receive({ ...welcome, memberships: [acme] })
+    socket().receive({ ...welcome, memberships: [acme], revision: 1 })
     socket().receive(update)
 
-    expect(memberships).toEqual([[acme], []])
-    expect(received).toEqual([{ ...welcome, memberships: [acme] }, update])
+    expect(memberships).toEqual([
+      { memberships: [acme], revision: 1 },
+      { memberships: [], revision: 2 },
+    ])
+    expect(received).toEqual([{ ...welcome, memberships: [acme], revision: 1 }, update])
   })
 
   it("hands the welcome's roles to onRoles beside its memberships, before any listener hears the welcome", () => {
@@ -571,7 +577,7 @@ describe('WebSocket transport', () => {
     const transport = new WebSocketTransport({
       url: 'wss://gateway.example.test/sync',
       credentials: () => keys,
-      onMemberships: (list) => heard.push(`memberships: ${list.length}`),
+      onMemberships: (list) => heard.push(`memberships: ${list.memberships.length}`),
       onRoles: (roles) => heard.push(`roles: ${roles.join(',')}`),
       onEnded: () => {},
       clock: manualClock(),
@@ -593,7 +599,7 @@ describe('WebSocket transport', () => {
     socket.open()
     socket.receive({ ...welcome, memberships: [acme], roles: [CONTRACT_ROLES.operator] })
     // A memberships message changes no roles: only a welcome carries them.
-    socket.receive({ type: 'memberships', memberships: [] })
+    socket.receive({ type: 'memberships', memberships: [], revision: 1 })
 
     expect(heard).toEqual([
       'memberships: 1',

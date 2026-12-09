@@ -16,6 +16,7 @@ const beto = 'beto@example.test'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme Corp' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 /** What the admin's invite answers for an email: its invitation, the link of its mail included. */

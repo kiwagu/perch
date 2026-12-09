@@ -2,7 +2,7 @@ import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 import { type IdentityId, type InvitationId, idSchemas } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipJoin } from '@workspace/replica/protocol'
 
 import type { PendingInvitation, PendingInvitations } from '../invitations'
 import type { OrganisationLookup } from '../organisation-lookup'
@@ -62,7 +62,7 @@ export class InvitationAnswers {
   accept(input: {
     identity: IdentityId
     invitation: string
-  }): ResultAsync<Membership, OrganisationError> {
+  }): ResultAsync<MembershipJoin, OrganisationError> {
     const { identity, invitation } = input
 
     return this.#turns.ofIdentity(identity, () =>
@@ -72,12 +72,7 @@ export class InvitationAnswers {
             this.#admission
               .accept(tenant, identity, { id, role })
               .andThen(() => this.#listeners.tell(identity))
-              .map(
-                (): Membership => ({
-                  tenant: { id: tenant.id, key: tenant.key, name: tenant.name },
-                  role,
-                }),
-              ),
+              .andThen(() => this.#lookup.joined(identity, tenant.key)),
           ),
         ),
       ),

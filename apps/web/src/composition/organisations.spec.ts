@@ -30,11 +30,13 @@ const ann = {
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 const bob: MemberView = {
@@ -43,7 +45,12 @@ const bob: MemberView = {
 }
 
 /** Bob as another tab of the browser keeps him once it signed him in. */
-const bobsDevice: KeptDevice = { identity: bob.identity, token: 'token-bob', memberships: [] }
+const bobsDevice: KeptDevice = {
+  identity: bob.identity,
+  token: 'token-bob',
+  memberships: [],
+  revision: 0,
+}
 
 const invitationToBob: InvitationView = {
   id: invitationIdFactory.create(),
@@ -57,11 +64,11 @@ function answering() {
   const created: Array<{ key: string; name: string }> = []
   const calls: Array<readonly unknown[]> = []
   const api: OrganisationsApi = {
-    list: () => okAsync([acme]),
+    list: () => okAsync({ memberships: [acme], revision: 1 }),
     create: (input) => {
       created.push(input)
 
-      return okAsync(acme)
+      return okAsync({ membership: acme, memberships: [acme], revision: 1 })
     },
     members: () => okAsync([bob]),
     invite: (...input) => {
@@ -129,25 +136,25 @@ describe('createOrganisations', () => {
     expect(tenantsOpened()).toEqual(['acme'])
   })
 
-  it('create adds the membership to the newest list any tab kept, not to an older one the space still shows', async () => {
+  it("create keeps the answer's whole list in place of an older one any tab kept", async () => {
     const { session, storage, annSession } = await annSignedIn()
 
-    // Another tab kept a newer list, which this tab's space has not followed yet.
-    saveMemberships(storage, annSession, [globex])
+    // Another tab kept an older list, which this tab's space has not followed yet.
+    saveMemberships(storage, annSession, { memberships: [globex], revision: 0 })
 
     const organisations = createOrganisations(answering().api, session)
 
     expect((await organisations.create({ key: 'acme', name: 'Acme' })).isOk()).toBe(true)
-    expect(savedMemberships(storage, annSession)).toEqual([globex, acme])
+    expect(savedMemberships(storage, annSession)).toEqual([acme])
     expect(
       session
         .memberships()
         .map(({ tenant }) => tenant.key)
         .sort(),
-    ).toEqual(['acme', 'globex'])
+    ).toEqual(['acme'])
   })
 
-  it('create takes in a change of memberships another tab kept while the gateway answered', async () => {
+  it('create takes in a newer list another tab kept while the gateway answered, over its answer', async () => {
     const { session, storage, annSession } = await annSignedIn()
     let answer = (): void => {}
     const answered = new Promise<void>((resolve) => {
@@ -155,7 +162,12 @@ describe('createOrganisations', () => {
     })
     const api: OrganisationsApi = {
       ...answering().api,
-      create: () => ResultAsync.fromSafePromise(answered).map(() => acme),
+      create: () =>
+        ResultAsync.fromSafePromise(answered).map(() => ({
+          membership: acme,
+          memberships: [acme],
+          revision: 1,
+        })),
     }
     const organisations = createOrganisations(api, session)
     const creating = organisations.create({ key: 'acme', name: 'Acme' })
@@ -163,19 +175,19 @@ describe('createOrganisations', () => {
     // Meanwhile another tab keeps the identity's memberships: it joined Globex.
     storage.changeElsewhere(
       membershipsKeyOf(annSession.signIn),
-      JSON.stringify({ identity: ann.identity.id, memberships: [globex] }),
+      JSON.stringify({ identity: ann.identity.id, memberships: [globex], revision: 5 }),
     )
     answer()
 
     expect((await creating).isOk()).toBe(true)
-    expect(savedMemberships(storage, annSession)).toEqual([globex, acme])
+    expect(savedMemberships(storage, annSession)).toEqual([globex])
     await vi.waitFor(() =>
       expect(
         session
           .memberships()
           .map(({ tenant }) => tenant.key)
           .sort(),
-      ).toEqual(['acme', 'globex']),
+      ).toEqual(['globex']),
     )
   })
 
@@ -187,7 +199,12 @@ describe('createOrganisations', () => {
     })
     const api: OrganisationsApi = {
       ...answering().api,
-      create: () => ResultAsync.fromSafePromise(answered).map(() => acme),
+      create: () =>
+        ResultAsync.fromSafePromise(answered).map(() => ({
+          membership: acme,
+          memberships: [acme],
+          revision: 1,
+        })),
     }
     const creating = createOrganisations(api, session).create({ key: 'acme', name: 'Acme' })
 

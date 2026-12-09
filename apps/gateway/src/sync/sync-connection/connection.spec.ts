@@ -50,6 +50,7 @@ import { NAMESPACE } from '../../config'
 import { KeyedTurns } from '../../keyed-turns'
 import { RequestLimits } from '../../limits/request-limits'
 import { linkToken } from '../../mail/__fixtures__/outbox'
+import { anyGeneration, anyRevision } from '../../tenants/__fixtures__/bare-memberships'
 import { admitted, specInvitations } from '../../tenants/__fixtures__/invitations'
 import { specRetell } from '../../tenants/__fixtures__/retell'
 import { Organisations } from '../../tenants/organisations'
@@ -538,7 +539,7 @@ async function withAcme(bobInvited: boolean, options: GatewayOptions = {}) {
   const bobs = await gateway.signUp(bob)
   const acme = (
     await gateway.organisations.create({ identity: anns.identity.id, key: 'acme', name: 'Acme' })
-  )._unsafeUnwrap()
+  )._unsafeUnwrap().membership
 
   if (bobInvited) {
     await joinAcme(gateway, anns, bobs)
@@ -583,6 +584,7 @@ describe('SyncConnection', () => {
         identity: ann.identity.id,
         regions: [{ region: `identity:${ann.identity.id}`, head: 0 }],
         memberships: [],
+        revision: 0,
         roles: [],
         time: 1_000,
       },
@@ -1242,6 +1244,7 @@ describe('SyncConnection', () => {
           { region: 'tenant:acme', head: 0 },
         ],
         memberships: [acme],
+        revision: anyRevision,
         roles: [],
         time: 0,
       },
@@ -1267,6 +1270,7 @@ describe('SyncConnection', () => {
         identity: anns.identity.id,
         regions: [{ region: `identity:${anns.identity.id}`, head: 0 }],
         memberships: [acme],
+        revision: anyRevision,
         roles: [],
         time: 0,
       },
@@ -1437,7 +1441,11 @@ describe('SyncConnection', () => {
     )
 
     expect(types(bobsDevice.socket.sent)).toEqual(['welcome', 'updates', 'memberships', 'error'])
-    expect(bobsDevice.socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(bobsDevice.socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
     expect(bobsDevice.unsubscribed).toEqual(['tenant:acme'])
     expect(bobsDevice.socket.closedWith?.[0]).toBe(CLOSE.forbidden)
     // Ann's memberships did not change: her connection hears nothing and keeps the region.
@@ -1517,7 +1525,11 @@ describe('SyncConnection', () => {
     await connection.receive(encode({ type: 'pull', region: 'tenant:acme', vv: new Uint8Array() }))
 
     expect(types(socket.sent)).toEqual(['welcome', 'updates', 'memberships', 'error'])
-    expect(socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
     expect(unsubscribed).toEqual(['tenant:acme'])
     expect(socket.closedWith?.[0]).toBe(CLOSE.forbidden)
   })
@@ -1534,7 +1546,10 @@ describe('SyncConnection', () => {
     expect(types(socket.sent)).toEqual(['welcome', 'memberships', 'updates'])
     expect(socket.sent[1]).toEqual({
       type: 'memberships',
-      memberships: [{ tenant: acme.tenant, role: CONTRACT_ROLES.member }],
+      memberships: [
+        { tenant: acme.tenant, role: CONTRACT_ROLES.member, generation: anyGeneration },
+      ],
+      revision: anyRevision,
     })
     expect(socket.closedWith).toBeUndefined()
   })
@@ -1615,10 +1630,14 @@ describe('SyncConnection', () => {
     )
 
     await reached
-    await connection.memberships([])
+    await connection.memberships({ memberships: [], revision: 1 })
 
     expect(types(socket.sent)).toEqual(['welcome', 'updates', 'memberships'])
-    expect(socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
     expect(unsubscribed).toEqual(['tenant:acme'])
 
     heads.release()
@@ -1678,7 +1697,11 @@ describe('SyncConnection', () => {
 
     await retold(gateway, bobsDevice)
 
-    expect(bobsDevice.socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(bobsDevice.socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
 
     await bobsDevice.connection.receive(
       encode({ type: 'pull', region: 'tenant:acme', vv: new Uint8Array() }),
@@ -1700,9 +1723,11 @@ describe('SyncConnection', () => {
     await gateway.connections.revoke(bobs.identity.id, 'tenant:acme')
 
     let sentWhenTold: string[] | undefined
-    const told = gateway.connections.tell(bobs.identity.id, []).then(() => {
-      sentWhenTold = types(socket.sent)
-    })
+    const told = gateway.connections
+      .tell(bobs.identity.id, { memberships: [], revision: 1 })
+      .then(() => {
+        sentWhenTold = types(socket.sent)
+      })
 
     heads.release()
     await helloed
@@ -1924,11 +1949,17 @@ describe('SyncConnection, a role change', () => {
 
     await hello(bobsDevice.connection, bobs.token)
     await subscribeToAcme(bobsDevice)
-    await gateway.connections.tell(bobs.identity.id, [{ tenant: acme.tenant, role: admin }])
+    await gateway.connections.tell(bobs.identity.id, {
+      memberships: [{ tenant: acme.tenant, role: admin, generation: acme.generation }],
+      revision: 1,
+    })
     const asAdmin = await relocale('es')
 
     await pushToAcme(bobsDevice, 1, asAdmin)
-    await gateway.connections.tell(bobs.identity.id, [{ tenant: acme.tenant, role: member }])
+    await gateway.connections.tell(bobs.identity.id, {
+      memberships: [{ tenant: acme.tenant, role: member, generation: acme.generation }],
+      revision: 2,
+    })
     await pushToAcme(bobsDevice, 2, await relocale('en', asAdmin))
 
     expect(answersOf(bobsDevice.socket.sent)).toEqual([
@@ -2089,9 +2120,9 @@ describe('SyncConnection, a role change', () => {
 
       expect(await departure).toEqual(ok(undefined))
       expect(sent).toContain(departingMembershipsStatement)
-      expect((await gateway.organisations.membershipsOf(bobs.identity.id))._unsafeUnwrap()).toEqual(
-        [],
-      )
+      expect(
+        (await gateway.organisations.membershipsOf(bobs.identity.id))._unsafeUnwrap().memberships,
+      ).toEqual([])
 
       // The re-tell told the list it read before the departure, or nothing to a closed socket.
       expect(types(bobsDevice.socket.sent)).toEqual(

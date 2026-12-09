@@ -205,7 +205,7 @@ export async function harness() {
   const founded = async () =>
     (
       await root.organisations.create({ identity: ann.identity.id, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    )._unsafeUnwrap().membership
 
   /** Ann invites bob into acme and bob accepts, for a test to start from. */
   const invited = async () =>

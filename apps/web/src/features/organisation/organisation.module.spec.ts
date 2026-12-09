@@ -25,6 +25,7 @@ import { OrganisationModule } from './organisation.module'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const offline = () => errAsync(dataError('data:OFFLINE', 'the gateway is out of reach'))

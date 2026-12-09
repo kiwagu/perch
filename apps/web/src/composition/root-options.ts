@@ -10,7 +10,6 @@ import type { LockManagerLike, SyncHints, SyncTransport } from '@workspace/repli
 import type { AccountsPort } from '../platform/accounts.port'
 import type { ClipboardPort } from '../platform/clipboard.port'
 import type { DevicesPort } from '../platform/devices.port'
-import type { InvitationsPort } from '../platform/invitations.port'
 import type { PasskeysPort } from '../platform/passkeys.port'
 import type { ServedBuildPort } from '../platform/served-build.port'
 import type { Theme } from '../platform/theme'
@@ -21,6 +20,7 @@ import type { CommandLogger } from './commands'
 import type { GatewayAuth } from './gateway-auth'
 import type { BearerDeps } from './gateway-bearer'
 import type { SyncState } from './identity-space'
+import type { InvitationsApi } from './invitations-api'
 import type { OrganisationsApi } from './organisations-api'
 import type { PasskeyCeremony } from './passkey-ceremony'
 import type { TransportContext, VisibilitySource } from './session'
@@ -51,7 +51,7 @@ export interface AppRootOptions {
   readonly organisationsApi: (deps: BearerDeps) => OrganisationsApi
   /** The gateway's device and invitation routes, called the same way. */
   readonly devicesApi: (deps: BearerDeps) => DevicesPort
-  readonly invitationsApi: (deps: BearerDeps) => InvitationsPort
+  readonly invitationsApi: (deps: BearerDeps) => InvitationsApi
   /** The gateway's routes of the account's second factor and passkeys, called the same way. */
   readonly twoFactorApi: (deps: BearerDeps) => TwoFactorPort
   readonly passkeysApi: (deps: BearerDeps) => PasskeysPort

@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { DataError } from '@workspace/data'
 import { identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { Membership, MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import { ConnectionRegistry } from './connections'
 
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 /**
@@ -33,8 +34,8 @@ function connection(answered: Promise<void> = Promise.resolve()) {
     supersede: () => {
       superseded.count += 1
     },
-    memberships: async (next: readonly Membership[]) => {
-      heard.push(next)
+    memberships: async (next: MembershipList) => {
+      heard.push(next.memberships)
       await answered
     },
     revoke: async (region: string) => {
@@ -156,7 +157,7 @@ describe('ConnectionRegistry', () => {
     registry.add(bob, 'device-bobs', bobs, registry.epoch())
 
     const revoked = registry.revoke(ann, 'tenant:acme')
-    const told = registry.tell(ann, [acme])
+    const told = registry.tell(ann, { memberships: [acme], revision: 1 })
     const revoking = watch(revoked)
     const telling = watch(told)
 

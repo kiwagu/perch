@@ -11,6 +11,7 @@ import type { GatewayRoot } from '../../composition/root'
 import { DIRECTORY, NAMESPACE } from '../../config'
 import { RequestLimits } from '../../limits/request-limits'
 import { MailQueue } from '../../mail'
+import { anyRevision, bare } from '../__fixtures__/bare-memberships'
 import { specInvitations } from '../__fixtures__/invitations'
 import {
   ADDRESS,
@@ -69,11 +70,11 @@ describe('organisationRoutes', () => {
 
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [acme] },
+      body: { memberships: [acme], revision: anyRevision },
     })
     expect(await ask('GET', '/organisations', { as: bob })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -87,13 +88,13 @@ describe('organisationRoutes', () => {
 
     expect(status).toBe(201)
     expect(answered.tenant.id).toMatch(/^tnt_/)
-    expect(answered).toEqual({
+    expect(bare(answered)).toEqual({
       tenant: { id: answered.tenant.id, key: 'acme', name: 'Acme' },
       role: CONTRACT_ROLES.admin,
     })
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [answered] },
+      body: { memberships: [answered], revision: anyRevision },
     })
   })
 
@@ -109,7 +110,7 @@ describe('organisationRoutes', () => {
 
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -142,7 +143,7 @@ describe('organisationRoutes', () => {
       })
       expect(await ask('GET', '/organisations', { as: ann })).toEqual({
         status: 200,
-        body: { memberships: [] },
+        body: { memberships: [], revision: anyRevision },
       })
     },
   )
@@ -170,11 +171,11 @@ describe('organisationRoutes', () => {
     expect(status).toBe(201)
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [answered] },
+      body: { memberships: [answered], revision: anyRevision },
     })
     expect(await ask('GET', '/organisations', { as: bob })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -689,7 +690,7 @@ describe('organisationRoutes', () => {
     })
     expect(await ask('GET', '/organisations', { as: bob })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -737,7 +738,7 @@ describe('organisationRoutes', () => {
     })
     expect(await ask('GET', '/organisations', { as: cat })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -796,7 +797,7 @@ describe('organisationRoutes', () => {
 
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -909,8 +910,12 @@ describe('organisationRoutes', () => {
 
       expect(await answer(refused)).toEqual({ status: 401, body: { code: 'unauthorized' } })
       expect(refused?.headers.get('WWW-Authenticate')).toBe('Bearer')
-      expect((await organisations.membershipsOf(ann.identity.id))._unsafeUnwrap()).toEqual([])
-      expect((await root.organisations.membershipsOf(ann.identity.id))._unsafeUnwrap()).toEqual([])
+      expect(
+        (await organisations.membershipsOf(ann.identity.id))._unsafeUnwrap().memberships,
+      ).toEqual([])
+      expect(
+        (await root.organisations.membershipsOf(ann.identity.id))._unsafeUnwrap().memberships,
+      ).toEqual([])
     } finally {
       await directory.close()
     }
@@ -1014,7 +1019,7 @@ describe('organisationRoutes, a failed tell', () => {
 
     await retold()
 
-    expect(heard).toEqual([[ann.identity.id, [answered]]])
+    expect(heard).toEqual([[ann.identity.id, [bare(answered)]]])
   })
 
   it('answers 204 to a role change whose tell failed, and the listeners hear the list after the delay', async () => {

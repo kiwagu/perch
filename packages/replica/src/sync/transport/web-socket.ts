@@ -7,7 +7,7 @@ import {
   clientMessage,
   decodeMessage,
   encodeMessage,
-  type Membership,
+  type MembershipList,
   PROTOCOL_VERSION,
   type ServerMessage,
   serverMessage,
@@ -36,7 +36,7 @@ export interface WebSocketTransportOptions {
   /** The device's own id, named in every hello. */
   readonly device: string
   /** Hears the identity's memberships: those it was welcomed with, then each change of them. */
-  readonly onMemberships?: (memberships: readonly Membership[]) => void
+  readonly onMemberships?: (list: MembershipList) => void
   /** Hears the account's platform roles each welcome carries, after its memberships. */
   readonly onRoles?: (roles: readonly PlatformRole[]) => void
   /**
@@ -264,7 +264,9 @@ export class WebSocketTransport implements SyncTransport {
     }
 
     if (message.type === 'welcome' || message.type === 'memberships') {
-      this.#options.onMemberships?.(message.memberships)
+      const { memberships, revision } = message
+
+      this.#options.onMemberships?.({ memberships, revision })
     }
 
     if (message.type === 'welcome') {

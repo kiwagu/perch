@@ -1,6 +1,6 @@
 import { match } from 'ts-pattern'
 
-import type { ClientMessage, ServerMessage } from '../protocol'
+import type { ClientMessage, MembershipList, ServerMessage } from '../protocol'
 import { type ChannelState, type EndReason, endingOf } from '../sync'
 
 import { compact, probe, pull, push, subscribe } from './stub-hub-requests'
@@ -193,6 +193,19 @@ export class DeviceChannel implements StubTransport {
 
     for (const listener of this.#channelListeners) {
       listener('up')
+    }
+  }
+
+  /** The identity's memberships changed: a device welcomed and still connected is told them. */
+  tellMemberships(list: MembershipList): void {
+    const connection = this.#connection
+
+    if (connection?.up) {
+      connection.subscriber.send({
+        type: 'memberships',
+        ...list,
+        memberships: [...list.memberships],
+      })
     }
   }
 

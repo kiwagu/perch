@@ -18,7 +18,7 @@ import {
 } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { privateRegionId, RegionDoc, replaceRegionDoc } from '@workspace/replica'
-import type { ClientMessage, Membership } from '@workspace/replica/protocol'
+import type { ClientMessage, Membership, MembershipGeneration } from '@workspace/replica/protocol'
 import { leadership, lockName, type SyncTransport, syncHints } from '@workspace/replica/sync'
 import {
   FakeHintChannel,
@@ -45,11 +45,13 @@ const ann: AuthUser = { id: identityIdFactory.create(), email: 'ann@example.test
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 /** Ann in Globex as its admin, for a write the gateway takes from an admin only. */
@@ -169,6 +171,7 @@ function inventory(keys: readonly string[] = []): TenantDatabaseInventory & {
   save(memberships: readonly Membership[]): void
 } {
   const held = new Set(keys)
+  const generations = new Map<string, MembershipGeneration>()
   let saved: readonly Membership[] = []
 
   return {
@@ -178,10 +181,18 @@ function inventory(keys: readonly string[] = []): TenantDatabaseInventory & {
     },
     savedMemberships: () => saved,
     keys: () => [...held].sort(),
+    generationOf: (key) => (held.has(key) ? generations.get(key) : undefined),
     add: (added) => {
-      for (const key of added) {
-        held.add(key)
+      for (const { tenant, generation } of added) {
+        if (!held.has(tenant.key)) {
+          held.add(tenant.key)
+          generations.set(tenant.key, generation)
+        }
       }
+    },
+    record: (key, generation) => {
+      held.add(key)
+      generations.set(key, generation)
     },
     drop: (dropped) => {
       for (const key of dropped) {

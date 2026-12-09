@@ -13,6 +13,7 @@ describe('regionsFor', () => {
   const membership = (key: string): Membership => ({
     tenant: { id: tenantIdFactory.create(), key, name: key },
     role: CONTRACT_ROLES.member,
+    generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${key}` },
   })
 
   it("makes the identity the owner of its private region and judges its organisation's region by its role", () => {

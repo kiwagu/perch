@@ -1,7 +1,7 @@
 import type { DataError, LocalDb } from '@workspace/data'
 
 import type { Clock } from '../clock'
-import type { Membership } from '../protocol'
+import type { Membership, MembershipList } from '../protocol'
 import type { ReplicaSchema } from '../schema'
 import { RegionHub, singleDatabase } from '../server'
 import type { EndReason, SyncTransport } from '../sync'
@@ -67,6 +67,12 @@ export interface GatewayStub {
    * the device connects again.
    */
   closeChannels(identity: string, device: string | undefined, code: number): void
+  /**
+   * From now on the devices of `identity` are welcomed with `list`, and each of them connected
+   * now is told it, as the gateway tells a change of memberships. The regions a device may name
+   * stay those of its first connection.
+   */
+  setMemberships(identity: string, list: MembershipList): void
   /** How many rejects the devices were sent. */
   rejections(): number
   /** The outcomes of the compactions the devices proposed, in order. */
@@ -97,6 +103,7 @@ export function gatewayStub(options: GatewayStubOptions): GatewayStub {
     schema: options.schema,
     clock: options.clock,
     memberships: options.memberships ?? [],
+    lists: new Map(),
     failures,
     compactions: [],
     rejections: 0,
@@ -164,6 +171,15 @@ export function gatewayStub(options: GatewayStubOptions): GatewayStub {
       for (const channel of channels) {
         if (channel.belongsTo(identity, device)) {
           channel.closeWith(code)
+        }
+      }
+    },
+    setMemberships(identity, list) {
+      gateway.lists.set(identity, list)
+
+      for (const channel of channels) {
+        if (channel.belongsTo(identity, undefined)) {
+          channel.tellMemberships(list)
         }
       }
     },

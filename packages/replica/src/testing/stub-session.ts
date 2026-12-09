@@ -1,4 +1,4 @@
-import type { Connection, Gateway } from './stub-state'
+import { type Connection, type Gateway, membershipListOf } from './stub-state'
 
 /**
  * The gateway took the device's token: it welcomes the device with its regions and the stub's
@@ -10,11 +10,14 @@ export function welcome(
   identity: string,
   regions: ReadonlyArray<{ readonly region: string; readonly head: number }>,
 ): void {
+  const list = membershipListOf(gateway, identity)
+
   connection.subscriber.send({
     type: 'welcome',
     identity: identity,
     regions: [...regions],
-    memberships: [...gateway.memberships],
+    memberships: [...list.memberships],
+    revision: list.revision,
     roles: [],
     time: gateway.clock.now(),
   })

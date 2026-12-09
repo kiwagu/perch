@@ -16,6 +16,7 @@ const ann = identityIdFactory.create()
 const membership = (key: string): Membership => ({
   tenant: { id: tenantIdFactory.create(), key, name: key },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${key}` },
 })
 
 const acme = membership('acme')
@@ -58,6 +59,8 @@ async function openTenants(
       {
         identity: ann,
         openLocal: opening.open,
+        deleteLocal: () => okAsync(undefined),
+        inventory: { generationOf: () => undefined, record: () => {} },
         schema: replicaSchema,
         onError: (error) => errors.push(error),
       },
@@ -201,7 +204,7 @@ describe('TenantSpaces', () => {
     tenants.select('globex')
 
     expect(tenants.current()).toBe('acme')
-    expect(await tenants.change([acme, globex])).toEqual({ changed: false, left: [] })
+    expect(await tenants.change([acme, globex])).toEqual({ changed: false, left: [], replaced: [] })
     expect(asked.map(({ key }) => key)).toEqual(['acme', 'globex', 'globex'])
   })
 
@@ -211,7 +214,7 @@ describe('TenantSpaces', () => {
 
     const same = await tenants.change([globex, acme])
 
-    expect(same).toEqual({ changed: false, left: [] })
+    expect(same).toEqual({ changed: false, left: [], replaced: [] })
 
     const { changed, left } = await tenants.change([acme, initech])
 

@@ -2,8 +2,7 @@ import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
-import { CONTRACT_ROLES } from '@workspace/kernel'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { MembershipJoin, MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import { AccountDeparture, type DepartureError, type DepartureSteps } from '../account-departure'
 import { newOrganisationOf } from '../new-organisation'
@@ -86,7 +85,7 @@ export class Organisations {
   }
 
   /** The ready organisations `identity` belongs to, with its role in each, by key. */
-  membershipsOf(identity: IdentityId): ResultAsync<readonly Membership[], DataError> {
+  membershipsOf(identity: IdentityId): ResultAsync<MembershipList, DataError> {
     return this.#lookup.membershipsOf(identity)
   }
 
@@ -102,7 +101,7 @@ export class Organisations {
     identity: IdentityId
     key: string
     name: string
-  }): ResultAsync<Membership, OrganisationError> {
+  }): ResultAsync<MembershipJoin, OrganisationError> {
     const { identity } = input
     const organisation = newOrganisationOf(input)
 
@@ -117,9 +116,7 @@ export class Organisations {
         .existing(identity)
         .andThen(() => this.#creation.create(identity, key, name))
         .andThen((tenant) =>
-          this.#listeners
-            .tell(identity)
-            .map((): Membership => ({ tenant, role: CONTRACT_ROLES.admin })),
+          this.#listeners.tell(identity).andThen(() => this.#lookup.joined(identity, tenant.key)),
         ),
     )
   }

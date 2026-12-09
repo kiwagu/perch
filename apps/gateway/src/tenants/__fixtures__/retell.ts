@@ -12,13 +12,13 @@ import { expect, vi } from 'vitest'
 
 import { interceptQueries } from '@workspace/data/testing'
 import type { IdentityId } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
 import { manualClock } from '@workspace/replica/testing'
 
 import type { GatewayRoot } from '../../composition/root'
 import { Organisations, type RetellOptions } from '../organisations'
 import membershipsOfStatement from '../surql/memberships-of.surql'
 
+import { type BareMembership, bareOf } from './bare-memberships'
 import { specInvitations } from './invitations'
 
 export function specRetell(overrides: Partial<RetellOptions> = {}): RetellOptions {
@@ -54,7 +54,7 @@ export function readFailingAfter(statement: string): (text: string) => void {
  */
 export function organisationsRetelling(root: GatewayRoot, statement: string) {
   const clock = manualClock()
-  const heard: Array<readonly [IdentityId, readonly Membership[]]> = []
+  const heard: Array<readonly [IdentityId, readonly BareMembership[]]> = []
   const organisations = new Organisations({
     directory: interceptQueries(root.local, readFailingAfter(statement)),
     databases: root.databases,
@@ -65,8 +65,8 @@ export function organisationsRetelling(root: GatewayRoot, statement: string) {
     retell: specRetell({ clock }),
   })
 
-  organisations.onChange(async (identity, memberships) => {
-    heard.push([identity, memberships])
+  organisations.onChange(async (identity, list) => {
+    heard.push([identity, bareOf(list)])
   })
 
   const retold = async () => {

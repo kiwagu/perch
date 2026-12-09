@@ -138,6 +138,7 @@ function recordingClient(members: readonly string[] = []) {
       return okAsync({
         tenant: { id: someOrganisation, key: input.key, name: input.name },
         role: CONTRACT_ROLES.admin,
+        generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_created' },
       })
     },
     ensureInvited: (key, email) => {
@@ -161,6 +162,7 @@ function recordingClient(members: readonly string[] = []) {
       return okAsync({
         tenant: { id: someOrganisation, key: 'joined', name: 'Joined' },
         role: CONTRACT_ROLES.member,
+        generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_joined' },
       })
     },
   }

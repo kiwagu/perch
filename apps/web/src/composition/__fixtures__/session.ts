@@ -13,7 +13,7 @@ import {
 import { openTestDb, readSchema } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
 import type { IdentityId } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
+import type { Membership, MembershipList } from '@workspace/replica/protocol'
 import { syncHints } from '@workspace/replica/sync'
 import {
   FakeHintChannel,
@@ -81,7 +81,7 @@ export interface TestWorldOptions {
   readonly listMemberships?: (
     token: string,
     device: string,
-  ) => ResultAsync<readonly Membership[], DataError>
+  ) => ResultAsync<MembershipList, DataError>
   /** The organisations whose databases do not open on this device, by key. */
   readonly refusedTenants?: readonly string[]
   /** The identities whose own databases do not open on this device. */
@@ -91,6 +91,8 @@ export interface TestWorldOptions {
    * open; they run at once by default.
    */
   readonly heldDeletes?: Promise<void>
+  /** Hears each organisation database deleted while not open, by key, as the delete is asked. */
+  readonly onTenantDeleted?: (key: string) => void
 }
 
 /** The identity databases of one browser: its tabs open the same database for an identity. */
@@ -264,7 +266,8 @@ export async function openTestWorld(options: TestWorldOptions = {}): Promise<Tes
     ceremony: options.ceremony ?? fakeCeremony(),
     keepAccountStart:
       options.keepAccountStart ?? ((signIn, user, from) => startsKept.push([signIn, user, from])),
-    listMemberships: options.listMemberships ?? (() => okAsync(memberships)),
+    listMemberships:
+      options.listMemberships ?? (() => okAsync({ memberships: [...memberships], revision: 0 })),
     openLocal: (identity) =>
       (options.refusedIdentities?.includes(identity)
         ? errAsync(dataError('data:OPEN_FAILED', `the browser would not open ${identity}`))
@@ -309,6 +312,7 @@ export async function openTestWorld(options: TestWorldOptions = {}): Promise<Tes
     },
     deleteTenantLocal: (identity, key) => {
       tenantsDeleted.push({ identity, key })
+      options.onTenantDeleted?.(key)
 
       return okAsync(undefined)
     },
@@ -325,7 +329,7 @@ export async function openTestWorld(options: TestWorldOptions = {}): Promise<Tes
       // the context and calls `onEnded` itself; the stub tells its listeners.
       transport.onMessage((message) => {
         if (message.type === 'welcome' || message.type === 'memberships') {
-          context.onMemberships(message.memberships)
+          context.onMemberships({ memberships: message.memberships, revision: message.revision })
         }
 
         if (message.type === 'welcome') {

@@ -130,7 +130,9 @@ describe('the next start', () => {
     const storage = memoryStorage()
 
     addLeftoverIdentity(storage, left)
-    saveTenantDatabases(storage, left, ['acme'])
+    saveTenantDatabases(storage, left, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
     return storage
   }
@@ -171,7 +173,9 @@ describe('a saved identity whose database does not open', () => {
     const storage = memoryStorage()
     const session = signedIn(storage, { identity: ann, token: 'token-ann' })
 
-    saveTenantDatabases(storage, ann.id, ['acme'])
+    saveTenantDatabases(storage, ann.id, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
     return { storage, session }
   }

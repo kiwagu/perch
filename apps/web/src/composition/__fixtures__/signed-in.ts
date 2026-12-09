@@ -21,13 +21,18 @@ export interface DeviceSignedIn {
   readonly identity: AuthUser
   readonly token: string
   readonly memberships?: readonly Membership[]
+  readonly revision?: number
 }
 
 /** Saves `device` as a new sign-in on this browser, as a sign-in leaves it; answers its session. */
 export function signedIn(storage: KeyValueStorage, device: DeviceSignedIn): KeptSession {
   const signIn = newSignInId()
 
-  saveDevice(storage, signIn, { ...device, memberships: device.memberships ?? [] })
+  saveDevice(storage, signIn, {
+    ...device,
+    memberships: device.memberships ?? [],
+    revision: device.revision ?? 0,
+  })
 
   return { signIn, identity: device.identity.id, token: device.token }
 }

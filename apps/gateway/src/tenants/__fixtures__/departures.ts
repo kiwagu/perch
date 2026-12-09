@@ -179,7 +179,8 @@ export async function departureHarness() {
 
     /** `creator` creates the organisation `key`, for a test to start from. */
     founded: async (creator: IdentityId, key: string) =>
-      (await organisations.create({ identity: creator, key, name: key }))._unsafeUnwrap(),
+      (await organisations.create({ identity: creator, key, name: key }))._unsafeUnwrap()
+        .membership,
 
     /** `actor` invites the identity that signs in with `email` into `key`, and it accepts. */
     invited: async (actor: IdentityId, key: string, email: string) => {

@@ -6,7 +6,7 @@ import {
   clientMessage,
   decodeMessage,
   encodeMessage,
-  type Membership,
+  type MembershipList,
   type ServerMessage,
   serverMessage,
   type TenantRole,
@@ -122,7 +122,7 @@ export class SyncConnection {
    * memberships. Resolves once they were sent, or the socket closed: right after the welcome
    * while the hello is under way. Never rejects.
    */
-  memberships(next: readonly Membership[]): Promise<void> {
+  memberships(next: MembershipList): Promise<void> {
     return this.#changes.memberships(next)
   }
 

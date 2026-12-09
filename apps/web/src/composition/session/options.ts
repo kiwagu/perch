@@ -4,7 +4,7 @@ import type { AuthUser, DataError, LocalDb } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { PlatformRole } from '@workspace/kernel'
 import type { Clock, ReplicaSchema } from '@workspace/replica'
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipList } from '@workspace/replica/protocol'
 import type {
   DeviceCredentials,
   EndReason,
@@ -29,7 +29,7 @@ export interface TransportContext {
   /** The browser's own id (`perch.device.id`). */
   readonly device: string
   readonly credentials: () => DeviceCredentials | undefined
-  readonly onMemberships: (memberships: readonly Membership[]) => void
+  readonly onMemberships: (list: MembershipList) => void
   /** The account's platform roles, as each welcome carries them. */
   readonly onRoles: (roles: readonly PlatformRole[]) => void
   readonly onEnded: (reason: EndReason) => void
@@ -53,7 +53,7 @@ export interface SessionOptions {
   readonly listMemberships: (
     token: string,
     device: string,
-  ) => ResultAsync<readonly Membership[], DataError>
+  ) => ResultAsync<MembershipList, DataError>
   /** The label a sign-in or verification gives this browser, next to its own id: "Chrome on Linux". */
   readonly deviceLabel: string
   /** Whether the browser says it has a network: only then is a token left to sign out sent unasked. */

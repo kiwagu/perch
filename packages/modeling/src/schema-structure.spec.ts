@@ -246,6 +246,7 @@ describe('loadSchemaModel', () => {
       'invitation',
       'job',
       'membership',
+      'membership_revision',
       'passkey',
       'profile',
       'settings',
