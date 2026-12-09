@@ -170,7 +170,7 @@ export class SurrealRowStore implements RowStore {
       }
     }
 
-    const documents: Record<string, Uint8Array> = {}
+    const documents: Record<string, Uint8Array<ArrayBuffer>> = {}
 
     for (const [field, column] of Object.entries(rules.rows.documents)) {
       const bytes = bytesOf(row[column])
@@ -205,10 +205,10 @@ function rowValueOf(value: unknown): RowValue | undefined {
   return parsed.success ? parsed.data : undefined
 }
 
-/** A driver's bytes as an array of bytes; none for any other value. */
-function bytesOf(value: unknown): Uint8Array | undefined {
+/** A driver's bytes as an array of bytes of its own; none for any other value. */
+function bytesOf(value: unknown): Uint8Array<ArrayBuffer> | undefined {
   if (value instanceof Uint8Array) {
-    return value
+    return Uint8Array.from(value)
   }
 
   return value instanceof ArrayBuffer ? new Uint8Array(value) : undefined

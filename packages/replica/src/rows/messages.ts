@@ -137,6 +137,14 @@ export type RowServerMessage = z.output<typeof rowServerMessage>
 
 export type RowPart = z.output<typeof rowPart>
 
+export type RowsSubscribe = Extract<RowClientMessage, { readonly type: 'rows-subscribe' }>
+
+export type RowsFrame = Extract<RowServerMessage, { readonly type: 'rows' }>
+
+export type RowUpsert = z.output<typeof rowUpsert>
+
+export type RowRemoval = z.output<typeof rowRemoval>
+
 export type RowForm = z.output<typeof rowForm>
 
 export type RowRefusalReason = z.output<typeof rowRefusalReason>

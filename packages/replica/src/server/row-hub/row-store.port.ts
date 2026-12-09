@@ -22,7 +22,7 @@ export interface StoredRow {
   /** The stamp of each scalar field's last set; a field with none holds its default. */
   readonly stamps: Readonly<Record<string, Stamp>>
   /** Each text field's own document, by field. */
-  readonly documents: Readonly<Record<string, Uint8Array>>
+  readonly documents: Readonly<Record<string, Uint8Array<ArrayBuffer>>>
 }
 
 /**
