@@ -170,6 +170,7 @@
         "region": "tenant",
         "id": "nte",
         "owner": "author",
+        "read": { "roles": ["admin", "member"] },
         "can": {
           "member": { "create": "any", "update": "own", "delete": "own" },
           "admin": { "create": "any", "update": "any", "delete": "any" }
