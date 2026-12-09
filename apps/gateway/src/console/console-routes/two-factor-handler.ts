@@ -28,7 +28,8 @@ const resetBody = z.object({ factor: z.string().min(ID_MIN).max(ID_MAX) })
  * its identity's key), one step of the directory (`AccountTwoFactors.reset`) judges that the
  * factor is on and is still `factor`, and only then turns it off, removes every passkey and
  * pending registration of one, ends the pending two-factor challenges and every session of the
- * account `revoked`: a factor that is off, or off and on anew, answers 409 `two-factor-changed`
+ * account not ended already (a live one `revoked`, an expired one at its expiry): a factor that is
+ * off, or off and on anew, answers 409 `two-factor-changed`
  * with nothing changed and nothing sent, an account gone meanwhile 404 `account-gone`. Once the
  * reset committed, still in the turn, every socket the account held when the reset began and
  * every socket of a session it ended close with 4001 (`CLOSE.revoked`), as after a sign-out

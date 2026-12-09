@@ -108,11 +108,14 @@ never wait on each other in a circle.
 - A ban and a sign-out everywhere (`ban-handlers.ts`) close the account's sockets only once what
   ended its sessions committed, still in its turn: 4004 (`CLOSE.banned`) after a ban, 4001
   (`CLOSE.revoked`) after a sign-out everywhere, which ends the sessions as the account's own
-  sign-out everywhere does (`AuthSessions.revokeAll`, `revoked`). An action that ends an account's
-  sessions closes, as revoked, every socket the account held when the action began and every
-  socket of a session it ended (`ConnectionRegistry.mark` before its ending, `closeEnded` once it
-  committed); a session admitted after the action's commit keeps its sockets: the account's own
-  sign-in then takes no turn of the account and keeps its session and its socket.
+  sign-out everywhere does (`AuthSessions.revokeAll`: a live one `revoked`, an expired one at its
+  expiry).
+- The console's sign-out everywhere and its reset of the second factor, like the account's own
+  sign-out everywhere, are actions that end an account's sessions: each closes, as revoked, every
+  socket the account held when the action began and every socket of a session it ended
+  (`ConnectionRegistry.mark` right before its ending, `closeEnded` once it committed); a session
+  admitted after the action's commit keeps its sockets: the account's own sign-in then takes no
+  turn of the account and keeps its session and its socket.
 - A reset of the second factor (`two-factor-handler.ts`) takes the key of the two-factor row the
   card showed when its button was pressed; in the account's turn it is written in one step
   (`AccountTwoFactors.reset`), so a factor that is off or is another answers 409

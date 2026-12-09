@@ -9,9 +9,11 @@
 -- expiry, as an operator's sign-out everywhere ends them. So the check and every removal are one
 -- step: a factor turned off, or off and on anew, before it commits answers `changed` with nothing
 -- done, and one after it is a new factor the reset never touched. Answers `{ outcome, ended }`:
--- `reset` with the key of every session it marked, so the sockets of exactly those close and a
--- session signed in once it committed keeps its own; `changed`, or `gone` when no account has the
--- identity, each with none and changing nothing. A failure of any write leaves all of them undone.
+-- `reset` with the key of every session it marked, whose sockets its caller closes together with
+-- every socket the account held before the reset began (a registry mark taken right before it), so
+-- a session signed in once it committed keeps its own; `changed`, or `gone` when no account has
+-- the identity, each with none and changing nothing. A failure of any write leaves all of them
+-- undone.
 -- With the reset, the job of its notice $job is queued (`fn::job_enqueue`; NONE queues nothing), so
 -- the notice goes out once, with the reset or not at all.
 BEGIN TRANSACTION;
