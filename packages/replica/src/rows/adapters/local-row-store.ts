@@ -181,6 +181,14 @@ export class LocalRowStore implements RowLocalStore {
     )
   }
 
+  dropPending(table: string, id: string): ResultAsync<readonly OutboxEntry[], DataError> {
+    return this.#exclusive(() =>
+      this.#read(table, id).andThen(({ base, pending }) =>
+        this.#settle([{ change: this.#rowChange(table, id, base, []), dropped: pending }]),
+      ),
+    )
+  }
+
   clearRows(): ResultAsync<void, DataError> {
     return this.#exclusive(() =>
       this.#query(

@@ -13,10 +13,19 @@ import {
   type ServerMessage,
   serverMessage,
 } from '../../protocol'
+import {
+  decodeRowMessage,
+  encodeRowMessage,
+  type RowClientMessage,
+  type RowServerMessage,
+  rowClientMessage,
+  rowServerMessage,
+} from '../../rows'
 import { manualClock } from '../../testing'
 
 import type { DeviceCredentials } from './port'
-import { type DeviceNetwork, WebSocketTransport } from './web-socket'
+import type { DeviceNetwork } from './socket-options'
+import { WebSocketTransport } from './web-socket'
 
 /** A socket the test opens, feeds and closes by hand; it keeps what the transport sent. */
 class FakeSocket extends EventTarget {
@@ -27,8 +36,17 @@ class FakeSocket extends EventTarget {
     super()
   }
 
+  /** Every text sent, a row message's included. */
+  readonly texts: string[] = []
+
   send(text: string): void {
-    this.sent.push(decodeMessage(clientMessage, text)._unsafeUnwrap())
+    this.texts.push(text)
+
+    const decoded = decodeMessage(clientMessage, text)
+
+    if (decoded.isOk()) {
+      this.sent.push(decoded.value)
+    }
   }
 
   close(code?: number): void {
@@ -213,6 +231,45 @@ describe('WebSocket transport', () => {
     expect(socket().sent).toEqual([
       { type: 'hello', protocol: PROTOCOL_VERSION, token: 'other-token', device: 'device-1' },
     ])
+  })
+
+  it('sends a row message once welcomed, and hands a received one to the row listeners alone', () => {
+    const { transport, socket, received } = harness(noDraw)
+    const rows: RowServerMessage[] = []
+    const subscribe: RowClientMessage = {
+      type: 'rows-subscribe',
+      region: 'tenant:acme',
+      generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_a' },
+      sub: 'sub-1',
+      inventory: [],
+    }
+    const ack: RowServerMessage = {
+      type: 'row-ack',
+      region: 'tenant:acme',
+      generation: subscribe.generation,
+      sub: 'sub-1',
+      cid: 'cmd-1',
+      outcome: 'written',
+    }
+
+    transport.onRowMessage((message) => rows.push(message))
+    transport.start()
+    socket().open()
+
+    expect(transport.sendRow(subscribe)).toBe(false)
+
+    socket().receive(welcome)
+
+    expect(transport.sendRow(subscribe)).toBe(true)
+    expect(decodeRowMessage(rowClientMessage, socket().texts.at(-1) ?? '')._unsafeUnwrap()).toEqual(
+      subscribe,
+    )
+
+    socket().receiveText(encodeRowMessage(rowServerMessage, ack))
+
+    expect(rows).toEqual([ack])
+    expect(received).toEqual([welcome])
+    expect(socket().closedWith).toBeUndefined()
   })
 
   it('reports up only after welcome', () => {

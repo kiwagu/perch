@@ -40,6 +40,8 @@ export type {
   RowSet,
   ViewRow,
 } from './row-local-store.port'
+export { createRowSync, type RowSync, type RowSyncOptions, type RowSyncRefusal } from './row-sync'
+export type { RowChannel, RowTransport } from './row-transport.port'
 export { RowWritePath, type RowWritePathOptions, tabPeers } from './row-write-path'
 export { nextStamp, type Stamp, stamp, stampOrder } from './stamps'
 export { mergeView } from './view-merge'

@@ -12,50 +12,21 @@ import {
   type ServerMessage,
   serverMessage,
 } from '../../protocol'
+import {
+  decodeRowMessage,
+  encodeRowMessage,
+  type RowClientMessage,
+  type RowServerMessage,
+  type RowTransport,
+  rowClientMessage,
+  rowServerMessage,
+} from '../../rows'
 
 import { endingOf } from './endings'
+import { Listeners } from './listeners'
 import type { ChannelState, DeviceCredentials, EndReason, SyncTransport } from './port'
 import { networkBackDelay, reconnectDelay } from './reconnect-delay'
-
-/** The part of a WebSocket the transport uses. */
-export type SocketLike = Pick<WebSocket, 'addEventListener' | 'send' | 'close'>
-
-/**
- * The device's network as the platform tells it: whether it says the device has one now, and
- * its changes (a browser's `online` and `offline` events); `onOnlineChange` returns what stops
- * hearing them.
- */
-export interface DeviceNetwork {
-  readonly online: () => boolean
-  readonly onOnlineChange: (listener: () => void) => () => void
-}
-
-export interface WebSocketTransportOptions {
-  readonly url: string
-  readonly credentials: () => DeviceCredentials | undefined
-  /** The device's own id, named in every hello. */
-  readonly device: string
-  /** Hears the identity's memberships: those it was welcomed with, then each change of them. */
-  readonly onMemberships?: (list: MembershipList) => void
-  /** Hears the account's platform roles each welcome carries, after its memberships. */
-  readonly onRoles?: (roles: readonly PlatformRole[]) => void
-  /**
-   * The gateway refused the token or the protocol, or signed the device out, at its own request,
-   * from another device or for its account's sake: no reconnect follows.
-   */
-  readonly onEnded: (reason: EndReason) => void
-  readonly clock: Clock
-  /** Opens a socket; `new WebSocket(url)` by default. */
-  readonly socket?: (url: string) => SocketLike
-  /**
-   * The device's network, heard while the transport is started: once it is back, a reconnect
-   * waiting for its delay connects after a draw from 0 up to a second instead, unless it is due
-   * sooner, and the delays start over. Without it, only the delays bring the channel back.
-   */
-  readonly network?: DeviceNetwork
-  /** Draws each delay: a number in [0, 1), as `Math.random` gives; `Math.random` by default. */
-  readonly random?: () => number
-}
+import type { SocketLike, WebSocketTransportOptions } from './socket-options'
 
 /** How long an open socket waits for the gateway's welcome before it is given up. */
 export const WELCOME_TIMEOUT_MS = 10_000
@@ -94,12 +65,13 @@ type State =
  * device), ends the channel for good. Text the protocol refuses closes the socket as a breach
  * and connects again.
  */
-export class WebSocketTransport implements SyncTransport {
+export class WebSocketTransport implements SyncTransport, RowTransport {
   readonly #options: WebSocketTransportOptions
   readonly #random: () => number
-  readonly #messageListeners = new Set<(message: ServerMessage) => void>()
-  readonly #channelListeners = new Set<(state: ChannelState) => void>()
-  readonly #endedListeners = new Set<(reason: EndReason) => void>()
+  readonly #messageListeners = new Listeners<ServerMessage>()
+  readonly #rowListeners = new Listeners<RowServerMessage>()
+  readonly #channelListeners = new Listeners<ChannelState>()
+  readonly #endedListeners = new Listeners<EndReason>()
   #state: State = { kind: 'idle' }
   /** How many reconnects in a row have failed to reach a welcome. */
   #attempt = 0
@@ -162,33 +134,40 @@ export class WebSocketTransport implements SyncTransport {
   }
 
   send(message: ClientMessage): boolean {
+    return this.#sendText(encodeMessage(clientMessage, message))
+  }
+
+  sendRow(message: RowClientMessage): boolean {
+    return this.#sendText(encodeRowMessage(rowClientMessage, message))
+  }
+
+  onMessage(listener: (message: ServerMessage) => void): () => void {
+    return this.#messageListeners.add(listener)
+  }
+
+  onRowMessage(listener: (message: RowServerMessage) => void): () => void {
+    return this.#rowListeners.add(listener)
+  }
+
+  onChannel(listener: (state: ChannelState) => void): () => void {
+    return this.#channelListeners.add(listener)
+  }
+
+  onEnded(listener: (reason: EndReason) => void): () => void {
+    return this.#endedListeners.add(listener)
+  }
+
+  /** Sends `text` when the channel is up and welcomed; false otherwise. */
+  #sendText(text: string): boolean {
     const state = this.#state
 
     if (state.kind !== 'connected' || !state.up) {
       return false
     }
 
-    state.socket.send(encodeMessage(clientMessage, message))
+    state.socket.send(text)
 
     return true
-  }
-
-  onMessage(listener: (message: ServerMessage) => void): () => void {
-    this.#messageListeners.add(listener)
-
-    return () => this.#messageListeners.delete(listener)
-  }
-
-  onChannel(listener: (state: ChannelState) => void): () => void {
-    this.#channelListeners.add(listener)
-
-    return () => this.#channelListeners.delete(listener)
-  }
-
-  onEnded(listener: (reason: EndReason) => void): () => void {
-    this.#endedListeners.add(listener)
-
-    return () => this.#endedListeners.delete(listener)
   }
 
   #connect(): void {
@@ -247,6 +226,18 @@ export class WebSocketTransport implements SyncTransport {
   }
 
   #receive(socket: SocketLike, data: unknown): void {
+    // A row message goes to the row side, before the region path reads anything.
+    const row =
+      typeof data === 'string' && this.#isUp()
+        ? decodeRowMessage(rowServerMessage, data).unwrapOr(undefined)
+        : undefined
+
+    if (row !== undefined) {
+      this.#rowListeners.emit(row)
+
+      return
+    }
+
     // The gateway sends text only: anything else breaks the protocol like text it refuses.
     const message =
       typeof data === 'string' ? decodeMessage(serverMessage, data).unwrapOr(undefined) : undefined
@@ -273,9 +264,7 @@ export class WebSocketTransport implements SyncTransport {
       this.#options.onRoles?.(message.roles)
     }
 
-    for (const listener of this.#messageListeners) {
-      listener(message)
-    }
+    this.#messageListeners.emit(message)
 
     if (message.type === 'welcome') {
       this.#emitChannel('up')
@@ -385,15 +374,10 @@ export class WebSocketTransport implements SyncTransport {
     this.#stopHearing()
     this.#state = { kind: 'ended' }
     this.#options.onEnded(reason)
-
-    for (const listener of this.#endedListeners) {
-      listener(reason)
-    }
+    this.#endedListeners.emit(reason)
   }
 
   #emitChannel(state: ChannelState): void {
-    for (const listener of this.#channelListeners) {
-      listener(state)
-    }
+    this.#channelListeners.emit(state)
   }
 }

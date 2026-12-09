@@ -107,7 +107,12 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   `mergeView` (the base with the pending commands on top: per field the greater stamp, per text
   field every operation); `toRowCommand`, a compiled command as a row command (stamped sets, a
   text field's document update, a create's seed); `RowWritePath`, the write path of any tab,
-  and `tabPeers`, a tab's peers for its stamps and its documents.
+  and `tabPeers`, a tab's peers for its stamps and its documents. `createRowSync`, the leading
+  tab's row sync of one organisation over a `RowChannel` (`RowTransport`'s `sendRow` and
+  `onRowMessage`, which `WebSocketTransport` implements beside `SyncTransport`): it subscribes on
+  every channel up with the base as its inventory, applies each unit whole after checking its
+  generation and subscription, sends the outbox one command in flight per row once complete, and
+  reports dropped commands through `onRefused`.
 - `@workspace/replica/server`: `RegionLog.load(local, region)` resolves to the log and the
   region's document built from its snapshot and later rows; `accept(plan, writer)` writes an
   `AcceptPlan` (its `ProjectedRow` upserts, `DeletedRow` deletes, update bytes and version)
@@ -353,6 +358,10 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   `FakeHintChannel` like a `BroadcastChannel` (synchronous), for the tabs of a browser.
   `interceptRegionResets(local, before)` wraps a device database so each region reset first
   goes through `before`, which may throw (the reset fails) or wait (the reset is held).
+  The gateway stub also carries the row path: a real `RowHub` over its database, judged by the
+  memberships `setMemberships` gave each identity; its transports implement `RowTransport`; and
+  `changeRole`, `removeMember` (each in the organisation's turn, fencing and reconciling the
+  identity's subscriptions), `dropNextRowAck`, `restartRowHub` and `rowParts`.
 - `Clock` (`now()`, `schedule(ms, run)` returning a cancel function) and `systemClock`.
 - `COMPACTION_LOG_LIMIT` (200): how many log rows past a region's snapshot make the server ask a
   pushing device for a compaction, and a device's leading tab compact its local log.

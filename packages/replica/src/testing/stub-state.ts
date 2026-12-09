@@ -18,12 +18,15 @@ import {
 } from '../protocol'
 import type { RegionRef } from '../region-doc'
 import { identityRegions } from '../region-ref'
+import type { RowTransport } from '../rows'
 import type { ReplicaSchema } from '../schema'
-import type { Actor, RegionHub, Subscriber } from '../server'
+import type { Actor, RegionHub, RowSubscriber, Subscriber } from '../server'
 import type { SyncTransport } from '../sync'
 
+import type { StubRows } from './stub-rows'
+
 /** A device's channel to the stub, which the test can take offline and bring back. */
-export interface StubTransport extends SyncTransport {
+export interface StubTransport extends SyncTransport, RowTransport {
   /** The connection drops: the channel goes down and messages are lost both ways. */
   goOffline(): void
   /** The device connects again, as a reconnect would: a new welcome follows. */
@@ -42,6 +45,8 @@ export interface CompactionAnswer {
 /** What every device channel of one stub shares. */
 export interface Gateway {
   readonly hub: RegionHub
+  /** The row path's hub and its controls. */
+  readonly rows: StubRows
   readonly schema: ReplicaSchema
   readonly clock: Clock
   /** What a device of an identity with no list of its own is welcomed with. */
@@ -73,6 +78,8 @@ export interface DeviceRegion {
 /** One connection of a device: its end at the hub, up once welcomed. */
 export interface Connection {
   readonly subscriber: Subscriber
+  /** The connection's side of the row path. */
+  readonly rows: RowSubscriber
   up: boolean
   /** The device asked to be signed out on it: nothing it sends after is handled. */
   signedOut: boolean

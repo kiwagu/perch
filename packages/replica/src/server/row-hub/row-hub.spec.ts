@@ -1,10 +1,10 @@
 import { LoroDoc } from 'loro-crdt'
 import { errAsync, okAsync, ResultAsync } from 'neverthrow'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { dataError, type LocalDb } from '@workspace/data'
 import { openTestDb, readSchema } from '@workspace/data/testing'
-import { allocateBoundId } from '@workspace/ids'
+import { allocateBoundId, boundRandomOf } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 
 import memoTable from '../../__fixtures__/memo.surql'
@@ -55,6 +55,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await local.close()
+})
+
+// The first digest of a process is slow to start; a command's id check takes one.
+beforeAll(async () => {
+  await boundRandomOf('idn_warm', 'up')
 })
 
 /** The directory as a step reads it in the tenant's turn: the test's members. */
@@ -139,7 +144,7 @@ async function memo(id: string, author: string, body: string): Promise<void> {
 }
 
 /** Lets the hub's turn and sender run. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 /** The `rows` frames among `sent`, the parts put back together. */
 function framesOf(sent: readonly RowServerMessage[]) {

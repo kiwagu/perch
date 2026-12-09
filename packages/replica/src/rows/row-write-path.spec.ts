@@ -10,7 +10,7 @@ import { memoCommands, memoSchema } from '../__fixtures__/row-memo'
 import { FakeLocks } from '../testing'
 
 import { LocalRowStore } from './adapters/local-row-store'
-import { RowWritePath } from './row-write-path'
+import { RowWritePath, tabPeers } from './row-write-path'
 
 let local: LocalDb
 
@@ -98,5 +98,19 @@ describe('RowWritePath', () => {
 
     expect(refused._unsafeUnwrapErr().code).toBe('data:WRITE_REJECTED')
     expect((await store.outbox())._unsafeUnwrap()).toEqual([])
+  })
+
+  it('gives each tab, and each tab after a restart, peers of its own, one per document it writes', () => {
+    const tab = tabPeers()
+    const restarted = tabPeers()
+
+    expect(tab.documentOf('memo', 'mmo_a', 'body')).toBe(tab.documentOf('memo', 'mmo_a', 'body'))
+    expect(tab.documentOf('memo', 'mmo_a', 'body')).not.toBe(
+      restarted.documentOf('memo', 'mmo_a', 'body'),
+    )
+    expect(tab.documentOf('memo', 'mmo_b', 'body')).not.toBe(
+      tab.documentOf('memo', 'mmo_a', 'body'),
+    )
+    expect(tab.stamp).not.toBe(restarted.stamp)
   })
 })

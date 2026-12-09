@@ -109,6 +109,11 @@ export interface RowLocalStore {
    * the documents from its view and its base. Answers the pending commands it dropped.
    */
   downgrade(table: string, id: string): ResultAsync<readonly OutboxEntry[], DataError>
+  /**
+   * The gateway refused the row's command in flight: it goes with every later pending command of
+   * the row, which build on it, and the view goes back to the base. Answers the commands it dropped.
+   */
+  dropPending(table: string, id: string): ResultAsync<readonly OutboxEntry[], DataError>
   /** Clears the view and the base of every row table, keeping the outbox for its replay. */
   clearRows(): ResultAsync<void, DataError>
 }
