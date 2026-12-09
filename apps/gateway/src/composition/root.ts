@@ -47,8 +47,9 @@ import { ConnectionRegistry } from '../sync/connections'
 import { AccountDeparture } from '../tenants/account-departure'
 import { InvitationMails, invitationLink, PendingInvitations } from '../tenants/invitations'
 import { InvitedLanguage } from '../tenants/invited-language'
+import { MembershipRows } from '../tenants/membership-rows'
 import { organisationLocale } from '../tenants/organisation-locale'
-import { MembershipTurns, Organisations } from '../tenants/organisations'
+import { MembershipRowAuthority, MembershipTurns, Organisations } from '../tenants/organisations'
 import { regionDatabases } from '../tenants/region-databases'
 import { TenantDatabases } from '../tenants/tenant-databases'
 
@@ -262,6 +263,7 @@ export function createGatewayRoot(
       rerole: (identity, region, role) => connections.rerole(identity, region, role),
       hub,
       turns,
+      rows,
       invitations: {
         pending: new PendingInvitations({
           directory: local,
@@ -276,7 +278,14 @@ export function createGatewayRoot(
 
     organisations.onChange((identity, memberships) => connections.tell(identity, memberships))
 
-    const departure = new AccountDeparture({ directory: local, databases, hub })
+    const departure = new AccountDeparture({
+      directory: local,
+      databases,
+      hub,
+      rows: new MembershipRows(rows, (tenantId) =>
+        new MembershipRowAuthority({ directory: local, turns }).readsOf(tenantId),
+      ),
+    })
 
     // One account's work, one turn at a time: the auth mount's, the profile's email's and the
     // operators' console's.

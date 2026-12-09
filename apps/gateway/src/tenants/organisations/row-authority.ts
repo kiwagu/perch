@@ -72,7 +72,7 @@ export class MembershipRowAuthority implements RowAuthority {
         ? step(nobody)
         : this.#turns.ofTenants([before], () =>
             this.#readyTenant(key).andThen((now) =>
-              step(now === before ? this.#turnOf(before) : nobody),
+              step(now === before ? this.readsOf(before) : nobody),
             ),
           ),
     )
@@ -85,8 +85,11 @@ export class MembershipRowAuthority implements RowAuthority {
       .map((row: TenantRow | undefined) => (row?.status === 'ready' ? toTenant(row).id : undefined))
   }
 
-  /** What a step reads of organisation `tenantId`, afresh at each read. */
-  #turnOf(tenantId: string): TenantTurn {
+  /**
+   * What a step reads of organisation `tenantId`, afresh at each read, for a caller that already
+   * holds its turn: a change of memberships reconciling the row hub.
+   */
+  readsOf(tenantId: string): TenantTurn {
     const tenant = recordId('tenant', tenantId)
 
     return {

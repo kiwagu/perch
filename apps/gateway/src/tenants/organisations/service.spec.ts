@@ -37,6 +37,7 @@ import memberForget from '../__fixtures__/member-forget.surql'
 import memberRows from '../__fixtures__/member-rows.surql'
 import membershipRows from '../__fixtures__/membership-rows.surql'
 import namespaceInfo from '../__fixtures__/namespace-info.surql'
+import { noRows } from '../__fixtures__/no-rows'
 import { readFailingAfter, specRetell } from '../__fixtures__/retell'
 import tenantInterrupt from '../__fixtures__/tenant-interrupt.surql'
 import tenantRows from '../__fixtures__/tenant-rows.surql'
@@ -202,6 +203,7 @@ async function harness() {
     // No device subscribes to a region here: the hub has none to let go of.
     hub: { retire: () => okAsync(undefined) },
     turns: new MembershipTurns(),
+    rows: noRows,
     invitations: specInvitations(directory),
     retell: specRetell({ clock }),
   })

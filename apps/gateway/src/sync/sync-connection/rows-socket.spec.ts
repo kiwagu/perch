@@ -1,23 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { readSchema } from '@workspace/data/schema-files'
-import { replicaSchema } from '@workspace/database/replica-schema'
-import { allocateBoundId } from '@workspace/ids'
-import { CLOSE, type Membership } from '@workspace/replica/protocol'
-import {
-  encodeRowMessage,
-  type RowCommand,
-  type RowServerMessage,
-  rowClientMessage,
-  toRowCommand,
-} from '@workspace/replica/rows'
-import { memoCommands, memoSchema, memoTable } from '@workspace/replica/testing'
+import { CLOSE } from '@workspace/replica/protocol'
+import { encodeRowMessage, rowClientMessage } from '@workspace/replica/rows'
 
-import { type RunningServer, startServer } from '../../server'
-import { closeHarness, deviceOf, harness } from '../../tenants/__fixtures__/organisation-routes'
 import memoCreateFailsStatement from '../__fixtures__/memo-create-fails.surql'
 import memosOfStatement from '../__fixtures__/memos-of.surql'
-import { SocketDevice } from '../__fixtures__/socket-device'
+import { answerTo, creates, openRowStand, subscribed, upsertsOf } from '../__fixtures__/row-stand'
 
 /**
  * The rows a served gateway carries on its sync socket, over a tenant schema with the fixture
@@ -25,97 +13,19 @@ import { SocketDevice } from '../__fixtures__/socket-device'
  * sends commands, and the row hub answers it in the organisation's turn of memberships.
  */
 
-type Base = Awaited<ReturnType<typeof harness>>
-
-let base: Base
-let server: RunningServer
-const opened: SocketDevice[] = []
+let stand: Awaited<ReturnType<typeof openRowStand>>
+let base: typeof stand.base
+let connect: typeof stand.connect
 
 beforeEach(async () => {
-  base = await harness({
-    schema: {
-      tenant: `${readSchema('tenant')}\n${memoTable}`,
-      replica: { ...replicaSchema, memo: memoSchema['memo'] ?? expect.unreachable('memo') },
-    },
-  })
-
-  server = startServer(base.root, { port: 0, hostname: '127.0.0.1' })
+  stand = await openRowStand()
+  base = stand.base
+  connect = stand.connect
 })
 
 afterEach(async () => {
-  for (const device of opened.splice(0)) {
-    device.close()
-  }
-
-  await server.stop()
-  await closeHarness()
+  await stand.close()
 })
-
-/** `who`'s device, welcomed; its membership of acme as the welcome names it, if any. */
-async function connect(who: Base['ann']) {
-  const { device, welcome } = await SocketDevice.open(server.port, {
-    token: who.token,
-    device: deviceOf(who.identity.email),
-  })
-
-  opened.push(device)
-
-  return {
-    device,
-    acme: welcome.memberships.find(({ tenant }) => tenant.key === 'acme'),
-  }
-}
-
-/** Subscribes `device` to acme's rows as `membership` under `sub`; answers once complete. */
-async function subscribed(device: SocketDevice, membership: Membership | undefined, sub = 'sub-1') {
-  const generation = membership?.generation ?? expect.unreachable('a membership of acme')
-
-  device.sendRow({ type: 'rows-subscribe', region: 'tenant:acme', generation, sub, inventory: [] })
-
-  return device.until(() =>
-    device.rows.find(
-      (message) => message.type === 'rows' && message.sub === sub && message.complete,
-    ),
-  )
-}
-
-/** A create of a memo by `identity` with `body`, under a fresh id bound to it, as its device writes it. */
-async function creates(
-  identity: string,
-  membership: Membership | undefined,
-  body: string,
-  { sub = 'sub-1', cid = 'cmd-1' } = {},
-): Promise<RowCommand> {
-  const { id, seed } = await allocateBoundId('mmo', identity)
-  const entry = toRowCommand({
-    command: memoCommands.create,
-    params: { id, author: identity, body },
-    meta: { seed },
-    schema: memoSchema,
-    local: { base: undefined, pending: [] },
-    peers: { stamp: '7', documentOf: () => '7' },
-  })._unsafeUnwrap()
-
-  return {
-    type: 'row-command',
-    region: 'tenant:acme',
-    generation: membership?.generation ?? expect.unreachable('a membership of acme'),
-    sub,
-    ...entry,
-    sets: [...entry.sets],
-    documents: [...entry.documents],
-    cid,
-  }
-}
-
-const answerTo = (rows: readonly RowServerMessage[], cid: string) =>
-  rows.find(
-    (message) =>
-      (message.type === 'row-ack' || message.type === 'row-refused') && message.cid === cid,
-  )
-
-const upsertsOf = (rows: readonly RowServerMessage[]) =>
-  rows.flatMap((message) => (message.type === 'rows' ? message.upserts : []))
 
 describe('the sync socket carries rows', () => {
   it("takes a subscribe and a command end to end: the writer acked, every member's device given the row", async () => {
@@ -199,7 +109,7 @@ describe('the sync socket carries rows', () => {
   })
 
   it('closes a socket whose first message is a row message, not hello', async () => {
-    const socket = new WebSocket(`ws://127.0.0.1:${server.port}/sync`)
+    const socket = new WebSocket(`ws://127.0.0.1:${stand.server.port}/sync`)
     const closed = new Promise<number>((resolve) => {
       socket.addEventListener('close', (event) => resolve(event.code))
     })

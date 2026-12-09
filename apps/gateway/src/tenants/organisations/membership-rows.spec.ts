@@ -1,0 +1,251 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { CONTRACT_ROLES } from '@workspace/kernel'
+
+import memosOfStatement from '../../sync/__fixtures__/memos-of.surql'
+import {
+  answerTo,
+  creates,
+  openRowStand,
+  subscribed,
+  upsertsOf,
+} from '../../sync/__fixtures__/row-stand'
+
+/**
+ * The membership paths keep the row hub in step: in the organisation's turn each change fences
+ * the member's row subscriptions, writes, then brings them to what the directory committed, and
+ * the member's listeners hear it only after that turn.
+ */
+
+let stand: Awaited<ReturnType<typeof openRowStand>>
+let base: typeof stand.base
+
+beforeEach(async () => {
+  stand = await openRowStand()
+  base = stand.base
+})
+
+afterEach(async () => {
+  await stand.close()
+})
+
+/** Writes `count` memos of `author` into organisation `key`'s database, `mmo_0` onwards, at version 1. */
+async function memosIn(key: string, author: string, count = 1): Promise<void> {
+  const handle = (await base.root.databases.acquire(key))._unsafeUnwrap()
+
+  await handle.local.db.query(memosOfStatement, { count, author })
+  handle.release()
+}
+
+/** Holds the telling of `identity`'s memberships until `release` is called; `telling` says it began. */
+function holdTellingOf(identity: string) {
+  const state = { telling: false }
+  let release = (): void => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+
+  base.root.organisations.onChange(async (told) => {
+    if (told === identity) {
+      state.telling = true
+      await held
+    }
+  })
+
+  return { state, release: () => release() }
+}
+
+describe('the membership paths and the row hub', () => {
+  it("ends a demoted admin's subscription with one not-subscribed frame; subscribed again, its rows come plain", async () => {
+    await base.founded()
+    await base.invited()
+    ;(
+      await base.root.organisations.setRole({
+        actor: base.ann.identity.id,
+        key: 'acme',
+        identity: base.bob.identity.id,
+        role: CONTRACT_ROLES.admin,
+      })
+    )._unsafeUnwrap()
+    await memosIn('acme', base.ann.identity.id)
+
+    const bob = await stand.connect(base.bob)
+
+    await subscribed(bob.device, bob.acme)
+    expect(upsertsOf(bob.device.rows)).toEqual([
+      expect.objectContaining({ id: 'mmo_0', form: 'writer' }),
+    ])
+    ;(
+      await base.root.organisations.setRole({
+        actor: base.ann.identity.id,
+        key: 'acme',
+        identity: base.bob.identity.id,
+        role: CONTRACT_ROLES.member,
+      })
+    )._unsafeUnwrap()
+
+    const ended = await bob.device.until(() =>
+      bob.device.rows.find((message) => message.type === 'row-refused'),
+    )
+
+    expect(ended).toEqual(expect.objectContaining({ sub: 'sub-1', reason: 'not-subscribed' }))
+    expect(ended).not.toHaveProperty('cid')
+
+    const answered = bob.device.rows.length
+
+    bob.device.sendRow({
+      type: 'rows-subscribe',
+      region: 'tenant:acme',
+      generation: bob.acme?.generation ?? expect.unreachable('a membership of acme'),
+      sub: 'sub-2',
+      inventory: [{ table: 'memo', id: 'mmo_0', version: 1, form: 'writer' }],
+    })
+    await bob.device.until(() =>
+      bob.device.rows.find(
+        (message) => message.type === 'rows' && message.sub === 'sub-2' && message.complete,
+      ),
+    )
+
+    expect(upsertsOf(bob.device.rows.slice(answered))).toEqual([
+      expect.objectContaining({ id: 'mmo_0', form: 'plain' }),
+    ])
+  })
+
+  it.each([
+    [
+      'a removal',
+      () =>
+        base.root.organisations.remove({
+          actor: base.ann.identity.id,
+          key: 'acme',
+          identity: base.bob.identity.id,
+        }),
+    ],
+    [
+      'a role change',
+      () =>
+        base.root.organisations.setRole({
+          actor: base.ann.identity.id,
+          key: 'acme',
+          identity: base.bob.identity.id,
+          role: CONTRACT_ROLES.admin,
+        }),
+    ],
+  ])(
+    "tells %s after the organisation's turn: a row step there is answered while the telling waits",
+    async (_, change) => {
+      await base.founded()
+      await base.invited()
+
+      const ann = await stand.connect(base.ann)
+
+      await subscribed(ann.device, ann.acme)
+
+      const hold = holdTellingOf(base.bob.identity.id)
+      const changed = change()
+
+      await vi.waitFor(() => expect(hold.state.telling).toBe(true))
+      ann.device.sendRow(await creates(base.ann.identity.id, ann.acme, 'meanwhile'))
+
+      expect(await ann.device.until(() => answerTo(ann.device.rows, 'cmd-1'))).toMatchObject({
+        type: 'row-ack',
+      })
+
+      hold.release()
+      expect((await changed).isOk()).toBe(true)
+    },
+  )
+
+  it("tells an acceptance after the organisation's turn: a row step there is answered while the telling waits", async () => {
+    await base.founded()
+
+    const ann = await stand.connect(base.ann)
+
+    await subscribed(ann.device, ann.acme)
+
+    const invitation = (
+      await base.root.organisations.invitations.invite({
+        actor: base.ann.identity.id,
+        key: 'acme',
+        email: base.cat.identity.email,
+        role: CONTRACT_ROLES.member,
+      })
+    )._unsafeUnwrap()
+    const hold = holdTellingOf(base.cat.identity.id)
+    const accepted = base.root.organisations.invitations.accept({
+      identity: base.cat.identity.id,
+      invitation: invitation.id,
+    })
+
+    await vi.waitFor(() => expect(hold.state.telling).toBe(true))
+    ann.device.sendRow(await creates(base.ann.identity.id, ann.acme, 'meanwhile'))
+
+    expect(await ann.device.until(() => answerTo(ann.device.rows, 'cmd-1'))).toMatchObject({
+      type: 'row-ack',
+    })
+
+    hold.release()
+    expect((await accepted).isOk()).toBe(true)
+  })
+
+  it("ends a departing identity's subscriptions without a frame, and retires an organisation that went whole", async () => {
+    await base.founded()
+    await base.invited()
+    ;(
+      await base.root.organisations.create({
+        identity: base.bob.identity.id,
+        key: 'solo',
+        name: 'Solo',
+      })
+    )._unsafeUnwrap()
+    await memosIn('acme', base.ann.identity.id)
+    await memosIn('solo', base.bob.identity.id)
+
+    const bob = await stand.connect(base.bob)
+
+    await subscribed(bob.device, bob.of('acme'), 'in-acme')
+    await subscribed(bob.device, bob.of('solo'), 'in-solo')
+
+    const before = bob.device.rows.length
+    const fenced = vi.spyOn(base.root.rows, 'fenceMember')
+    const reconciled = vi.spyOn(base.root.rows, 'reconcileMember')
+    const retired = vi.spyOn(base.root.rows, 'retireTenant')
+
+    expect((await base.root.organisations.leaveAll(base.bob.identity.id)).isOk()).toBe(true)
+    expect(fenced.mock.calls).toEqual([['tenant:acme', base.bob.identity.id]])
+    expect(reconciled.mock.calls.map(([, region, identity]) => [region, identity])).toEqual([
+      ['tenant:acme', base.bob.identity.id],
+    ])
+    expect(retired.mock.calls).toEqual([['tenant:solo']])
+
+    // Acme goes on, and a new organisation takes the key `solo`: each gets a row written.
+    const ann = await stand.connect(base.ann)
+
+    await subscribed(ann.device, ann.acme)
+    ann.device.sendRow(await creates(base.ann.identity.id, ann.acme, 'after'))
+    ;(
+      await base.root.organisations.create({
+        identity: base.cat.identity.id,
+        key: 'solo',
+        name: 'Solo again',
+      })
+    )._unsafeUnwrap()
+
+    const cat = await stand.connect(base.cat)
+
+    await subscribed(cat.device, cat.of('solo'))
+    cat.device.sendRow(await creates(base.cat.identity.id, cat.of('solo'), 'again'))
+
+    for (const writer of [ann, cat]) {
+      expect(await writer.device.until(() => answerTo(writer.device.rows, 'cmd-1'))).toMatchObject({
+        type: 'row-ack',
+      })
+    }
+
+    // Bob's socket answers in order: once its probe's heads came back, any frame sent it before has.
+    bob.device.send({ type: 'probe', regions: [] })
+    await bob.device.until(() => bob.device.regions.find((message) => message.type === 'heads'))
+
+    expect(bob.device.rows.slice(before)).toEqual([])
+  })
+})

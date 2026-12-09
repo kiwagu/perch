@@ -5,6 +5,7 @@ import type { IdentityId } from '@workspace/ids'
 import type { MembershipJoin, MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import { AccountDeparture, type DepartureError, type DepartureSteps } from '../account-departure'
+import { MembershipRows } from '../membership-rows'
 import { newOrganisationOf } from '../new-organisation'
 import { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
@@ -20,6 +21,7 @@ import { MembersList } from './members-list'
 import type { OrganisationsOptions } from './options'
 import { OrganisationRemoval } from './removal'
 import { OrganisationRoleChange } from './role-change'
+import { MembershipRowAuthority } from './row-authority'
 import type { MembershipTurns } from './turns'
 
 /**
@@ -55,6 +57,7 @@ export class Organisations {
   readonly #membersList: MembersList
   readonly #departure: AccountDeparture
   readonly #turns: MembershipTurns
+  readonly #rows: MembershipRows
   readonly #adminTurn: AdminTurn
   /** The invitations of organisations: invited, revoked, read, accepted and declined. */
   readonly invitations: OrganisationInvitations
@@ -64,6 +67,11 @@ export class Organisations {
 
     this.#turns = options.turns
 
+    const rows = new MembershipRows(options.rows, (tenantId) =>
+      new MembershipRowAuthority({ directory, turns: this.#turns }).readsOf(tenantId),
+    )
+
+    this.#rows = rows
     const lookup = new OrganisationLookup(directory)
     const members = new TenantMembers(databases)
     const listeners = new MembershipListeners(lookup, this.#turns, options.retell)
@@ -80,11 +88,12 @@ export class Organisations {
       adminTurn: this.#adminTurn,
       admission,
       listeners,
+      rows,
     })
     this.#roleChange = new OrganisationRoleChange({ directory, lookup, members, rerole })
     this.#removal = new OrganisationRemoval({ directory, members, listeners, revoke })
     this.#membersList = new MembersList({ lookup, members })
-    this.#departure = new AccountDeparture({ directory, databases, hub })
+    this.#departure = new AccountDeparture({ directory, databases, hub, rows })
   }
 
   /** The ready organisations `identity` belongs to, with its role in each, by key. */
@@ -146,11 +155,14 @@ export class Organisations {
       .andThen((tenant) => this.#lookup.adminOf(actor, tenant))
       .andThen((tenant) =>
         this.#turns.ofIdentity(identity, () =>
-          this.#adminTurn.run(actor, tenant, (current) =>
-            this.#roleChange
-              .set(current, identity, role)
-              .andThen(() => this.#listeners.tell(identity)),
-          ),
+          this.#adminTurn
+            .run(actor, tenant, (current) =>
+              this.#rows.around(current, identity, () =>
+                this.#roleChange.set(current, identity, role),
+              ),
+            )
+            // Told once the organisation's turn is free, still in the identity's.
+            .andThen(({ reconciled }) => this.#listeners.tell(identity).andThen(() => reconciled)),
         ),
       )
   }
@@ -172,7 +184,17 @@ export class Organisations {
       .andThen((tenant) => (identity === actor ? errAsync(refused('self')) : okAsync(tenant)))
       .andThen((tenant) =>
         this.#turns.ofIdentity(identity, () =>
-          this.#adminTurn.run(actor, tenant, (current) => this.#removal.remove(current, identity)),
+          this.#adminTurn
+            .run(actor, tenant, (current) =>
+              this.#rows.around(current, identity, () => this.#removal.remove(current, identity)),
+            )
+            // Told once the organisation's turn is free, still in the identity's.
+            .andThen(({ written: deleted, reconciled }) =>
+              this.#removal.tell(
+                identity,
+                deleted.andThen(() => reconciled),
+              ),
+            ),
         ),
       )
   }

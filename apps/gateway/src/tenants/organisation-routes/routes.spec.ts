@@ -13,6 +13,7 @@ import { RequestLimits } from '../../limits/request-limits'
 import { MailQueue } from '../../mail'
 import { anyRevision, bare } from '../__fixtures__/bare-memberships'
 import { specInvitations } from '../__fixtures__/invitations'
+import { noRows } from '../__fixtures__/no-rows'
 import {
   ADDRESS,
   answer,
@@ -865,6 +866,7 @@ describe('organisationRoutes', () => {
         rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
         hub: root.hub,
         turns: new MembershipTurns(),
+        rows: noRows,
         invitations: specInvitations(directory),
         retell: specRetell(),
       }),
@@ -897,6 +899,7 @@ describe('organisationRoutes', () => {
         rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
         hub: root.hub,
         turns: new MembershipTurns(),
+        rows: noRows,
         invitations: specInvitations(directory),
         retell: specRetell(),
       })

@@ -5,6 +5,7 @@ import { type IdentityId, type InvitationId, idSchemas } from '@workspace/ids'
 import type { MembershipJoin } from '@workspace/replica/protocol'
 
 import type { PendingInvitation, PendingInvitations } from '../invitations'
+import type { MembershipRows } from '../membership-rows'
 import type { OrganisationLookup } from '../organisation-lookup'
 import {
   type OrganisationError,
@@ -22,6 +23,8 @@ export interface InvitationAnswersOptions {
   readonly admission: OrganisationAdmission
   readonly listeners: MembershipListeners
   readonly pending: PendingInvitations
+  /** The row hub's steps the acceptance takes in the organisation's turn. */
+  readonly rows: MembershipRows
 }
 
 /**
@@ -42,8 +45,10 @@ export class InvitationAnswers {
   readonly #admission: OrganisationAdmission
   readonly #listeners: MembershipListeners
   readonly #pending: PendingInvitations
+  readonly #rows: MembershipRows
 
   constructor(options: InvitationAnswersOptions) {
+    this.#rows = options.rows
     this.#lookup = options.lookup
     this.#turns = options.turns
     this.#admission = options.admission
@@ -67,14 +72,23 @@ export class InvitationAnswers {
 
     return this.#turns.ofIdentity(identity, () =>
       this.#located(invitation).andThen((found) =>
-        this.#turns.ofTenants([found.tenant.id], () =>
-          this.#claimed(identity, found.id).andThen(({ id, role, tenant }) =>
-            this.#admission
-              .accept(tenant, identity, { id, role })
-              .andThen(() => this.#listeners.tell(identity))
-              .andThen(() => this.#lookup.joined(identity, tenant.key)),
+        this.#turns
+          .ofTenants([found.tenant.id], () =>
+            this.#claimed(identity, found.id).andThen(({ id, role, tenant }) =>
+              this.#rows
+                .around(tenant, identity, () =>
+                  this.#admission.accept(tenant, identity, { id, role }),
+                )
+                .map((done) => ({ ...done, key: tenant.key })),
+            ),
+          )
+          // Told once the organisation's turn is free, still in the identity's.
+          .andThen(({ reconciled, key }) =>
+            this.#listeners
+              .tell(identity)
+              .andThen(() => reconciled)
+              .andThen(() => this.#lookup.joined(identity, key)),
           ),
-        ),
       ),
     )
   }
