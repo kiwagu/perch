@@ -40,6 +40,12 @@ export const OrganisationModule = defineModule({
           container.get(COMMANDS),
           { shape: organisationShape, commands: organisationCommands },
           () => container.get(ORGANISATION_SERVICE).ability(),
+          container.get(TENANT_COMMANDS),
+          (key) =>
+            container
+              .get(ORGANISATION_SERVICE)
+              .memberships()
+              .some((membership) => membership.tenant.key === key),
         ),
     },
     {

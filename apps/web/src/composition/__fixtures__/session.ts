@@ -28,6 +28,7 @@ import {
 import type { CommandsPort } from '../../platform/commands.port'
 import type { AppEvent } from '../../platform/events.port'
 import type { SignInResult } from '../../platform/session.port'
+import type { TenantCommandsPort } from '../../platform/tenant-commands.port'
 import { type CommandLogger, createCommandBus } from '../commands'
 import type { GatewayAuth } from '../gateway-auth'
 import type { SyncState, Visibility } from '../identity-space'
@@ -180,6 +181,8 @@ export interface TestGateway {
 export interface TestWorld {
   readonly session: SessionService
   readonly commands: CommandsPort
+  /** Commands into one organisation's region, whichever is current, as the root builds them. */
+  readonly tenantCommands: TenantCommandsPort
   readonly auth: GatewayAuth
   readonly storage: MemoryStorage
   readonly stub: GatewayStub
@@ -371,10 +374,21 @@ export async function openTestWorld(options: TestWorldOptions = {}): Promise<Tes
     logger: options.logger ?? silent,
     events: new EventBus<AppEvent>(),
   })
+  const tenantCommands: TenantCommandsPort = {
+    forTenant: (key, admitted) =>
+      createCommandBus({
+        writePath: session.tenantWritePath(key, admitted),
+        session,
+        deviceId: 'dev-test',
+        logger: options.logger ?? silent,
+        events: new EventBus<AppEvent>(),
+      }),
+  }
 
   return {
     session,
     commands,
+    tenantCommands,
     auth,
     storage,
     stub,

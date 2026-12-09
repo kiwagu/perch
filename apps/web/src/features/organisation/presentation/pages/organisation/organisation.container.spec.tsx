@@ -94,9 +94,9 @@ function tenantsAnswering(answer: () => ResultAsync<void, BusError>) {
 
 /**
  * The organisation page of `ann`, a member of `memberships` (the first is current), over
- * `gateway`, the invitations to her (`invitations`), the commands that write her notes
- * (`commands`, none that works by default) and those that write an organisation's settings
- * (`tenants`, none that works by default), with the settings row `settings` on the device (none by
+ * `gateway`, the invitations to her (`invitations`), the commands that edit and delete her
+ * notes (`commands`, none that works by default) and those that write into one organisation, a
+ * new note and its settings (`tenants`, none that works by default), with the settings row `settings` on the device (none by
  * default). `select` makes another organisation current without the page choosing it.
  */
 async function openPage(
@@ -123,6 +123,8 @@ async function openPage(
           commands,
           { shape: organisationShape, commands: organisationCommands },
           () => organisations.ability(),
+          tenants,
+          (key) => organisations.memberships().some(({ tenant }) => tenant.key === key),
         ),
     )
     .singleton(
@@ -297,7 +299,9 @@ describe('OrganisationContainer', () => {
       const written = later<void>()
       const execute = vi.fn(() => written.result)
 
-      await openPage([acme], gatewayWith({}), noInvitations, { execute })
+      await openPage([acme], gatewayWith({}), noInvitations, undefined, {
+        forTenant: () => ({ execute }),
+      })
       type('organisation.notes.new-textarea', 'Plans')
       fireEvent.click(screen.getByTestId('organisation.notes.add-button'))
       await waitFor(() => expect(execute).toHaveBeenCalled())
@@ -314,7 +318,9 @@ describe('OrganisationContainer', () => {
     it('keeps what was typed when the note is refused', async () => {
       const written = later<void>()
 
-      await openPage([acme], gatewayWith({}), noInvitations, { execute: () => written.result })
+      await openPage([acme], gatewayWith({}), noInvitations, undefined, {
+        forTenant: () => ({ execute: () => written.result }),
+      })
       type('organisation.notes.new-textarea', 'Plans')
       fireEvent.click(screen.getByTestId('organisation.notes.add-button'))
       await act(async () => {

@@ -119,7 +119,7 @@ export function ensureNote(
       .andThen((notes) =>
         notes.some(({ id }) => id === minted.id)
           ? okAsync<void, SeedError>(undefined)
-          : device.notes.add({ author, text }, minted).andThen(() => device.settle()),
+          : device.notes.add({ author, text, key }, minted).andThen(() => device.settle()),
       )
       .map(() => minted.id),
   )

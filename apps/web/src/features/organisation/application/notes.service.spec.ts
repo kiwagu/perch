@@ -63,17 +63,31 @@ let runner: FakeShapeRunner
 let commands: RecordingCommands
 let notes: NotesService
 let ability: Ability
+/** The organisations the account is a member of now. */
+let members: Set<string>
+/** The organisations a write was asked of, each with what admits it. */
+let asked: Array<{ readonly key: string; readonly admitted: (() => boolean) | undefined }>
 
 beforeEach(() => {
   runner = new FakeShapeRunner()
   commands = new RecordingCommands()
   ability = defineAbilityFor({ id: ann, role: CONTRACT_ROLES.member }, replicaSchema)
   runner.set(organisationShape, tree)
+  members = new Set(['acme'])
+  asked = []
   notes = new NotesService(
     runner,
     commands,
     { shape: organisationShape, commands: organisationCommands },
     () => ability,
+    {
+      forTenant: (key, admitted) => {
+        asked.push({ key, admitted })
+
+        return commands
+      },
+    },
+    (key) => members.has(key),
   )
 })
 
@@ -98,7 +112,9 @@ describe('NotesService', () => {
   it('adds a note under the id and the seed it is given', async () => {
     const minted = await boundIds.note.stable(ann, 'seeded', '01m9d00000')
 
-    expect((await notes.add({ author: ann, text: 'Seeded' }, minted)).isOk()).toBe(true)
+    expect((await notes.add({ author: ann, text: 'Seeded', key: 'acme' }, minted)).isOk()).toBe(
+      true,
+    )
     expect(commands.calls.map(({ params }) => params)).toEqual([
       { id: minted.id, author: ann, text: 'Seeded' },
     ])
@@ -106,7 +122,7 @@ describe('NotesService', () => {
   })
 
   it('adds a note under a new id bound to the identity that writes it, by the seed its create carries, with its text trimmed', async () => {
-    expect((await notes.add({ author: ann, text: '  Hello all  ' })).isOk()).toBe(true)
+    expect((await notes.add({ author: ann, text: '  Hello all  ', key: 'acme' })).isOk()).toBe(true)
 
     const [call, ...others] = commands.calls
     const { id, params } = call ?? expect.unreachable('a createNote call')
@@ -122,15 +138,31 @@ describe('NotesService', () => {
     expect(await isBoundId(noteId, 'nte', ann, seed)).toBe(true)
   })
 
+  it('writes a new note into the organisation it was added in, admitted only while the account is its member', async () => {
+    expect((await notes.add({ author: ann, text: 'Plans', key: 'acme' })).isOk()).toBe(true)
+
+    const [write, ...others] = asked
+    const admitted = write?.admitted ?? expect.unreachable('what admits the write')
+
+    expect(others).toEqual([])
+    expect(write?.key).toBe('acme')
+    expect(admitted()).toBe(true)
+
+    members.delete('acme')
+
+    expect(admitted()).toBe(false)
+  })
+
   it('refuses a blank or too long note before any command runs', async () => {
-    expect((await notes.add({ author: ann, text: '   ' }))._unsafeUnwrapErr().code).toBe(
-      'note:TEXT_REQUIRED',
-    )
+    expect(
+      (await notes.add({ author: ann, text: '   ', key: 'acme' }))._unsafeUnwrapErr().code,
+    ).toBe('note:TEXT_REQUIRED')
     expect(
       (
         await notes.add({
           author: ann,
           text: 'x'.repeat(CONTRACT_VALUES['note.text'].maxLength + 1),
+          key: 'acme',
         })
       )._unsafeUnwrapErr().code,
     ).toBe('note:TEXT_TOO_LONG')
@@ -175,7 +207,7 @@ describe('NotesService', () => {
   it('refuses adding a note when nothing is allowed', async () => {
     ability = NO_ABILITY
 
-    expect((await notes.add({ author: ann, text: 'x' }))._unsafeUnwrapErr().code).toBe(
+    expect((await notes.add({ author: ann, text: 'x', key: 'acme' }))._unsafeUnwrapErr().code).toBe(
       'note:FORBIDDEN',
     )
     expect(commands.calls).toEqual([])

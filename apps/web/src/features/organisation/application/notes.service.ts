@@ -7,6 +7,7 @@ import { boundIds, type IdentityId, type NoteId } from '@workspace/ids'
 import type { Ability } from '@workspace/kernel'
 
 import type { CommandsPort } from '../../../platform/commands.port'
+import type { TenantCommandsPort } from '../../../platform/tenant-commands.port'
 import { checkNoteText } from '../domain/note.entity'
 
 /**
@@ -50,7 +51,9 @@ const forbidden: BusError = {
 
 /**
  * Reads and writes the notes of the current organisation: the runner and the write path send
- * them to its tenant region, and follow the organisation that becomes current.
+ * them to its tenant region, and follow the organisation that becomes current. A new note goes
+ * to the organisation it was added in, never to another that became current meanwhile, and only
+ * while the account is still its member.
  */
 export class NotesService {
   constructor(
@@ -59,6 +62,9 @@ export class NotesService {
     private readonly model: NotesModel,
     /** What the signed-in member may do in the current organisation, asked at each change. */
     private readonly ability: () => Ability,
+    private readonly tenants: TenantCommandsPort,
+    /** Whether the account is a member of the organisation `key` now. */
+    private readonly memberOf: (key: string) => boolean,
   ) {}
 
   read(): ResultAsync<readonly NoteRow[], DataError> {
@@ -69,13 +75,13 @@ export class NotesService {
     return this.runner.watch(this.model.shape, {}, onTree)
   }
 
-  /** Writes a new note by `author`, the signed-in identity: its document names the member `member:<key>`. */
   /**
-   * Adds a note by `input.author`, under a fresh id bound to it, or under `minted`, an id and
-   * the seed it was minted from with the author (a stable id the seed gives each run).
+   * Adds a note by `input.author`, the signed-in identity, to the organisation `input.key`, the
+   * current one when it was added, under a fresh id bound to the author, or under `minted`, an id
+   * and the seed it was minted from with the author (a stable id the seed gives each run).
    */
   add(
-    input: { readonly author: IdentityId; readonly text: string },
+    input: { readonly author: IdentityId; readonly text: string; readonly key: string },
     minted?: { readonly id: NoteId; readonly seed: string },
   ): ResultAsync<void, BusError> {
     const allowed: Result<string, BusError> = this.ability().can('create', 'note')
@@ -89,11 +95,9 @@ export class NotesService {
         ResultAsync.fromSafePromise(
           minted === undefined ? boundIds.note.allocate(input.author) : Promise.resolve(minted),
         ).andThen(({ id, seed }) =>
-          this.commands.execute(
-            this.model.commands.createNote,
-            { id, author: input.author, text },
-            { seed },
-          ),
+          this.tenants
+            .forTenant(input.key, () => this.memberOf(input.key))
+            .execute(this.model.commands.createNote, { id, author: input.author, text }, { seed }),
         ),
       )
   }
