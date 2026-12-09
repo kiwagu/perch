@@ -20,6 +20,7 @@ import { toColumns } from '../../../projection-values'
 import type { RegionRef } from '../../../region-doc'
 import { type RowValue, rowValue, stamp } from '../../../rows'
 import type { ReplicaSchema } from '../../../schema'
+import { acceptRefusal } from '../../accept-refusal'
 import type { RegionDatabases } from '../../region-databases'
 import { SERVER_PEER } from '../../server-peer'
 import type { RowStore, RowWrite, StoredRow } from '../row-store.port'
@@ -104,6 +105,11 @@ export class SurrealRowStore implements RowStore {
         }),
       'data:WRITE_FAILED',
     )
+      .mapErr((error) =>
+        error.cause === undefined
+          ? error
+          : acceptRefusal(region.id, error.cause, `${write.table}:${write.id}`),
+      )
       .andThen(() => this.row(region, write.table, write.id))
       .andThen((row) =>
         row === undefined

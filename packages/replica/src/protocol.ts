@@ -179,6 +179,11 @@ export type Membership = z.output<typeof membership>
 
 export type MembershipGeneration = z.output<typeof membershipGeneration>
 
+/** Whether two generations name the same membership. */
+export function sameGeneration(a: MembershipGeneration, b: MembershipGeneration): boolean {
+  return a.at === b.at && a.id === b.id
+}
+
 export type MembershipList = z.output<typeof membershipList>
 
 export type MembershipJoin = z.output<typeof membershipJoin>

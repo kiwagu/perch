@@ -9,7 +9,11 @@ import { ResultAsync } from 'neverthrow'
 import { type DataError, dataError, type LocalDb } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { ReplicaSchema } from '@workspace/replica'
-import type { Membership, MembershipGeneration } from '@workspace/replica/protocol'
+import {
+  type Membership,
+  type MembershipGeneration,
+  sameGeneration,
+} from '@workspace/replica/protocol'
 
 import type { TenantDatabaseInventory } from './retained-tenant-databases'
 import { openTenantSpace, type TenantSpace } from './tenant-region-space'
@@ -23,11 +27,6 @@ export interface TenantSpacesOptions {
   readonly inventory: Pick<TenantDatabaseInventory, 'generationOf' | 'record'>
   readonly schema: ReplicaSchema
   readonly onError: (error: DataError) => void
-}
-
-/** Whether two generations name the same membership. */
-function sameGeneration(a: MembershipGeneration, b: MembershipGeneration): boolean {
-  return a.at === b.at && a.id === b.id
 }
 
 /**

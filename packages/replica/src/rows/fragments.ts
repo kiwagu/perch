@@ -6,7 +6,7 @@
  * subscription: a part of a new unit means the one before was cut off, and it goes.
  */
 
-import type { MembershipGeneration } from '../protocol'
+import { type MembershipGeneration, sameGeneration } from '../protocol'
 
 import { ROW_FRAME_BYTES } from './limits'
 import type { RowPart } from './messages'
@@ -57,9 +57,6 @@ interface Gathering {
   readonly count: number
   readonly slices: Map<number, Uint8Array>
 }
-
-const sameGeneration = (a: MembershipGeneration, b: MembershipGeneration) =>
-  a.at === b.at && a.id === b.id
 
 /**
  * Puts the parts of a message back together, one unit at a time for each subscription. A part of

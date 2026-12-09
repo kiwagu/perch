@@ -1,0 +1,195 @@
+/**
+ * A command of a device, taken in its tenant's turn: checked against the connection's current
+ * complete subscription and the member's generation, its id against its creator before the row
+ * is looked up, judged (`judgeCommand`), carried out, and answered. A write's post-state is
+ * queued to every subscription of the region, the sender's own included, and the sender's ack
+ * behind it; a command that changes nothing is acked again; a refused one gets `row-refused`.
+ */
+
+import { errAsync, okAsync, ResultAsync } from 'neverthrow'
+
+import type { DataError } from '@workspace/data'
+import { isBoundId } from '@workspace/ids'
+import { defineAbilityFor, type Member } from '@workspace/kernel'
+
+import { sameGeneration } from '../../protocol'
+import type { RegionRef } from '../../region-doc'
+import type { RowCommand, RowRefusalReason, RowServerMessage } from '../../rows'
+import type { ReplicaSchema, ReplicaTable } from '../../schema'
+
+import { type Judgement, judgeCommand } from './command-judge'
+import { effectiveRead } from './effective-read'
+import { fanOut } from './fan-out'
+import type { RowSubscriber } from './outbound'
+import type { TenantTurn } from './row-authority.port'
+import type { RowStore, StoredRow } from './row-store.port'
+import { enqueueRows, type Subscription, type Subscriptions } from './subscriptions'
+
+/** What the command step uses of its hub. */
+export interface CommandHub {
+  readonly store: RowStore
+  readonly schema: ReplicaSchema
+  readonly subscriptions: Subscriptions
+  readonly frameBytes: number
+  /** Answers `message` with `row-refused` for `reason`. */
+  refuse(subscriber: RowSubscriber, message: RowCommand, reason: RowRefusalReason): void
+}
+
+/** A unit of one frame. */
+export const single = (frame: RowServerMessage) => ({ id: crypto.randomUUID(), frames: [frame] })
+
+export function takeCommand(
+  hub: CommandHub,
+  turn: TenantTurn,
+  ref: RegionRef,
+  subscriber: RowSubscriber,
+  message: RowCommand,
+): ResultAsync<void, DataError> {
+  const { schema } = hub
+  const refuse = (reason: RowRefusalReason | undefined) => {
+    if (reason !== undefined) {
+      hub.refuse(subscriber, message, reason)
+    }
+
+    return okAsync(undefined)
+  }
+
+  return turn.member(subscriber.identity).andThen((member) => {
+    const subscription = hub.subscriptions.get(subscriber.id, message.region)
+    const rules = rowTableOf(schema, message.table)
+
+    if (member === undefined || !sameGeneration(member.generation, message.generation)) {
+      return refuse('forbidden')
+    }
+
+    if (subscription?.envelope.sub !== message.sub || !subscription.complete) {
+      return refuse('not-subscribed')
+    }
+
+    if (rules?.rows === undefined) {
+      return refuse('invalid')
+    }
+
+    const actor: Member = { id: member.identity, role: member.role }
+
+    return boundToCreator(message, rules.rows.idPrefix, actor.id).andThen((bound) =>
+      !bound
+        ? refuse('forbidden')
+        : targetOf(hub.store, ref, message).andThen(({ stored, tombstoned }) => {
+            const judged = judgeCommand({
+              member: actor,
+              ability: defineAbilityFor(actor, schema),
+              schema,
+              stored,
+              tombstoned,
+              readable: stored !== undefined && effectiveRead(actor, rules, stored.values, false),
+              command: message,
+            })
+
+            return judged.isErr()
+              ? refuse(judged.error)
+              : carryOut(hub, turn, ref, subscription, message, judged.value).andThen(refuse)
+          }),
+    )
+  })
+}
+
+/** The row a command names as stored, and whether it was deleted. */
+function targetOf(
+  store: RowStore,
+  ref: RegionRef,
+  message: RowCommand,
+): ResultAsync<{ stored: StoredRow | undefined; tombstoned: boolean }, DataError> {
+  return store
+    .row(ref, message.table, message.id)
+    .andThen((stored) =>
+      stored !== undefined
+        ? okAsync({ stored, tombstoned: false })
+        : store
+            .tombstoned(ref, message.table, message.id)
+            .map((tombstoned) => ({ stored: undefined, tombstoned })),
+    )
+}
+
+/**
+ * Carries out a judged command: writes or deletes the row, queues the change to every
+ * subscription of the region, then the sender's ack. Answers the refusal a write the store
+ * refused stands for: `forbidden` for a peer another identity writes as, `invalid` for a row the
+ * table refuses; none when it was carried out.
+ */
+function carryOut(
+  hub: CommandHub,
+  turn: TenantTurn,
+  ref: RegionRef,
+  sender: Subscription,
+  message: RowCommand,
+  judgement: Judgement,
+): ResultAsync<RowRefusalReason | undefined, DataError> {
+  const { store } = hub
+  const ack = (outcome: 'written' | 'deleted') => {
+    enqueueRows(sender, single({ type: 'row-ack', ...sender.envelope, cid: message.cid, outcome }))
+  }
+  const changed = (row: StoredRow | undefined) =>
+    turn.members().map((members) => {
+      fanOut({
+        subscriptions: hub.subscriptions.ofRegion(message.region),
+        members: new Map(members.map((member) => [member.identity, member])),
+        schema: hub.schema,
+        table: message.table,
+        id: message.id,
+        row,
+        frameBytes: hub.frameBytes,
+      })
+      ack(row === undefined ? 'deleted' : 'written')
+
+      return undefined
+    })
+
+  switch (judgement.kind) {
+    case 'no-change':
+      ack('written')
+
+      return okAsync(undefined)
+    case 'remove':
+      return store.remove(ref, message.table, message.id).andThen(() => changed(undefined))
+    case 'write':
+      return store
+        .write(ref, judgement.write)
+        .map((row): StoredRow | RowRefusalReason => row)
+        .orElse((error) =>
+          error.code === 'data:WRITE_REJECTED'
+            ? okAsync<StoredRow | RowRefusalReason, DataError>(
+                error.message.startsWith('peer') ? 'forbidden' : 'invalid',
+              )
+            : errAsync(error),
+        )
+        .andThen((written) => (typeof written === 'string' ? okAsync(written) : changed(written)))
+  }
+}
+
+/** The rules of `table` when it is a table of the tenant region delivered by rows. */
+function rowTableOf(schema: ReplicaSchema, table: string): ReplicaTable | undefined {
+  const rules = Object.hasOwn(schema, table) ? schema[table] : undefined
+
+  return rules?.region === 'tenant' && rules.read !== undefined && rules.rows !== undefined
+    ? rules
+    : undefined
+}
+
+/**
+ * Whether a create's id is bound to its creator `actor` by the seed it carries; a create with no
+ * seed is not. Any other command names a row that exists, so its id is not checked here.
+ */
+function boundToCreator(
+  message: RowCommand,
+  prefix: string,
+  actor: string,
+): ResultAsync<boolean, DataError> {
+  if (message.op !== 'create') {
+    return okAsync(true)
+  }
+
+  return message.seed === undefined
+    ? okAsync(false)
+    : ResultAsync.fromSafePromise(isBoundId(message.id, prefix, actor, message.seed))
+}

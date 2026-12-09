@@ -52,7 +52,8 @@ export interface RowStore {
    * Writes `write` in one transaction: binds its peers (one bound to another identity, or the
    * server's own, refuses the whole write), writes the row and moves its version one past the
    * stored one, and answers the row as written. The table's own checks judge the merged row; a
-   * refused write writes nothing.
+   * refused write writes nothing and fails `data:WRITE_REJECTED`, its message starting with
+   * `peer` for a peer it may not write under.
    */
   write(region: RegionRef, write: RowWrite): ResultAsync<StoredRow, DataError>
   /** Deletes the row and leaves its tombstone, in one transaction. */

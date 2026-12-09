@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "@workspace/data": "workspace:*",
+    "@workspace/ids": "workspace:*",
     "@workspace/kernel": "workspace:*",
     "@workspace/zod": "workspace:*",
     "loro-crdt": "catalog:",
@@ -47,7 +48,6 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@workspace/ids": "workspace:*",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

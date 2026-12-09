@@ -139,6 +139,8 @@ export type RowPart = z.output<typeof rowPart>
 
 export type RowsSubscribe = Extract<RowClientMessage, { readonly type: 'rows-subscribe' }>
 
+export type RowCommand = Extract<RowClientMessage, { readonly type: 'row-command' }>
+
 export type RowsFrame = Extract<RowServerMessage, { readonly type: 'rows' }>
 
 export type RowUpsert = z.output<typeof rowUpsert>

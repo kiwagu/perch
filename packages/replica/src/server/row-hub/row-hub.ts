@@ -4,8 +4,9 @@
  * ability gives it, and keeps what it advertised (the held set) and what it queued on top (the
  * projected set). A subscribe is answered in the tenant's turn, against the device's whole
  * inventory: the rows it lacks, holds at another version or in another form, and the removal of
- * the rows it may no longer hold. The turn only computes and queues; each subscription's sender
- * sends after it.
+ * the rows it may no longer hold. A command is judged in the tenant's turn too, and a write it
+ * makes is queued to every subscription of the region, the sender's own before its ack. The turn
+ * only computes and queues; each subscription's sender sends after it.
  */
 
 import { okAsync, ResultAsync } from 'neverthrow'
@@ -14,26 +15,30 @@ import type { DataError } from '@workspace/data'
 import { defineAbilityFor, type Member } from '@workspace/kernel'
 
 import type { Clock } from '../../clock'
-import type { MembershipGeneration } from '../../protocol'
+import { sameGeneration } from '../../protocol'
 import type { RegionRef } from '../../region-doc'
 import { regionRefOf, tenantKeyOf } from '../../region-ref'
 import {
   ROW_FRAME_BYTES,
+  type RowCommand,
   type RowRefusalReason,
+  type RowServerMessage,
   type RowsSubscribe,
-  type RowUpsert,
 } from '../../rows'
 import { type ReplicaSchema, rowTablesOf } from '../../schema'
 
+import { type CommandHub, single, takeCommand } from './command-step'
 import { effectiveRead } from './effective-read'
-import { formOf } from './forms'
+import { formOf, toUpsert } from './forms'
 import { Outbound, type RowSubscriber } from './outbound'
 import type { RowAuthority, TenantMember, TenantTurn } from './row-authority.port'
 import type { RowStore, StoredRow } from './row-store.port'
+import { enqueueRows, heldKey, type Subscription, Subscriptions } from './subscriptions'
 import { completed, type Envelope, frameUnits, wholeUnit } from './units'
 import { type HeldRow, visibleDiff } from './visible-diff'
 
 export type { RowSubscriber } from './outbound'
+export { heldKey } from './subscriptions'
 
 export interface RowHubOptions {
   readonly store: RowStore
@@ -45,31 +50,25 @@ export interface RowHubOptions {
   readonly frameBytes?: number
 }
 
-/** One connection's subscription to one tenant region. */
-interface Subscription {
-  readonly envelope: Envelope
-  /** What the hub advertised: advanced when a unit's last frame was handed to the socket. */
-  readonly held: Map<string, HeldRow>
-  /** The held set with every queued unit applied. */
-  readonly projected: Map<string, HeldRow>
-  readonly outbound: Outbound
-}
-
-/** The key of a row in a held set. */
-export const heldKey = (table: string, id: string): string => `${table}:${id}`
-
-const sameGeneration = (a: MembershipGeneration, b: MembershipGeneration) =>
-  a.at === b.at && a.id === b.id
+type Visible = ReadonlyMap<string, { readonly row: StoredRow; readonly held: HeldRow }>
 
 export class RowHub {
   readonly #options: RowHubOptions
   readonly #frameBytes: number
-  /** Each connection's subscriptions, by its id, then by region. */
-  readonly #subscriptions = new Map<string, Map<string, Subscription>>()
+  readonly #subscriptions = new Subscriptions()
+
+  readonly #commandHub: CommandHub
 
   constructor(options: RowHubOptions) {
     this.#options = options
     this.#frameBytes = options.frameBytes ?? ROW_FRAME_BYTES
+    this.#commandHub = {
+      store: options.store,
+      schema: options.schema,
+      subscriptions: this.#subscriptions,
+      frameBytes: this.#frameBytes,
+      refuse: (subscriber, message, reason) => this.#refuse(subscriber, message, reason),
+    }
   }
 
   /**
@@ -79,10 +78,48 @@ export class RowHub {
    * read of the directory or of the rows is reported and sends nothing.
    */
   subscribe(subscriber: RowSubscriber, message: RowsSubscribe): void {
+    this.#subscriptions.drop(subscriber.id, message.region)
+    this.#inTurn(subscriber, message, (turn, ref) => this.#answer(turn, ref, subscriber, message))
+  }
+
+  /**
+   * Judges `message`, a command of `subscriber`, in the tenant's turn, and answers it: a write's
+   * post-state goes to every subscription of the region that reads the row, the sender's first,
+   * then the sender's ack; a command that changes nothing is acked again; a refused one is answered
+   * `row-refused`. A command off the connection's current complete subscription is refused
+   * `not-subscribed`; a failed read or write of the database is reported and answers nothing.
+   */
+  command(subscriber: RowSubscriber, message: RowCommand): void {
+    this.#inTurn(subscriber, message, (turn, ref) =>
+      takeCommand(this.#commandHub, turn, ref, subscriber, message),
+    )
+  }
+
+  /** What the hub advertised to the subscription of connection `subscriber` to `region`. */
+  held(subscriber: string, region: string): ReadonlyMap<string, HeldRow> {
+    return this.#subscriptions.get(subscriber, region)?.held ?? new Map()
+  }
+
+  /** The connection is gone: its subscriptions stop and go. */
+  forget(subscriber: string): void {
+    this.#subscriptions.forget(subscriber)
+  }
+
+  /** Stops every subscription. */
+  close(): void {
+    for (const connection of this.#subscriptions.connections()) {
+      this.forget(connection)
+    }
+  }
+
+  /** Runs `step` in the turn of the tenant `message`'s region names; a region naming none is refused. */
+  #inTurn(
+    subscriber: RowSubscriber,
+    message: RowsSubscribe | RowCommand,
+    step: (turn: TenantTurn, ref: RegionRef) => ResultAsync<void, DataError>,
+  ): void {
     const ref = regionRefOf(message.region)
     const key = ref === undefined ? undefined : tenantKeyOf(ref)
-
-    this.#drop(subscriber.id, message.region)
 
     if (ref === undefined || key === undefined) {
       this.#refuse(subscriber, message, 'forbidden')
@@ -91,32 +128,11 @@ export class RowHub {
     }
 
     void this.#options.authority
-      .inTurn(key, (turn) => this.#answer(turn, ref, subscriber, message))
+      .inTurn(key, (turn) => step(turn, ref))
       .match(
         () => {},
         (error) => this.#options.onError(error),
       )
-  }
-
-  /** What the hub advertised to the subscription of connection `subscriber` to `region`. */
-  held(subscriber: string, region: string): ReadonlyMap<string, HeldRow> {
-    return this.#subscriptions.get(subscriber)?.get(region)?.held ?? new Map()
-  }
-
-  /** The connection is gone: its subscriptions stop and go. */
-  forget(subscriber: string): void {
-    for (const subscription of this.#subscriptions.get(subscriber)?.values() ?? []) {
-      subscription.outbound.stop()
-    }
-
-    this.#subscriptions.delete(subscriber)
-  }
-
-  /** Stops every subscription. */
-  close(): void {
-    for (const subscriber of [...this.#subscriptions.keys()]) {
-      this.forget(subscriber)
-    }
   }
 
   /** The answer to a subscribe, computed in the tenant's turn and queued for after it. */
@@ -138,10 +154,7 @@ export class RowHub {
   }
 
   /** Every row of the region's row tables `member` reads, each with the form it receives, by key. */
-  #visible(
-    ref: RegionRef,
-    member: TenantMember,
-  ): ResultAsync<Map<string, { readonly row: StoredRow; readonly held: HeldRow }>, DataError> {
+  #visible(ref: RegionRef, member: TenantMember): ResultAsync<Visible, DataError> {
     const { schema, store } = this.#options
     const tables = rowTablesOf(schema, 'tenant')
     const actor: Member = { id: member.identity, role: member.role }
@@ -166,13 +179,9 @@ export class RowHub {
   /**
    * Starts the subscription: the rows the device holds unchanged are held at once; the form
    * changes go first as one unit, then the removals and the other rows in units of one frame, the
-   * last frame marked complete.
+   * last frame marked complete, which completes the subscription once it was handed over.
    */
-  #start(
-    subscriber: RowSubscriber,
-    message: RowsSubscribe,
-    visible: ReadonlyMap<string, { readonly row: StoredRow; readonly held: HeldRow }>,
-  ): void {
+  #start(subscriber: RowSubscriber, message: RowsSubscribe, visible: Visible): void {
     const envelope: Envelope = {
       region: message.region,
       generation: message.generation,
@@ -186,7 +195,7 @@ export class RowHub {
     )
     const views = new Map([...visible].map(([key, { held }]) => [key, held]))
     const diff = visibleDiff(inventory, views)
-    const upsertOf = (key: string): RowUpsert[] => {
+    const upsertOf = (key: string) => {
       const found = visible.get(key)
 
       return found === undefined ? [] : [toUpsert(found.row, found.held)]
@@ -202,89 +211,50 @@ export class RowHub {
       ...frameUnits(envelope, diff.upserts.flatMap(upsertOf), removals, this.#frameBytes),
     ])
     const subscription: Subscription = {
+      identity: subscriber.identity,
       envelope,
       held: new Map(diff.unchanged.flatMap((key) => heldOf(views, key))),
       projected: new Map(views),
       outbound: new Outbound(subscriber, this.#options.clock, this.#frameBytes),
+      complete: false,
     }
 
-    this.#drop(subscriber.id, message.region)
-    this.#subscriptionsOf(subscriber.id).set(message.region, subscription)
-
-    for (const unit of units) {
-      subscription.outbound.enqueue(unit, () => {
-        for (const frame of unit.frames) {
-          if (frame.type === 'rows') {
-            for (const { table, id } of frame.removals) {
-              subscription.held.delete(heldKey(table, id))
-            }
-
-            for (const { table, id, version, form } of frame.upserts) {
-              subscription.held.set(heldKey(table, id), { version, form })
-            }
-          }
-        }
+    this.#subscriptions.set(subscriber.id, subscription)
+    units.forEach((unit, at) => {
+      enqueueRows(subscription, unit, () => {
+        subscription.complete ||= at === units.length - 1
       })
+    })
+  }
+
+  /**
+   * Refuses `message` with `reason`, its subscription id named, and its command's when it is one:
+   * behind what the connection's subscription to the region has queued, or by itself with none.
+   */
+  #refuse(
+    subscriber: RowSubscriber,
+    message: RowsSubscribe | RowCommand,
+    reason: RowRefusalReason,
+  ): void {
+    const frame: RowServerMessage = {
+      type: 'row-refused',
+      region: message.region,
+      generation: message.generation,
+      sub: message.sub,
+      ...(message.type === 'row-command' ? { cid: message.cid } : {}),
+      reason,
+    }
+    const current = this.#subscriptions.get(subscriber.id, message.region)
+
+    if (current === undefined) {
+      new Outbound(subscriber, this.#options.clock, this.#frameBytes).enqueue(
+        single(frame),
+        () => {},
+      )
+    } else {
+      enqueueRows(current, single(frame))
     }
   }
-
-  /** Refuses `message` with `reason`, its subscription id named, and nothing else. */
-  #refuse(subscriber: RowSubscriber, message: RowsSubscribe, reason: RowRefusalReason): void {
-    const outbound = new Outbound(subscriber, this.#options.clock, this.#frameBytes)
-
-    outbound.enqueue(
-      {
-        id: crypto.randomUUID(),
-        frames: [
-          {
-            type: 'row-refused',
-            region: message.region,
-            generation: message.generation,
-            sub: message.sub,
-            reason,
-          },
-        ],
-      },
-      () => {},
-    )
-  }
-
-  #subscriptionsOf(subscriber: string): Map<string, Subscription> {
-    const known = this.#subscriptions.get(subscriber)
-
-    if (known !== undefined) {
-      return known
-    }
-
-    const created = new Map<string, Subscription>()
-
-    this.#subscriptions.set(subscriber, created)
-
-    return created
-  }
-
-  /** Stops and forgets the connection's subscription to `region`, if any. */
-  #drop(subscriber: string, region: string): void {
-    const subscriptions = this.#subscriptions.get(subscriber)
-
-    subscriptions?.get(region)?.outbound.stop()
-    subscriptions?.delete(region)
-  }
-}
-
-/** A row as a member receives it in `held`'s form: a reader's carries no stamp and no document. */
-function toUpsert(row: StoredRow, held: HeldRow): RowUpsert {
-  const plain = {
-    table: row.table,
-    id: row.id,
-    version: row.version,
-    form: held.form,
-    values: { ...row.values },
-  }
-
-  return held.form === 'writer'
-    ? { ...plain, stamps: { ...row.stamps }, documents: { ...row.documents } }
-    : plain
 }
 
 const heldOf = (views: ReadonlyMap<string, HeldRow>, key: string): Array<[string, HeldRow]> => {

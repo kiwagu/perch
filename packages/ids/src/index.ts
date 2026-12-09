@@ -10,6 +10,8 @@
 import { defineEntityPrefixes, type EntityIdOf } from 'entity-id'
 import { withSchemas } from 'entity-id/schema'
 
+export { allocateBoundId, boundIdOf, boundRandomOf, isBoundId } from './bound-id'
+
 export const registry = defineEntityPrefixes({
   identity: 'idn',
   profile: 'prf',
