@@ -206,6 +206,12 @@ describe("accountsApi's actions on an account", () => {
         respond(200, { meta: [] }),
         respond(201, {}),
         respond(202, {}),
+        // A redirect's status, which oRPC's link takes for done, though the entry never answers one.
+        () =>
+          Promise.resolve(
+            new Response('{}', { status: 300, headers: { 'Content-Type': 'APPLICATION/JSON' } }),
+          ),
+        () => Promise.resolve(new Response(null, { status: 304 })),
         // A body that only names JSON among its media type's parameters.
         () =>
           Promise.resolve(

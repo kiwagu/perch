@@ -295,6 +295,20 @@ describe('accountsApi', () => {
     expect((await api(fetcher).client.sendReset(cara))._unsafeUnwrapErr().code).toBe('rate-limited')
   })
 
+  it("fails with failed, naming it no answer of the entry, for a redirect's status", async () => {
+    const moved = fakeFetch(respond(300, { json: { accounts: [], total: 0 } }))
+    const unchanged = fakeFetch(() => Promise.resolve(new Response(null, { status: 304 })))
+
+    expect((await api(moved.fetcher).client.list(search))._unsafeUnwrapErr()).toEqual({
+      code: 'failed',
+      message: 'the gateway answered 300, not as its entry answers',
+    })
+    expect((await api(unchanged.fetcher).client.read(cara))._unsafeUnwrapErr()).toEqual({
+      code: 'failed',
+      message: 'the gateway answered 304, not as its entry answers',
+    })
+  })
+
   it("fails with failed for a page whose meta is not the entry's", async () => {
     const { fetcher } = fakeFetch(respond(200, { json: { accounts: [], total: 0 }, meta: null }))
 

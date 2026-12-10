@@ -180,22 +180,27 @@ const jsonBody = (response: Response) =>
 /**
  * Whether `response` is no answer of the entry to a call `expected` to answer a value or nothing:
  * a done call is answered 200 with JSON, `{ json, meta? }` for a value and `{}` for nothing, so any
- * other done answer (another status, no body, another object) is not the entry's, though oRPC's
- * link would read it as an empty answer; a refusal is the entry's only as JSON whose declared code,
- * statuses and data agree (a failure of the front that carries a refusal's body is not). An empty
- * refusal is left to the link, which fails it.
+ * other done answer (no body, another object) is not the entry's, though oRPC's link would read it
+ * as an empty answer; the entry answers no other status below 400 (another success's, a
+ * redirect's); a refusal is the entry's only as JSON whose declared code, statuses and data agree
+ * (a failure of the front that carries a refusal's body is not). An empty refusal is left to the
+ * link, which fails it.
  */
 async function foreign(response: Response, expected: Answer): Promise<boolean> {
   const text = await response.clone().text()
   const json = jsonBody(response)
 
-  if (!response.ok) {
-    return text !== '' && (!json || !refusalOf(parsedObject(text), response.status))
+  if (response.status === 200) {
+    const body = json ? parsedObject(text) : undefined
+
+    return body === undefined || !doneAnswer(body, expected)
   }
 
-  const body = response.status === 200 && json ? parsedObject(text) : undefined
+  if (response.status < 400) {
+    return true
+  }
 
-  return body === undefined || !doneAnswer(body, expected)
+  return text !== '' && (!json || !refusalOf(parsedObject(text), response.status))
 }
 
 /** Why a call failed for no code of its action: the code or the kind of the error, never a body. */
