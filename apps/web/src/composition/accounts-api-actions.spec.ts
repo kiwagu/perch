@@ -199,6 +199,10 @@ describe("accountsApi's actions on an account", () => {
         // Answers with no body, which the entry never gives a done action.
         () => Promise.resolve(new Response('', { status: 200 })),
         () => Promise.resolve(new Response(null, { status: 204 })),
+        // A done action is answered 200 with `{}`, never another status or other keys.
+        respond(200, { meta: [] }),
+        respond(201, {}),
+        respond(202, {}),
       ]
 
       for (const answer of answers) {
@@ -231,6 +235,18 @@ describe("accountsApi's actions on an account", () => {
       { json: { id: cara, reason: '' } },
       { json: { id: cara, reason: '  spam  ' } },
     ])
+  })
+
+  it("passes the client's own fetch options on, its handling of a redirect included", async () => {
+    const seen: RequestInit[] = []
+    const { client } = api(async (_url, init) => {
+      seen.push(init)
+
+      return Response.json({})
+    })
+
+    expect((await client.unban(cara)).isOk()).toBe(true)
+    expect(seen.map(({ redirect }) => redirect)).toEqual(['manual'])
   })
 
   it("sends the account's id as it is, in the input", async () => {

@@ -90,40 +90,49 @@ class ForeignAnswerException extends ExceptionBase {
   readonly code = 'web:FOREIGN_ANSWER'
 }
 
-/** The keys of a done call's answer from the entry: its value and the meta of its dates, or none. */
-const DONE_KEYS = new Set(['json', 'meta'])
+/** What a call of a procedure is answered with when it is done: a value, or nothing. */
+type Answer = 'value' | 'nothing'
 
-/** Whether `text` is a JSON object with no key but a done call's. */
-function doneEnvelope(text: string): boolean {
+/** The keys of the entry's answer of a value: the value and the meta of its dates. */
+const VALUE_KEYS = new Set(['json', 'meta'])
+
+/** The keys of the JSON object `text` holds, or none when it holds no object. */
+function keysOf(text: string): string[] | undefined {
   try {
     const body: unknown = JSON.parse(text)
 
-    return (
-      typeof body === 'object' &&
-      body !== null &&
-      !Array.isArray(body) &&
-      Object.keys(body).every((key) => DONE_KEYS.has(key))
-    )
+    return typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? Object.keys(body)
+      : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
 /**
- * Whether `response` is no answer of the entry: a done call's answer that is not the entry's JSON
- * envelope (`{}`, or `{ json, meta }`), an empty one included, which oRPC's link would read as an
- * empty answer; or a refusal whose body is no JSON. An empty refusal is left to the link, which
- * fails it.
+ * Whether `response` is no answer of the entry to a call `expected` to answer a value or nothing:
+ * a done call is answered 200 with JSON, `{ json, meta? }` for a value and `{}` for nothing, so any
+ * other done answer (another status, no body, another object) is not the entry's, though oRPC's
+ * link would read it as an empty answer; a refusal whose body is no JSON is not the entry's either.
+ * An empty refusal is left to the link, which fails it.
  */
-async function foreign(response: Response): Promise<boolean> {
+async function foreign(response: Response, expected: Answer): Promise<boolean> {
   const text = await response.clone().text()
   const json = (response.headers.get('Content-Type') ?? '').includes('json')
 
-  if (response.ok) {
-    return !json || !doneEnvelope(text)
+  if (!response.ok) {
+    return text !== '' && !json
   }
 
-  return text !== '' && !json
+  const keys = response.status === 200 && json ? keysOf(text) : undefined
+
+  if (keys === undefined) {
+    return true
+  }
+
+  return expected === 'nothing'
+    ? keys.length > 0
+    : !keys.includes('json') || !keys.every((key) => VALUE_KEYS.has(key))
 }
 
 /** Why a call failed for no code of its action: the code or the kind of the error, never a body. */
@@ -164,27 +173,35 @@ function cardView(account: z.output<typeof readOutput>['account']): AccountCard 
  */
 export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
   const fetcher: Fetcher = deps.fetcher ?? ((url, init) => fetch(url, init))
-  /** The request oRPC's link builds, sent through the fetcher; an answer that is no JSON refused. */
-  const bridge = async (request: Request): Promise<Response> => {
-    const response = await fetcher(request.url, {
-      method: request.method,
-      headers: Object.fromEntries(request.headers),
-      body: await request.text(),
-    })
+  /**
+   * The request oRPC's link builds, sent through the fetcher with the link's own options (it asks
+   * a redirect to be answered, never followed); an answer that is not the entry's refused.
+   */
+  const bridgeFor =
+    (expected: Answer) =>
+    async (request: Request, init: { readonly redirect?: RequestRedirect }): Promise<Response> => {
+      const response = await fetcher(request.url, {
+        ...init,
+        method: request.method,
+        headers: Object.fromEntries(request.headers),
+        body: await request.text(),
+        signal: request.signal,
+      })
 
-    if (await foreign(response)) {
-      throw new ForeignAnswerException(
-        `the gateway answered ${response.status}, not as its entry answers`,
-      )
+      if (await foreign(response, expected)) {
+        throw new ForeignAnswerException(
+          `the gateway answered ${response.status}, not as its entry answers`,
+        )
+      }
+
+      return response
     }
-
-    return response
-  }
 
   /** One call with the credentials of its start; a `not-operator` drops that sign-in's role. */
   const asking = <T, Code extends string>(
     codes: readonly Code[],
     call: (client: AccountsClient) => Promise<T>,
+    expected: Answer = 'nothing',
   ): ResultAsync<T, ConsoleFailure<Code | 'failed'>> => {
     const asker = deps.credentials()
 
@@ -196,7 +213,7 @@ export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
       new RPCLink({
         url: `${baseUrl}/rpc`,
         headers: { Authorization: `Bearer ${asker.token}`, 'X-Perch-Device': deps.device() },
-        fetch: bridge,
+        fetch: bridgeFor(expected),
       }),
     )
 
@@ -233,7 +250,7 @@ export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
       const input = listInput.safeParse(search)
 
       return input.success
-        ? asking(LIST_CODES, (client) => client.list(input.data)).andThen((answer) => {
+        ? asking(LIST_CODES, (client) => client.list(input.data), 'value').andThen((answer) => {
             const page = listOutput.safeParse(answer)
 
             return page.success ? ok(page.data) : err(otherShape('a page'))
@@ -241,7 +258,7 @@ export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
         : errAsync({ code: 'failed', message: 'a search the console does not take' })
     },
     read: (id) =>
-      asking(READ_CODES, (client) => client.read({ id })).andThen((answer) => {
+      asking(READ_CODES, (client) => client.read({ id }), 'value').andThen((answer) => {
         const card = readOutput.safeParse(answer)
 
         return card.success ? ok(cardView(card.data.account)) : err(otherShape('a card'))
