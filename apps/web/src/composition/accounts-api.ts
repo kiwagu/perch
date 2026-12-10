@@ -83,18 +83,49 @@ const otherShape = (what: string): ConsoleFailure<'failed'> => ({
 })
 
 /**
- * A body that is no JSON where the entry answers JSON (the front's page of a failure, a proxy's
- * text): no answer of the entry, which oRPC's link would read as an empty one.
+ * An answer that is not the entry's (the front's page of a failure, a proxy's text, another route's
+ * JSON), which oRPC's link would read as an empty one.
  */
 class ForeignAnswerException extends ExceptionBase {
   readonly code = 'web:FOREIGN_ANSWER'
 }
 
-/** Whether `response` carries a body that is no JSON. */
-async function foreign(response: Response): Promise<boolean> {
-  const type = response.headers.get('Content-Type') ?? ''
+/** The keys of a done call's answer from the entry: its value and the meta of its dates, or none. */
+const DONE_KEYS = new Set(['json', 'meta'])
 
-  return !type.includes('json') && (await response.clone().text()) !== ''
+/** Whether `text` is a JSON object with no key but a done call's. */
+function doneEnvelope(text: string): boolean {
+  try {
+    const body: unknown = JSON.parse(text)
+
+    return (
+      typeof body === 'object' &&
+      body !== null &&
+      !Array.isArray(body) &&
+      Object.keys(body).every((key) => DONE_KEYS.has(key))
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether `response` is no answer of the entry: a body that is no JSON, or a done call's body that
+ * is not the entry's envelope (`{}` or `{ json, meta }`), which oRPC's link would read as an empty
+ * answer. An empty body is left to the link, which reads it as nothing.
+ */
+async function foreign(response: Response): Promise<boolean> {
+  const text = await response.clone().text()
+
+  if (text === '') {
+    return false
+  }
+
+  if (!(response.headers.get('Content-Type') ?? '').includes('json')) {
+    return true
+  }
+
+  return response.ok && !doneEnvelope(text)
 }
 
 /** Why a call failed for no code of its action: the code or the kind of the error, never a body. */

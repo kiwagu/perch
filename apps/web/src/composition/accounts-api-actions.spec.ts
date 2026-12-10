@@ -184,7 +184,7 @@ describe("accountsApi's actions on an account", () => {
   )
 
   it.each(ACTIONS)(
-    '$name fails with failed for a bad request, a code of another action, a 401, a 500, offline and an answer that is no JSON',
+    "$name fails with failed for a bad request, a code of another action, a 401, a 500, offline, and an answer that is no JSON or not the entry's",
     async (action) => {
       const [status, code] = FOREIGN[action.name] ?? expect.unreachable('a foreign code')
       const answers = [
@@ -194,6 +194,8 @@ describe("accountsApi's actions on an account", () => {
         rpcRefused('internal', 500),
         () => Promise.reject(new TypeError('Failed to fetch')),
         respondText(200, 'done'),
+        // A JSON answer that is not the entry's: a proxy's or another route's.
+        respond(200, { ok: true }),
       ]
 
       for (const answer of answers) {
