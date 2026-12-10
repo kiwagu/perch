@@ -46,7 +46,7 @@ const CODES = '/app/packages/rpc/src/codes.ts'
 /** Each module's static and dynamic imports, its importers derived. */
 type Imports = Readonly<Record<string, { readonly static?: string[]; readonly dynamic?: string[] }>>
 
-/** The modules of P4's build: the console behind its two loaders, settings a lazy route. */
+/** The modules of a build that keeps the boundary: the console behind its two loaders, settings a lazy route. */
 const MODULE_IMPORTS: Imports = {
   [MAIN]: { static: [MODULES, CATALOGS], dynamic: [BROWSER] },
   [MODULES]: { static: [PAGES, MODULE], dynamic: [SETTINGS] },
@@ -96,8 +96,8 @@ const USERS_FACADE = 'assets/console-users-u.js'
 const ACCOUNT_FACADE = 'assets/console-account-c.js'
 const CONSOLE_CHUNK = 'assets/console-k.js'
 
-/** P4's build, which the check passes. */
-function p4(): BuildGraph {
+/** A build that keeps the boundary, which the check passes: the console's chunks behind its two loaders, off the precache. */
+function keptBuild(): BuildGraph {
   return {
     modules: modulesOf(MODULE_IMPORTS),
     chunks: [
@@ -170,9 +170,9 @@ function p4(): BuildGraph {
   }
 }
 
-/** P4's build with `change` made to a copy of it. */
+/** The build that keeps the boundary, with `change` made to a copy of it. */
 function changed(change: (graph: BuildGraph) => BuildGraph): BuildGraph {
-  return change(p4())
+  return change(keptBuild())
 }
 
 /** `graph` with the chunk `file` changed by `change`. */
@@ -208,8 +208,8 @@ function withImport(graph: BuildGraph, from: string, to: string, kind: 'static' 
 const problemsOf = (graph: BuildGraph) => boundaryProblems(graph, CONSOLE_RULES)
 
 describe('boundaryProblems', () => {
-  it("passes P4's build: the console behind its two loaders, off the precache", () => {
-    expect(problemsOf(p4())).toEqual([])
+  it('passes a build that keeps the console behind its two loaders, off the precache', () => {
+    expect(problemsOf(keptBuild())).toEqual([])
   })
 
   it("fails a second importer of a console's loader, dynamic or static (a)", () => {
@@ -351,7 +351,7 @@ describe('boundaryProblems', () => {
   })
 
   it('treats the dependencies only protected modules use as protected', () => {
-    const graph = p4()
+    const graph = keptBuild()
     const protectedSet = protectedModules(graph.modules, CONSOLE_RULES)
 
     expect(protectedSet.has(ORPC_SHARED)).toBe(true)
