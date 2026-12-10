@@ -32,6 +32,7 @@ import {
 
 import { actionsAhead } from './__fixtures__/actions-ahead'
 import { heldContract } from './__fixtures__/held-contract'
+import { bindingProblems } from './__fixtures__/platform-bindings'
 import { census, stale, unnamed } from './__fixtures__/platform-census'
 import { idsOf } from './__fixtures__/platform-ids'
 import {
@@ -144,29 +145,16 @@ const allowedAt = (operator: Account) => async (path: string) =>
 describe('the platform actions and the routes', () => {
   const declared = Object.keys(platform.actions)
 
-  /** The platform actions the request-reply entry serves as procedures. */
-  const procedures = () => servedProcedures(stand.procedures).map(({ action }) => action)
-
   it("binds each platform action exactly once: a route, a procedure or the client's own", () => {
-    const waiting = actionsAhead({ declared, root: ROOT, env: process.env })
-    const served = procedures()
-    const bindings = (action: string) =>
-      [routed(action), served.includes(action), CLIENT_ONLY.includes(action)].filter(Boolean).length
-
-    expect(declared.filter((action) => bindings(action) === 0 && !waiting.has(action))).toEqual([])
-    expect(declared.filter((action) => bindings(action) > 1)).toEqual([])
-  })
-
-  it('names only platform actions', () => {
     expect(
-      [...Object.keys(ACTION_ROUTES), ...CLIENT_ONLY].filter(
-        (action) => !declared.includes(action),
-      ),
+      bindingProblems({
+        declared,
+        routes: Object.keys(ACTION_ROUTES),
+        procedures: servedProcedures(stand.procedures).map(({ action }) => action),
+        clientOnly: CLIENT_ONLY,
+        ahead: actionsAhead({ contract, root: ROOT, env: process.env }),
+      }),
     ).toEqual([])
-  })
-
-  it('serves only procedures of declared actions', () => {
-    expect(procedures().filter((action) => !declared.includes(action))).toEqual([])
   })
 
   it('answers the routes of the server itself', async () => {
@@ -345,8 +333,7 @@ describe('the bounds of the parameters', () => {
       const wire = ACTION_ROUTES[action] ?? expect.unreachable('a routed action')
       const roles = heldPlatform.actions[action]?.roles
       const ids =
-        idsOf(action, param) ??
-        expect.unreachable(`name the ids of ${action} ${param} in platform-ids.ts`)
+        idsOf(action) ?? expect.unreachable(`name the ids of ${action} ${param} in platform-ids.ts`)
       const asking = async (id: (stand: Stand, world: World) => string | Promise<string>) => {
         const world = await worldFor(stand, wire, roles)
 

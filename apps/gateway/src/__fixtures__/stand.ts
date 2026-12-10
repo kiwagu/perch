@@ -350,6 +350,9 @@ export async function openStand() {
     origin,
     /** The procedures the server's request-reply entry serves. */
     procedures: server.procedures,
+    /** How many accounts the gateway's directory holds. */
+    accountTotal: async (): Promise<number> =>
+      (await base.root.accountDirectory.list({ q: '', page: 1, size: 10 }))._unsafeUnwrap().total,
     close: async () => {
       await server.stop()
       await closeHarness()
