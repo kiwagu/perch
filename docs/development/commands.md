@@ -2,10 +2,11 @@
 
 ## Gates
 
-- `bun run check`: type checks, lint, unit tests and the model, i18n, refactor, README and e2e
-  coverage checks, the three UI contract checks (`contract:check`,
-  `contract:check:sources`, `contract:check:consumers`) and the check of the coverage block
-  (`contract:coverage:check`); the gate for a change.
+- `bun run check`: type checks, lint, unit tests, the web app's production build (with its size
+  budgets and the check that keeps the operator console's code off ordinary devices) and the
+  model, i18n, refactor, README and e2e coverage checks, the three UI contract checks
+  (`contract:check`, `contract:check:sources`, `contract:check:consumers`) and the check of the
+  coverage block (`contract:coverage:check`); the gate for a change.
   `bun run check --force` runs every task afresh instead of replaying turbo's cache. It runs its
   tasks four at a time, at low CPU priority and with vitest's workers capped, for the reasons
   `bun run test` gives below. It always holds the code to the contract as it is now: it drops the

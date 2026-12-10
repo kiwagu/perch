@@ -589,7 +589,16 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   group of their own (`console-*.js`, `build/console-boundary.ts`): those only its two page
   loaders reach (`src/composition/console-pages.ts`, whose targets `console-users.ts` and
   `console-account.ts` bring a page and the console's adapter), read from the module graph at the
-  end of the build, so no ordinary chunk imports it and no other device loads it.
+  end of the build, so no ordinary chunk imports it and no other device loads it. A production
+  build then checks that boundary once the service worker is written (`build/console-boundary.ts`,
+  after the PWA plugin): the console's protected modules (everything under `features/console/`
+  but its module, its service and its search schemas, its catalogs, its adapter and loaders, oRPC's
+  client and contract and the procedures of `@workspace/rpc`, and what only they import) must sit
+  in no chunk an ordinary load path reaches or preloads (the page's scripts and preloads, every
+  static import, every dynamic import but the console's two loaders, and Vite's preload list of each
+  one followed), in no precached chunk, and no chunk an ordinary path reaches may be left out of
+  the precache; a build that breaks it fails naming the chunk, the module and the path. The root
+  `bun run check` runs this build.
 - `bun run test`: composition, platform and component tests. It holds `src/platform/field-facts.gen.ts`
   to the contract through `heldModule` of the engine's `@workspace/ui-contract/testing`: what the
   engine emits for the contract now, or, in the pre-commit hook on a branch (`CONTRACT_AHEAD`), also
