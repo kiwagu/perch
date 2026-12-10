@@ -568,8 +568,10 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   `vite-plugin-pwa`): the icons are `public/icon.svg` with its PNG sizes; the worker caches the
   page (as `/offline-shell`, an address nothing links to) and its hashed scripts and styles when
   it installs, every one but the operator console's (`assets/console-*.js`, which no other device
-  ever loads: a console page opened cold needs the network, and one whose code did not arrive
-  shows the frame's failure in its place, whose render-again loads it again), answers a page load
+  ever loads: a console page opened cold needs the network; one whose code did not arrive shows
+  the frame's failure in its place, whose render-again runs its loader again, and a browser that
+  keeps a failed module fetch for the page, as the HTML standard's module map does, answers that
+  from it until the page is reloaded, as for any lazy page), answers a page load
   from the network and only offline from that cached page,
   serves hashed files from the cache first, caches each
   WASM module the first time it loads, and never caches `/backend/` or the UI manifest. Only a

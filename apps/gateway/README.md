@@ -159,11 +159,11 @@ the update; each device's next hello is then refused with 4401.
   the removal that closes the region with 4403, and the removed identity's sign-out, after
   which its token is refused at hello with 4401); and last the console path (the first identity
   appointed an operator through the host command's `setPlatformRole`, a fresh identity with an
-  open socket banned through `POST /console/accounts/:id/ban`, 204, its socket closed with 4004
-  and the ban's reason, its token's hello closed with 4004 and its right password answered 403
-  `account-banned`; the ban lifted, 204, and a sign-in working again; then every device of it
-  signed out through `POST /console/accounts/:id/sign-out`, 204, the new session's socket closed
-  with 4001); one line per step.
+  open socket banned through the procedure `POST /rpc/accounts/ban`, 200, its socket closed with
+  4004 and the ban's reason, its token's hello closed with 4004 and its right password answered
+  403 `account-banned`; the ban lifted (`/rpc/accounts/unban`), 200, and a sign-in working again;
+  then every device of it signed out through `/rpc/accounts/revoke-sessions`, 200, the new
+  session's socket closed with 4001); one line per step.
 - `bun run load`: the load test, see below (`bun run load -- <arguments>` at the repository
   root gives it the e2e stand through `mcproc exec`).
 - `bun run typecheck`, `bun run lint`.
