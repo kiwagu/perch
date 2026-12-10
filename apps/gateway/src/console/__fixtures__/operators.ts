@@ -16,7 +16,6 @@ import {
 } from '../../auth/__fixtures__/auth-instance'
 import identityRoleSetStatement from '../../auth/__fixtures__/identity-role-set.surql'
 import { AuthSessions } from '../../auth/auth-sessions'
-import { DEVICE_HEADER } from '../../auth/bearer-caller'
 import { ADMISSION_HEADER } from '../../auth/session-hooks'
 
 /** The password every account of these specs signs up with. */
@@ -117,43 +116,4 @@ export async function waitingSignIn(
   })
 
   return token
-}
-
-/** What a console request carries: whose session, from which device. */
-export interface Ask {
-  /** The account whose token goes as `Authorization: Bearer`, from its own device. */
-  readonly as?: SignedIn
-  /** The token sent instead of the account's own. */
-  readonly token?: string
-  /** The `X-Perch-Device` header instead of the account's device; `null` leaves it out. */
-  readonly device?: string | null
-  /** The body, sent as it is when it is text, as JSON otherwise; none when left out. */
-  readonly body?: unknown
-}
-
-/** A console request of `method` to `path` (with its query). */
-export function consoleRequest(method: string, path: string, ask: Ask = {}): Request {
-  const headers = new Headers()
-  const token = ask.token ?? ask.as?.token
-  const device = ask.device === undefined ? ask.as?.device : ask.device
-
-  if (token !== undefined) {
-    headers.set('Authorization', `Bearer ${token}`)
-  }
-
-  if (device !== undefined && device !== null) {
-    headers.set(DEVICE_HEADER, device)
-  }
-
-  if (ask.body === undefined) {
-    return new Request(`http://gateway.test${path}`, { method, headers })
-  }
-
-  headers.set('Content-Type', 'application/json')
-
-  return new Request(`http://gateway.test${path}`, {
-    method,
-    headers,
-    body: typeof ask.body === 'string' ? ask.body : JSON.stringify(ask.body),
-  })
 }

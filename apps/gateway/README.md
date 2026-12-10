@@ -7,9 +7,16 @@ The server process in front of the central SurrealDB database (namespace `app`, 
 and applies the shared schema. It listens on `127.0.0.1` at `GATEWAY_PORT`. Its HTTP routes
 sign accounts up and verify their emails, sign devices in and out, list and sign out an
 identity's devices, serve organisations and their members, and invite emails to organisations by
-a mailed link that the invited account accepts or declines, and serve the platform's operators its
-accounts under `/console`; devices sync over a WebSocket at
+a mailed link that the invited account accepts or declines; its request-reply entry serves the
+platform's operators its accounts as procedures under `/rpc/`; devices sync over a WebSocket at
 `/sync`; `GET /health` answers `ok`.
+
+`src/server.ts` answers `GET /health` and `/sync` itself, then asks its routes in order: the
+request-reply entry (`src/rpc/`, any path under `/rpc/`), the device routes, the second factor's
+and the passkeys', the organisations' and the invitations', and last the auth mount, which hands
+Better Auth its paths under `/auth/`; a path none of them answers gets `404 not found`. An open
+tab of an older build that still asks the console's former paths (`/console/accounts...`) gets
+that 404, which its console shows as a failure until the prompt of a new version reloads it.
 
 The source is one module per mechanism of the platform under `src/`, each with its own README
 for its role, surface and commands. `src/server.ts` routes each request to its module and
@@ -89,12 +96,13 @@ the update; each device's next hello is then refused with 4401.
   `gateway` app has them) after `mcproc start services`; the pm2 stand's `gateway` app
   (`mcproc start dev`) is the other way to run it.
 - `bun run test`: unit and functional tests on embedded in-memory databases: the directory, and
-  one per organisation for the organisation services and routes. `src/platform-contract.spec.ts`
+  one per organisation for the organisation services and routes. `src/platform-routes.spec.ts`
   holds the whole server, asked over HTTP, to the actions of the platform the UI contract declares
   (`contract/domain/platform.yaml`, read through `@workspace/ui-contract`, a dev dependency of
-  this package that no gateway source imports): each action is a route or the client's own, each
-  route has its action or its reason, and each bound of a parameter (a length, a pattern, a
-  format) is the bound of its route.
+  this package that no gateway source imports): each action is exactly one of a route, a
+  procedure of the request-reply entry or the client's own, each route has its action or its
+  reason, the entry serves only procedures of declared actions, and each bound of a parameter (a
+  length, a pattern, a format) is the bound of its route.
 - `bun run test:db`: the smoke test. It starts the gateway in its own process on a free
   port in front of the stand at `SURREAL_URL` (an `http(s)://` address becomes the
   WebSocket endpoint; `bun run test:db` at the repository root sets it through `mcproc exec`

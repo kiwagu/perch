@@ -346,6 +346,10 @@ export async function openStand() {
     ask,
     /** The front's public origin the gateway was opened for, which its passkeys are bound to. */
     publicUrl: base.root.publicUrl,
+    /** Where the server listens, for a request `ask` does not make (a body that is not JSON). */
+    origin,
+    /** The procedures the server's request-reply entry serves. */
+    procedures: server.procedures,
     close: async () => {
       await server.stop()
       await closeHarness()

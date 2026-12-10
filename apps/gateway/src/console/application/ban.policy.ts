@@ -11,7 +11,7 @@ import type { ConsoleAsker, ConsolePorts } from './console.port'
 /** What an operator bans an account with: its id, and why, for operators alone, or nothing. */
 export interface BanInput {
   readonly id: string
-  readonly reason?: string
+  readonly reason?: string | undefined
 }
 
 /**

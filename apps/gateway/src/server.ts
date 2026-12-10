@@ -17,8 +17,9 @@ import { deviceRoutes } from './auth/device.routes'
 import { passkeyRoutes } from './auth/passkey.routes'
 import { twoFactorRoutes } from './auth/two-factor.routes'
 import type { GatewayRoot } from './composition/root'
-import { consoleRoutes } from './console'
+import { accountSockets, consoleProcedures, verificationResend } from './console'
 import { clientAddress } from './limits/client-address'
+import { type RpcEntry, rpcEntry } from './rpc'
 import { SyncConnection } from './sync/sync-connection'
 import { invitationRoutes } from './tenants/invitation-routes'
 import { organisationRoutes } from './tenants/organisation-routes'
@@ -32,6 +33,8 @@ export interface ServerOptions {
 export interface RunningServer {
   /** The port the server listens on, also when the system chose it. */
   readonly port: number
+  /** The procedures the request-reply entry serves. */
+  readonly procedures: RpcEntry['router']
   /** Stops listening and closes every open connection. */
   stop(): Promise<void>
 }
@@ -90,7 +93,37 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
   // theirs; the auth mount answers every other path under `/auth/`, handing Better Auth only its
   // sign-up, sign-in, verification and resend, and answering the recovery and the changes of a
   // password and an email and the deletion of an account itself.
+  // The request-reply entry answers under `/rpc/` alone, so it comes first: every other path goes
+  // on to the routes after it.
+  const rpc = rpcEntry({
+    sessions: root.sessions,
+    onFailure,
+    log: httpLog,
+    procedures: (os) => ({
+      accounts: consoleProcedures(
+        os,
+        {
+          sessions: root.sessions,
+          accounts: root.accountDirectory,
+          bans: root.accountBans,
+          twoFactors: root.accountTwoFactors,
+          names: root.profileNames,
+          emailChanges: root.emailChanges,
+          passwords: root.passwords,
+          mails: root.mails,
+          limits: root.limits,
+          departure: root.departure,
+          teardown: root.teardown,
+          sockets: accountSockets(root.connections),
+          turns: root.accountTurns,
+          resendVerification: verificationResend(root.auth),
+        },
+        onFailure,
+      ),
+    }),
+  })
   const routes: readonly Route[] = [
+    rpc,
     deviceRoutes(root.sessions, root.deviceSessions, root.connections, {
       onFailure,
       clock: root.clock,
@@ -118,23 +151,6 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
       clock: root.clock,
     }),
     invitationRoutes(root.sessions, root.organisations, { onFailure, limits: root.limits }),
-    consoleRoutes({
-      sessions: root.sessions,
-      accounts: root.accountDirectory,
-      bans: root.accountBans,
-      twoFactors: root.accountTwoFactors,
-      names: root.profileNames,
-      emailChanges: root.emailChanges,
-      passwords: root.passwords,
-      auth: root.auth,
-      mails: root.mails,
-      limits: root.limits,
-      departure: root.departure,
-      teardown: root.teardown,
-      connections: root.connections,
-      turns: root.accountTurns,
-      onFailure,
-    }),
     authHandler({
       auth: root.auth,
       sessions: root.sessions,
@@ -226,5 +242,5 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
     throw new ServerPortException(`the server on ${options.hostname} reports no port`)
   }
 
-  return { port, stop: () => server.stop(true) }
+  return { port, procedures: rpc.router, stop: () => server.stop(true) }
 }

@@ -11,6 +11,7 @@ import {
   type RpcProcedures,
   type RpcRouter,
   rpcImplementer,
+  rpcRouter,
 } from './implementer'
 
 /** The path the entry answers under. */
@@ -43,7 +44,7 @@ export interface RpcEntryOptions {
  */
 export function rpcEntry(options: RpcEntryOptions): RpcEntry {
   const os = rpcImplementer({ sessions: options.sessions, onFailure: options.onFailure })
-  const router = os.router(options.procedures(os))
+  const router = rpcRouter(os, options.procedures(os))
   const handler = new RPCHandler(router, {
     interceptors: [errorBoundary(options.log ?? createLogger('rpc'))],
   })

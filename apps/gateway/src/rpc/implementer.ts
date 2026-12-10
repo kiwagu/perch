@@ -22,5 +22,10 @@ export type RpcImplementer = ReturnType<typeof rpcImplementer>
 /** The procedures the entry serves, as the contract shapes them. */
 export type RpcProcedures = Parameters<RpcImplementer['router']>[0]
 
+/** The router of `procedures`, as the entry serves it. */
+export function rpcRouter(os: RpcImplementer, procedures: RpcProcedures) {
+  return os.router(procedures)
+}
+
 /** The router the entry serves. */
-export type RpcRouter = ReturnType<RpcImplementer['router']>
+export type RpcRouter = ReturnType<typeof rpcRouter>

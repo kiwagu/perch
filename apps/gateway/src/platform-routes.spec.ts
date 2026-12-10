@@ -1,7 +1,7 @@
 /**
  * The gateway held to the platform's actions. Each platform action the contract declares is a
- * route of the gateway or the client's own, and each route the gateway serves is an action's or
- * has its reason; on a branch (`CONTRACT_AHEAD=1`) an action the contract declares now and did not
+ * route of the gateway, a procedure of its request-reply entry or the client's own, exactly one of
+ * them, and each route the gateway serves is an action's or has its reason; on a branch (`CONTRACT_AHEAD=1`) an action the contract declares now and did not
  * declare at the branch's merge base may wait for its route (`actions-ahead.ts`). Each bound a parameter of an action states (a length, a pattern, a format) is a
  * bound of its route: a value just past it is refused, with the code the contract attributes to
  * that parameter for that bound where it attributes one, and a value just inside it is answered
@@ -49,12 +49,12 @@ import {
   SERVER_ROUTES,
 } from './__fixtures__/platform-routes'
 import { boundsOf, isChecked, isIssued } from './__fixtures__/platform-values'
+import { servedProcedures } from './__fixtures__/served-procedures'
 import { type Account, openStand, type Stand } from './__fixtures__/stand'
 import { MOUNT_PATHS } from './auth/auth-handler'
 import { DEVICE_PATHS } from './auth/device.routes'
 import { PASSKEY_PATHS } from './auth/passkey.routes'
 import { TWO_FACTOR_PATHS } from './auth/two-factor.routes'
-import { CONSOLE_PATHS } from './console'
 import { INVITATION_PATHS } from './tenants/invitation-routes'
 import { ORGANISATION_PATHS } from './tenants/organisation-routes'
 
@@ -125,7 +125,6 @@ const PATHS = [
   ...PASSKEY_PATHS,
   ...ORGANISATION_PATHS,
   ...INVITATION_PATHS,
-  ...CONSOLE_PATHS,
   ...MOUNT_PATHS,
 ]
 
@@ -145,15 +144,17 @@ const allowedAt = (operator: Account) => async (path: string) =>
 describe('the platform actions and the routes', () => {
   const declared = Object.keys(platform.actions)
 
-  it("names each platform action as a route or as the client's own, never both", () => {
-    const waiting = actionsAhead({ declared, root: ROOT, env: process.env })
+  /** The platform actions the request-reply entry serves as procedures. */
+  const procedures = () => servedProcedures(stand.procedures).map(({ action }) => action)
 
-    expect(
-      declared.filter(
-        (action) => !routed(action) && !CLIENT_ONLY.includes(action) && !waiting.has(action),
-      ),
-    ).toEqual([])
-    expect(declared.filter((action) => routed(action) && CLIENT_ONLY.includes(action))).toEqual([])
+  it("binds each platform action exactly once: a route, a procedure or the client's own", () => {
+    const waiting = actionsAhead({ declared, root: ROOT, env: process.env })
+    const served = procedures()
+    const bindings = (action: string) =>
+      [routed(action), served.includes(action), CLIENT_ONLY.includes(action)].filter(Boolean).length
+
+    expect(declared.filter((action) => bindings(action) === 0 && !waiting.has(action))).toEqual([])
+    expect(declared.filter((action) => bindings(action) > 1)).toEqual([])
   })
 
   it('names only platform actions', () => {
@@ -162,6 +163,10 @@ describe('the platform actions and the routes', () => {
         (action) => !declared.includes(action),
       ),
     ).toEqual([])
+  })
+
+  it('serves only procedures of declared actions', () => {
+    expect(procedures().filter((action) => !declared.includes(action))).toEqual([])
   })
 
   it('answers the routes of the server itself', async () => {
@@ -178,6 +183,39 @@ describe('the platform actions and the routes', () => {
     expect(unserved).toEqual([])
     expect(unnamed(served)).toEqual([])
     expect(stale(served)).toEqual([])
+  })
+
+  // An open tab of an older build still asks the console's old paths: the server answers them as it
+  // answers any path it does not serve.
+  it("answers the console's old paths 404", async () => {
+    const operator = await stand.operator()
+
+    for (const [method, path] of [
+      ['GET', '/console/accounts'],
+      ['POST', `/console/accounts/${operator.identity}/ban`],
+    ] as const) {
+      const answer = await fetch(`${stand.origin}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${operator.token}`, 'X-Perch-Device': operator.device },
+      })
+
+      expect([answer.status, await answer.text()]).toEqual([404, 'not found'])
+    }
+  })
+
+  it('answers a procedure it does not serve 404', async () => {
+    const operator = await stand.operator()
+    const answer = await fetch(`${stand.origin}/rpc/accounts/nope`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${operator.token}`,
+        'X-Perch-Device': operator.device,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ json: {} }),
+    })
+
+    expect([answer.status, await answer.text()]).toEqual([404, 'not found'])
   })
 
   it('asks an action or a reason of a route a module gains', async () => {

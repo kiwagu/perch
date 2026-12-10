@@ -1,14 +1,15 @@
 /**
- * Where the gateway serves the platform's actions: the route of each action it serves, the actions
- * the client answers on its own, and the routes of the gateway that no action names, with why.
+ * Where the gateway serves the platform's actions: the route of each action it serves as a route,
+ * the actions the client answers on its own, and the routes of the gateway that no action names,
+ * with why. The actions it serves as procedures are read from the router its request-reply entry
+ * serves (`served-procedures.ts`).
  */
 
 import { challengeOf } from './platform-challenge'
 import { enrolmentOf } from './platform-enrolment'
-import { factorOf } from './platform-factor'
 import type { Wire } from './platform-requests'
 
-/** Where each platform action is served; the actions the client answers on its own are below. */
+/** The route of each platform action served as a route; the client's own actions are below. */
 export const ACTION_ROUTES: Readonly<Record<string, Wire>> = {
   'sign-up': { method: 'POST', path: '/auth/sign-up/email' },
   'sign-in': { method: 'POST', path: '/auth/sign-in/email' },
@@ -59,22 +60,6 @@ export const ACTION_ROUTES: Readonly<Record<string, Wire>> = {
   'invitations.mine': { method: 'GET', path: '/invitations' },
   'invitations.accept': { method: 'POST', path: '/invitations/accept' },
   'invitations.decline': { method: 'POST', path: '/invitations/decline' },
-  'accounts.list': { method: 'GET', path: '/console/accounts' },
-  'accounts.read': { method: 'GET', path: '/console/accounts/:id' },
-  'accounts.rename': { method: 'POST', path: '/console/accounts/:id/rename' },
-  'accounts.change-email': { method: 'POST', path: '/console/accounts/:id/email' },
-  'accounts.ban': { method: 'POST', path: '/console/accounts/:id/ban' },
-  'accounts.unban': { method: 'POST', path: '/console/accounts/:id/unban' },
-  'accounts.revoke-sessions': { method: 'POST', path: '/console/accounts/:id/sign-out' },
-  // The target's second factor is on, and `factor` names it as the card shows it.
-  'accounts.remove-two-factor': {
-    method: 'POST',
-    path: '/console/accounts/:id/two-factor',
-    valid: factorOf,
-  },
-  'accounts.send-reset': { method: 'POST', path: '/console/accounts/:id/reset' },
-  'accounts.resend-verification': { method: 'POST', path: '/console/accounts/:id/verification' },
-  'accounts.remove': { method: 'POST', path: '/console/accounts/:id/removal' },
 }
 
 /**
