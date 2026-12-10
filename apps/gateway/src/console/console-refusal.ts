@@ -2,7 +2,7 @@ import { match } from 'ts-pattern'
 
 import type { DataError } from '@workspace/data'
 
-import { tooMany } from '../limits/too-many'
+import { retryAfterSeconds, tooMany } from '../limits/too-many'
 
 /**
  * The codes a console route refuses a request with, besides a missing session (401
@@ -38,8 +38,31 @@ export interface ConsoleRefusal {
 /** Why a console request was not done: a refusal, or a failure of the gateway. */
 export type ConsoleError = ConsoleRefusal | DataError
 
-export function refused(code: PlainRefusalCode): ConsoleRefusal {
+/**
+ * The codes an operator's action refuses a call with, for what was asked or for the account's
+ * state; who may call, and the shape of a call, are the entry's.
+ */
+export type RefusalCode = Exclude<PlainRefusalCode, 'bad-request' | 'not-operator'>
+
+/** An action refused with one of `Code`. */
+export interface Refused<Code extends PlainRefusalCode = RefusalCode> {
+  readonly kind: 'refused'
+  readonly code: Code
+}
+
+/** A mail past its allowance: when to ask again, in whole seconds, at least one. */
+export interface RateLimited {
+  readonly kind: 'rate-limited'
+  readonly retryAfter: number
+}
+
+export function refused<Code extends PlainRefusalCode>(code: Code): Refused<Code> {
   return { kind: 'refused', code }
+}
+
+/** The refusal of a mail past its allowance, which says when to ask again. */
+export function limitRefusal(allowance: { readonly retryAfterMs: number }): RateLimited {
+  return { kind: 'rate-limited', retryAfter: retryAfterSeconds(allowance.retryAfterMs) }
 }
 
 /**
