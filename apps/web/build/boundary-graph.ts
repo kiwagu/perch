@@ -181,3 +181,14 @@ export function boundaryProblems(graph: BuildGraph, rules: BoundaryRules): strin
 
   return [...new Set(problems)]
 }
+
+/**
+ * The problems of a worker bundle that holds `moduleIds`: every worker is loaded by the ordinary
+ * app (the console has none), so a module the console's rules name, and do not allow, in a worker
+ * reaches every device.
+ */
+export function workerProblems(moduleIds: Iterable<string>, rules: BoundaryRules): string[] {
+  return [...moduleIds]
+    .filter((id) => matches(rules.protected, id) && !matches(rules.allowed, id))
+    .map((id) => `(a) a worker bundle holds the console's ${id}`)
+}

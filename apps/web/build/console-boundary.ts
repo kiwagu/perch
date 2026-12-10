@@ -28,6 +28,7 @@ import {
   type ModuleEdges,
   matches,
   type PreloadFacts,
+  workerProblems,
 } from './boundary-graph'
 
 export const CONSOLE_RULES: BoundaryRules = {
@@ -247,6 +248,27 @@ export function consoleBoundary(rules: BoundaryRules = CONSOLE_RULES): {
       name: 'console',
       includeDependenciesRecursively: false,
       test: (id) => consoleOnly.has(id),
+    },
+  }
+}
+
+/**
+ * The guard of a worker's own build (Vite bundles each worker apart, and emits it as an asset the
+ * page's check does not see): a worker that holds a module of the console fails the build.
+ */
+export function consoleWorkerGuard(rules: BoundaryRules = CONSOLE_RULES): Plugin {
+  return {
+    name: 'perch:console-worker-guard',
+    buildEnd() {
+      const problems = workerProblems(this.getModuleIds(), rules)
+
+      if (problems.length > 0) {
+        this.error(
+          `the operator console's code reaches ordinary devices (apps/web/build/console-boundary.ts):\n${problems
+            .map((problem) => `  ${problem}`)
+            .join('\n')}`,
+        )
+      }
     },
   }
 }

@@ -10,7 +10,7 @@ import wasm from 'vite-plugin-wasm'
 
 import { surqlPlugin } from '@workspace/data/vite-plugin-surql'
 
-import { consoleBoundary } from './build/console-boundary'
+import { consoleBoundary, consoleWorkerGuard } from './build/console-boundary'
 import { pwa } from './build/pwa'
 import { sizeBudgets } from './build/size-budgets'
 import { stripWasmSourceMaps } from './build/wasm-source-maps'
@@ -171,6 +171,7 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  // A worker's bundle runs its own plugins: its WASM loses the source-map section too.
-  worker: { format: 'es', plugins: () => [stripWasmSourceMaps()] },
+  // A worker's bundle runs its own plugins: its WASM loses the source-map section too, and a module
+  // of the operator console in it fails the build, as every device loads the worker.
+  worker: { format: 'es', plugins: () => [stripWasmSourceMaps(), consoleWorkerGuard()] },
 }))

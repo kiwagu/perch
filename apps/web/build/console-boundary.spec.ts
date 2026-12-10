@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { type BuildGraph, boundaryProblems, protectedModules } from './boundary-graph'
+import {
+  type BuildGraph,
+  boundaryProblems,
+  protectedModules,
+  workerProblems,
+} from './boundary-graph'
 import { CONSOLE_RULES, consoleBoundary, consoleModulesOf } from './console-boundary'
 
 /** Where the app's sources and packages are in the fixture graphs. */
@@ -393,5 +398,19 @@ describe('consoleModulesOf', () => {
 
     expect(group).toMatchObject({ name: 'console', includeDependenciesRecursively: false })
     expect(group.test(USERS)).toBe(false)
+  })
+})
+
+describe('workerProblems', () => {
+  it("fails a worker bundle that holds a console module, which every device's worker would load", () => {
+    expect(workerProblems([`${SRC}/worker/engine.ts`, API, SHARED], CONSOLE_RULES)).toEqual([
+      `(a) a worker bundle holds the console's ${API}`,
+    ])
+  })
+
+  it('passes a worker bundle of ordinary modules, and one holding only what the console allows', () => {
+    expect(
+      workerProblems([`${SRC}/worker/engine.ts`, SHARED, PORT, MODULE, CODES], CONSOLE_RULES),
+    ).toEqual([])
   })
 })

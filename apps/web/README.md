@@ -599,8 +599,9 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   in no chunk an ordinary load path reaches or preloads (the page's scripts and preloads, every
   static import, every dynamic import but the console's two loaders, and Vite's preload list of each
   one followed), in no precached chunk, and no chunk an ordinary path reaches may be left out of
-  the precache; a build that breaks it fails naming the chunk, the module and the path. The root
-  `bun run check` runs this build.
+  the precache; a build that breaks it fails naming the chunk, the module and the path. Each
+  worker's own bundle, which every device loads, fails its build when it holds one of those
+  modules (`consoleWorkerGuard`). The root `bun run check` runs this build.
 - `bun run test`: composition, platform and component tests. It holds `src/platform/field-facts.gen.ts`
   to the contract through `heldModule` of the engine's `@workspace/ui-contract/testing`: what the
   engine emits for the contract now, or, in the pre-commit hook on a branch (`CONTRACT_AHEAD`), also
