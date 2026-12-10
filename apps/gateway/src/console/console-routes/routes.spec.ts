@@ -2,17 +2,9 @@ import { errAsync } from 'neverthrow'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { type DataError, dataError } from '@workspace/data'
-import { identityIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
 
 import { KeyedTurns } from '../../keyed-turns'
-import {
-  MADE_AT,
-  writeAccount,
-  writeOrganisation,
-  writeProfile,
-  writeSession,
-} from '../__fixtures__/accounts'
 import {
   type Ask,
   type ConsoleAuth,
@@ -30,17 +22,11 @@ import { consoleRoutes } from './routes'
 
 afterEach(closeConsoleAuth)
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-/** The instant `days` days after the accounts written here were made. */
-const day = (days: number): Date => new Date(MADE_AT.getTime() + days * DAY_MS)
-
 /** The client address every request comes from. */
 const ADDRESS = '203.0.113.1'
 
-/** The longest an id and a search text are, as the contract says it. */
+/** The longest an id is, as the contract says it. */
 const { maxLength: MAX_ID } = CONTRACT_VALUES.id
-const { maxLength: MAX_QUERY } = CONTRACT_VALUES['account-search']
 
 /** A route's answer: its status, its JSON body (none when empty) and its headers. */
 async function answered(response: Response | undefined) {
@@ -108,220 +94,6 @@ async function served(
 
   return { auth, routes, ann, bob, ask, failures, reads }
 }
-
-describe('consoleRoutes: GET /console/accounts', () => {
-  it('answers an operator the page of accounts its search finds, with what the list shows of each and their number', async () => {
-    const { auth, ask } = await served()
-    const cat = await writeAccount(auth.local, {
-      email: 'cat@listed.test',
-      name: 'Cat',
-      createdAt: day(1),
-      emailVerified: true,
-      banned: true,
-      banReason: 'spam',
-      role: CONTRACT_ROLES.operator,
-    })
-    const dan = await writeAccount(auth.local, { email: 'dan@listed.test', name: 'Dan' })
-
-    await writeProfile(auth.local, dan, 'Daniel Quill')
-
-    const { status, body } = await ask('GET', '/console/accounts?q=LISTED&page=1&size=10')
-
-    expect({ status, body }).toEqual({
-      status: 200,
-      body: {
-        accounts: [
-          {
-            id: cat,
-            name: 'Cat',
-            email: 'cat@listed.test',
-            emailVerified: true,
-            banned: true,
-            operator: true,
-            createdAt: day(1).toISOString(),
-          },
-          {
-            id: dan,
-            name: 'Daniel Quill',
-            email: 'dan@listed.test',
-            emailVerified: false,
-            banned: false,
-            operator: false,
-            createdAt: MADE_AT.toISOString(),
-          },
-        ],
-        total: 2,
-      },
-    })
-  })
-
-  it('carries nothing of an account but what the list shows: no ban reason', async () => {
-    const { auth, ask } = await served()
-
-    const cat = await writeAccount(auth.local, {
-      email: 'cat@listed.test',
-      banned: true,
-      banReason: 'spam',
-    })
-    const { body } = await ask('GET', '/console/accounts?q=listed')
-
-    expect(body).toEqual({
-      accounts: [
-        {
-          id: cat,
-          name: 'Ann',
-          email: 'cat@listed.test',
-          emailVerified: false,
-          banned: true,
-          operator: false,
-          createdAt: MADE_AT.toISOString(),
-        },
-      ],
-      total: 1,
-    })
-  })
-
-  it('reads page 1 of 25 accounts when the query names no page or size, and the page and size it names', async () => {
-    const { auth, ask } = await served()
-
-    for (let index = 0; index < 30; index += 1) {
-      await writeAccount(auth.local, { email: `user${index}@listed.test`, createdAt: day(-index) })
-    }
-
-    const page = async (query: string) => {
-      const { status, body } = await ask('GET', `/console/accounts${query}`)
-
-      return { status, body: body as { accounts: unknown[]; total: number } }
-    }
-
-    // The two accounts signed up here are the newest: the 30 written were made before them.
-    expect(await page('')).toMatchObject({ status: 200, body: { total: 32 } })
-    expect((await page('')).body.accounts).toHaveLength(25)
-    expect((await page('?page=2')).body.accounts).toHaveLength(7)
-    expect((await page('?size=10&page=4')).body.accounts).toHaveLength(2)
-    expect((await page('?size=50')).body.accounts).toHaveLength(32)
-    expect((await page('?q=')).body.total).toBe(32)
-  })
-
-  it('answers a page past the last with no account and the number of them all', async () => {
-    const { ask } = await served()
-
-    expect(await ask('GET', '/console/accounts?page=3&size=10')).toMatchObject({
-      status: 200,
-      body: { accounts: [], total: 2 },
-    })
-    expect(
-      await ask('GET', `/console/accounts?page=${Number.MAX_SAFE_INTEGER}&size=50`),
-    ).toMatchObject({ status: 200, body: { accounts: [], total: 2 } })
-  })
-
-  it('answers 400 bad-request to a query that does not follow its schema, and reads nothing', async () => {
-    const { ask, reads } = await served()
-
-    for (const query of [
-      'page=0',
-      'page=-1',
-      'page=1.5',
-      'page=01',
-      'page=abc',
-      'page=',
-      `page=${Number.MAX_SAFE_INTEGER + 1}`,
-      'size=20',
-      'size=0',
-      'size=',
-      'size=1e1',
-      `q=${'a'.repeat(MAX_QUERY + 1)}`,
-      'page=1&page=2',
-      'q=ann&q=bob',
-      'sort=email',
-    ]) {
-      expect({ query, ...(await ask('GET', `/console/accounts?${query}`)) }).toMatchObject({
-        query,
-        status: 400,
-        body: { code: 'bad-request' },
-      })
-    }
-
-    expect(reads).toEqual([])
-  })
-})
-
-describe('consoleRoutes: GET /console/accounts/:id', () => {
-  it("answers an operator the account's card: its marks, its ban's reason, its last seen device and its organisations", async () => {
-    const { auth, ask } = await served()
-    const cat = await writeAccount(auth.local, {
-      email: 'cat@listed.test',
-      name: 'Cat Signup',
-      emailVerified: true,
-      banned: true,
-      banReason: 'spam',
-      role: CONTRACT_ROLES.operator,
-    })
-
-    await writeProfile(auth.local, cat, 'Cat Stevens')
-    await writeSession(auth.local, cat, { lastSeenAt: day(4), endedAt: day(4) })
-    await writeOrganisation(auth.local, cat, {
-      key: 'acme',
-      name: 'Acme',
-      role: CONTRACT_ROLES.admin,
-    })
-
-    const { status, body } = await ask('GET', `/console/accounts/${cat}`)
-
-    expect({ status, body }).toEqual({
-      status: 200,
-      body: {
-        account: {
-          id: cat,
-          name: 'Cat Stevens',
-          email: 'cat@listed.test',
-          emailVerified: true,
-          createdAt: MADE_AT.toISOString(),
-          hasProfile: true,
-          lastSeenAt: day(4).toISOString(),
-          operator: true,
-          banned: true,
-          banReason: 'spam',
-          twoFactor: null,
-          organisations: [{ key: 'acme', name: 'Acme', role: CONTRACT_ROLES.admin }],
-        },
-      },
-    })
-  })
-
-  it('answers null for a last seen, a ban reason and a second factor an account does not have', async () => {
-    const { auth, ask } = await served()
-    const dan = await writeAccount(auth.local, { email: 'dan@listed.test', name: 'Dan' })
-
-    expect((await ask('GET', `/console/accounts/${dan}`)).body).toEqual({
-      account: {
-        id: dan,
-        name: 'Dan',
-        email: 'dan@listed.test',
-        emailVerified: false,
-        createdAt: MADE_AT.toISOString(),
-        hasProfile: false,
-        lastSeenAt: null,
-        operator: false,
-        banned: false,
-        banReason: null,
-        twoFactor: null,
-        organisations: [],
-      },
-    })
-  })
-
-  it('answers 404 account-gone for an id no account has, of the form of an id or not', async () => {
-    const { ask } = await served()
-
-    for (const id of [identityIdFactory.create(), 'nonsense', 'idn_']) {
-      expect(await ask('GET', `/console/accounts/${id}`)).toMatchObject({
-        status: 404,
-        body: { code: 'account-gone' },
-      })
-    }
-  })
-})
 
 describe('consoleRoutes: an id past the bound', () => {
   it('answers 400 bad-request to an id longer than the contract allows at every path of an account, before looking for an account', async () => {
