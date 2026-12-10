@@ -257,6 +257,14 @@ describe('accountsApi', () => {
       respond(502, refusal(403)),
       // A refusal whose body names another status than its code's.
       respond(401, refusal(401)),
+      // A refusal of the front's own, in a body with a key the entry never writes.
+      respond(403, { proxy: true, ...refusal(403) }),
+      // One whose message is not its code, as the entry writes it.
+      respond(403, {
+        json: { defined: true, code: 'not-operator', status: 403, message: 'access denied' },
+      }),
+      // One with data its code never carries.
+      respond(403, { json: { ...refusal(403).json, data: { reason: 'proxy' } } }),
     ]) {
       const { client, dropped } = api(fakeFetch(answer).fetcher)
 
@@ -266,7 +274,7 @@ describe('accountsApi', () => {
   })
 
   it('fails with failed for a wait that is no whole number of seconds from one', async () => {
-    for (const retryAfter of [0, 1.5, undefined]) {
+    for (const retryAfter of [0, 1.5, undefined, '900']) {
       const { fetcher } = fakeFetch(
         respond(429, {
           json: {

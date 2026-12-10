@@ -191,7 +191,8 @@ describe("accountsApi's actions on an account", () => {
       const [status, code] = FOREIGN[action.name] ?? expect.unreachable('a foreign code')
       const answers = [
         rpcRefused('bad-request', 400),
-        rpcRefused(code, status),
+        // A code of another action, in the entry's own form (a wait with `rate-limited`).
+        rpcRefused(code, status, code === 'rate-limited' ? { retryAfter: 900 } : undefined),
         rpcRefused('unauthorized', 401),
         rpcRefused('internal', 500),
         () => Promise.reject(new TypeError('Failed to fetch')),
@@ -205,6 +206,14 @@ describe("accountsApi's actions on an account", () => {
         respond(200, { meta: [] }),
         respond(201, {}),
         respond(202, {}),
+        // A body that only names JSON among its media type's parameters.
+        () =>
+          Promise.resolve(
+            new Response('{}', {
+              status: 200,
+              headers: { 'Content-Type': 'text/plain; profile=json' },
+            }),
+          ),
       ]
 
       for (const answer of answers) {

@@ -131,11 +131,26 @@ function doneAnswer(body: Readonly<Record<string, unknown>>, expected: Answer): 
 /** Whether `wait` is a whole number of seconds from one. */
 const wholeWait = (wait: unknown) => typeof wait === 'number' && Number.isInteger(wait) && wait >= 1
 
+/** The keys of a declared refusal as the entry writes it. */
+const REFUSAL_KEYS = new Set(['defined', 'code', 'status', 'message', 'data'])
+
+/** Whether `data` is what a refusal of `code` carries: `rate-limited` its wait alone, any other none. */
+function refusalData(code: unknown, data: unknown): boolean {
+  if (code !== 'rate-limited') {
+    return data === undefined
+  }
+
+  const wait = objectOf(data)
+
+  return wait !== undefined && Object.keys(wait).length === 1 && wholeWait(wait['retryAfter'])
+}
+
 /**
  * Whether a refusal's `body` is one the entry gives with `status`: an oRPC refusal declared by the
- * procedure carries its code, the status its code answers with and the status it came with, all
- * three one; `rate-limited` says when to ask again, in whole seconds from one. A body of another
- * form is left to the link, which fails it.
+ * procedure, in the entry's own envelope (`{ json }`, the refusal's keys alone, its message its
+ * code), carries its code, the status its code answers with and the status it came with, all three
+ * one, and the data its code carries (`rate-limited` a whole wait from one, any other none). A body
+ * that declares no refusal is left to the link, which fails it.
  */
 function refusalOf(body: Readonly<Record<string, unknown>> | undefined, status: number): boolean {
   const refusal = objectOf(body?.['json'])
@@ -148,11 +163,19 @@ function refusalOf(body: Readonly<Record<string, unknown>> | undefined, status: 
   const declared = Object.entries(REFUSAL_STATUS).find(([each]) => each === code)?.[1]
 
   return (
+    Object.keys(body ?? {}).length === 1 &&
+    Object.keys(refusal).every((key) => REFUSAL_KEYS.has(key)) &&
+    refusal['message'] === code &&
     declared === status &&
     refusal['status'] === status &&
-    (code !== 'rate-limited' || wholeWait(objectOf(refusal['data'])?.['retryAfter']))
+    refusalData(code, refusal['data'])
   )
 }
+
+/** Whether `response` says its body is JSON: its media type, its parameters left out. */
+const jsonBody = (response: Response) =>
+  (response.headers.get('Content-Type') ?? '').split(';')[0]?.trim().toLowerCase() ===
+  'application/json'
 
 /**
  * Whether `response` is no answer of the entry to a call `expected` to answer a value or nothing:
@@ -164,7 +187,7 @@ function refusalOf(body: Readonly<Record<string, unknown>> | undefined, status: 
  */
 async function foreign(response: Response, expected: Answer): Promise<boolean> {
   const text = await response.clone().text()
-  const json = (response.headers.get('Content-Type') ?? '').includes('json')
+  const json = jsonBody(response)
 
   if (!response.ok) {
     return text !== '' && (!json || !refusalOf(parsedObject(text), response.status))
