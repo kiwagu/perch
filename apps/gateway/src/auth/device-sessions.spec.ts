@@ -138,6 +138,10 @@ const EXPIRED_ENDINGS: ReadonlyArray<readonly [string, (ending: ExpiredEnding) =
             close: async (...close) => {
               closed.push(close)
             },
+            mark: () => 0,
+            closeEnded: async (...close) => {
+              closed.push(close)
+            },
           },
           { onFailure: () => expect.unreachable('a failure'), clock },
         )
