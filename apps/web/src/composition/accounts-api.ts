@@ -110,22 +110,20 @@ function doneEnvelope(text: string): boolean {
 }
 
 /**
- * Whether `response` is no answer of the entry: a body that is no JSON, or a done call's body that
- * is not the entry's envelope (`{}` or `{ json, meta }`), which oRPC's link would read as an empty
- * answer. An empty body is left to the link, which reads it as nothing.
+ * Whether `response` is no answer of the entry: a done call's answer that is not the entry's JSON
+ * envelope (`{}`, or `{ json, meta }`), an empty one included, which oRPC's link would read as an
+ * empty answer; or a refusal whose body is no JSON. An empty refusal is left to the link, which
+ * fails it.
  */
 async function foreign(response: Response): Promise<boolean> {
   const text = await response.clone().text()
+  const json = (response.headers.get('Content-Type') ?? '').includes('json')
 
-  if (text === '') {
-    return false
+  if (response.ok) {
+    return !json || !doneEnvelope(text)
   }
 
-  if (!(response.headers.get('Content-Type') ?? '').includes('json')) {
-    return true
-  }
-
-  return response.ok && !doneEnvelope(text)
+  return text !== '' && !json
 }
 
 /** Why a call failed for no code of its action: the code or the kind of the error, never a body. */
@@ -134,6 +132,11 @@ function failedOf(error: unknown): ConsoleFailure<'failed'> {
     const code: unknown = error.code
 
     return { code: 'failed', message: `the gateway answered ${String(code)}` }
+  }
+
+  // Its message names the status alone, never a body.
+  if (error instanceof ForeignAnswerException) {
+    return { code: 'failed', message: error.message }
   }
 
   return {
@@ -170,7 +173,9 @@ export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
     })
 
     if (await foreign(response)) {
-      throw new ForeignAnswerException(`the gateway answered ${response.status}, no JSON`)
+      throw new ForeignAnswerException(
+        `the gateway answered ${response.status}, not as its entry answers`,
+      )
     }
 
     return response

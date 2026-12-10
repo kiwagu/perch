@@ -196,6 +196,9 @@ describe("accountsApi's actions on an account", () => {
         respondText(200, 'done'),
         // A JSON answer that is not the entry's: a proxy's or another route's.
         respond(200, { ok: true }),
+        // Answers with no body, which the entry never gives a done action.
+        () => Promise.resolve(new Response('', { status: 200 })),
+        () => Promise.resolve(new Response(null, { status: 204 })),
       ]
 
       for (const answer of answers) {

@@ -212,12 +212,12 @@ describe('accountsApi', () => {
     }
   })
 
-  it('fails with failed naming the shape for an empty answer of a list', async () => {
+  it('fails with failed, naming it no answer of the entry, for an empty answer of a list', async () => {
     const empty = fakeFetch(() => Promise.resolve(new Response('', { status: 200 })))
     const failure = (await api(empty.fetcher).client.list(search))._unsafeUnwrapErr()
 
     expect(failure.code).toBe('failed')
-    expect(failure.message).toMatch(/a page of another shape/)
+    expect(failure.message).toBe('the gateway answered 200, not as its entry answers')
   })
 
   it("fails with failed for the front's page instead of the gateway's answer", async () => {
