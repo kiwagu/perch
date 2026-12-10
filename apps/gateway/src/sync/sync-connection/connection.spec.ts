@@ -29,6 +29,7 @@ import {
 } from '@workspace/replica/protocol'
 import { RegionHub, singleDatabase } from '@workspace/replica/server'
 import { manualClock } from '@workspace/replica/testing'
+import { z } from '@workspace/zod'
 
 import { ban } from '../../auth/__fixtures__/account-ban'
 import {
@@ -41,9 +42,11 @@ import {
 } from '../../auth/__fixtures__/auth-instance'
 import endWithStatement from '../../auth/__fixtures__/device-session-end-with.surql'
 import identityRoleSetStatement from '../../auth/__fixtures__/identity-role-set.surql'
+import { afterEnding, HELLO_TIMINGS } from '../../auth/__fixtures__/sign-in-window'
 import { authHandler } from '../../auth/auth-handler'
 import { noAccounts, ORIGIN } from '../../auth/auth-handler/__fixtures__/mount'
 import { AuthSessions, type SessionRead } from '../../auth/auth-sessions'
+import { deviceRoutes } from '../../auth/device.routes'
 import { DeviceSessions } from '../../auth/device-sessions'
 import { ProfileEmails } from '../../auth/profile-emails'
 import { NAMESPACE } from '../../config'
@@ -293,21 +296,15 @@ async function openGateway(options: GatewayOptions = {}) {
     organisations,
     connections,
     /** Signs `email` in again on `device` through the gateway's mount: the status it answers. */
-    signInAgain: async ({ email }: { readonly email: string }, device: string = DEVICE) => {
-      const headers = deviceHeaders(device)
+    signInAgain: async ({ email }: { readonly email: string }, device: string = DEVICE) =>
+      (await signInThrough(authRoute, email, device))?.status,
+    /** Signs `email` in on `device` through the gateway's mount: the token of its new session. */
+    signIn: async ({ email }: { readonly email: string }, device: string) => {
+      const response = await signInThrough(authRoute, email, device)
 
-      headers.set('content-type', 'application/json')
+      expect(response?.status).toBe(200)
 
-      const response = await authRoute(
-        new Request('http://127.0.0.1:4000/auth/sign-in/email', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ email, password: 'Pass-word-1' }),
-        }),
-        '203.0.113.7',
-      )
-
-      return response?.status
+      return z.object({ token: z.string().min(1) }).parse(await response?.json()).token
     },
     /**
      * Signs `email` up and verifies it on `device` as Better Auth does, before the gateway admits
@@ -347,6 +344,26 @@ async function openGateway(options: GatewayOptions = {}) {
 }
 
 type Gateway = Awaited<ReturnType<typeof openGateway>>
+
+/** A sign-in of `email` on `device` through the gateway's mount `route`, as the web sends it. */
+function signInThrough(
+  route: ReturnType<typeof authHandler>,
+  email: string,
+  device: string,
+): Promise<Response | undefined> {
+  const headers = deviceHeaders(device)
+
+  headers.set('content-type', 'application/json')
+
+  return route(
+    new Request('http://127.0.0.1:4000/auth/sign-in/email', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email, password: 'Pass-word-1' }),
+    }),
+    '203.0.113.7',
+  )
+}
 
 /** A connection of a device to the gateway over a fake socket; it has not said hello yet. */
 function open(gateway: Gateway, options: ConnectOptions = {}) {
@@ -1145,9 +1162,11 @@ describe('SyncConnection', () => {
     const helloed = hello(connection, ann.token)
 
     await held.reached
-    // As the route does: every session of the identity first, then its sockets.
-    ;(await sessions.revokeAll(ann.identity.id))._unsafeUnwrap()
-    await connections.close(ann.identity.id, undefined, CLOSE.revoked)
+    // As the route does: a mark, every session of the identity, then the sockets to close.
+    const mark = connections.mark()
+    const ended = (await sessions.revokeAll(ann.identity.id))._unsafeUnwrap()
+
+    await connections.closeEnded(ann.identity.id, mark, ended, CLOSE.revoked)
     held.release()
     await helloed
 
@@ -1156,6 +1175,54 @@ describe('SyncConnection', () => {
     expect(connections.forIdentity(ann.identity.id)).toEqual([])
     expect(await sessions.read(ann.token)).toEqual({ kind: 'none' })
   })
+
+  it.each(HELLO_TIMINGS)(
+    'welcomes a device signed in between a sign-out everywhere and its close, its hello %s',
+    async (timing) => {
+      const gateway = await openGateway()
+      const laptop = await gateway.signUp(ann)
+      const routes = deviceRoutes(
+        gateway.sessions,
+        new DeviceSessions({ directory: gateway.local, clock: gateway.clock }),
+        gateway.connections,
+        { onFailure: (error) => reported.push(error), clock: gateway.clock },
+      )
+      const held = heldRead()
+      const tablet = open(
+        gateway,
+        timing === 'registers after the close' ? { read: held.read } : {},
+      )
+      let helloed: Promise<void> = Promise.resolve()
+      const ending = gateway.sessions.revokeAll.bind(gateway.sessions)
+
+      vi.spyOn(gateway.sessions, 'revokeAll').mockImplementationOnce(
+        afterEnding(ending, async () => {
+          helloed = hello(tablet.connection, await gateway.signIn(ann, 'tablet'), 'tablet')
+
+          // Welcomed before the close, or its session read and its registration still to come.
+          await (timing === 'registered before the close' ? helloed : held.reached)
+        }),
+      )
+
+      const headers = deviceHeaders(DEVICE)
+
+      headers.set('authorization', `Bearer ${laptop.token}`)
+
+      const signedOut = await routes(
+        new Request('http://gateway.test/auth/sign-out-everywhere', { method: 'POST', headers }),
+        '203.0.113.7',
+      )
+
+      expect(signedOut?.status).toBe(204)
+
+      held.release()
+      await helloed
+
+      expect(tablet.socket.closes).toEqual([])
+      expect(types(tablet.socket.sent)).toEqual(['welcome'])
+      expect(gateway.connections.forIdentity(laptop.identity.id)).toHaveLength(1)
+    },
+  )
 
   it('closes on a malformed message', async () => {
     const { socket, connection } = await connectedAsAnn()

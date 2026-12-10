@@ -216,11 +216,18 @@ export class ConnectionHello {
 
     // Registered before the memberships are read: a change from then on reaches the device
     // after its welcome, in turn with its messages.
-    const unregister = this.#connections.add(caller.identity, hello.device, this.#listener, epoch)
+    const unregister = this.#connections.add(
+      caller.identity,
+      hello.device,
+      caller.session,
+      this.#listener,
+      epoch,
+    )
 
     if (!unregister) {
-      // A close of the device or of its identity landed while the session was read: the routes end
-      // the session first, so its row says why when another device or the account's change did.
+      // A close of the device, of its session or of its identity landed while the session was
+      // read: the routes end the session first, so its row says why when another device or the
+      // account's change did.
       await this.#closeEnded(hello, [CLOSE.revoked, REASON.revoked])
 
       return undefined

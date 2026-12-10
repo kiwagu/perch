@@ -108,15 +108,22 @@ never wait on each other in a circle.
 - A ban and a sign-out everywhere (`ban-handlers.ts`) close the account's sockets only once what
   ended its sessions committed, still in its turn: 4004 (`CLOSE.banned`) after a ban, 4001
   (`CLOSE.revoked`) after a sign-out everywhere, which ends the sessions as the account's own
-  sign-out everywhere does (`AuthSessions.revokeAll`, `revoked`).
+  sign-out everywhere does (`AuthSessions.revokeAll`: a live one `revoked`, an expired one at its
+  expiry).
+- The console's sign-out everywhere and its reset of the second factor, like the account's own
+  sign-out everywhere, are actions that end an account's sessions: each closes, as revoked, every
+  socket the account held when the action began and every socket of a session it ended
+  (`ConnectionRegistry.mark` right before its ending, `closeEnded` once it committed); a session
+  admitted after the action's commit keeps its sockets: the account's own sign-in then takes no
+  turn of the account and keeps its session and its socket.
 - A reset of the second factor (`two-factor-handler.ts`) takes the key of the two-factor row the
   card showed when its button was pressed; in the account's turn it is written in one step
   (`AccountTwoFactors.reset`), so a factor that is off or is another answers 409
   `two-factor-changed` with nothing changed and nothing queued. The notice to its email in its
   language, linking to the screen that asks for a new password (`AccountMails.twoFactorRemovedJob`),
   is queued for the worker in that same step, so it goes out with the reset or not at all. Once it
-  committed, still in the turn, the account's sockets close with 4001 (`CLOSE.revoked`), as after a
-  sign-out everywhere.
+  committed, still in the turn, every socket the account held when the reset began and every
+  socket of a session it ended close with 4001 (`CLOSE.revoked`), as after a sign-out everywhere.
 
 A ban, a sign-out, a reset of the second factor and a removal of the operator's own account are
 refused before its turn is asked for and before anything is written.
@@ -160,13 +167,16 @@ its allowance 429 `rate-limited` with `Retry-After`; a failure of the gateway an
     once trimmed, else 400 `bad-request`): 204 once the account is banned and its sessions ended,
     then its sockets closed with 4004; 409 `own-account` for the operator's own account.
   - `POST /console/accounts/:id/unban`: 204 once the ban is lifted; nothing ends, nothing closes.
-  - `POST /console/accounts/:id/sign-out`: 204 once every session of the account ended `revoked`,
-    then its sockets closed with 4001; 409 `own-account` for the operator's own account.
+  - `POST /console/accounts/:id/sign-out`: 204 once every session of the account not ended
+    already ended (a live one `revoked`, an expired one at its expiry), then closed with 4001 every
+    socket the account held when the action began and every socket of a session it ended; 409
+    `own-account` for the operator's own account.
   - `POST /console/accounts/:id/two-factor` with `{ factor }` (the key of the second factor's row
     the card showed, within the `id` value's bounds, else 400 `bad-request`): 204 once, in one
     step, the factor is off, every passkey of the account and every pending registration of one
-    gone, its pending two-factor challenges and every session of it ended, then its sockets closed
-    with 4001 and the notice on its way to its email; 409 `two-factor-changed` for a factor that
+    gone, its pending two-factor challenges and every session of it ended, then closed with 4001
+    every socket the account held when the reset began and every socket of a session it ended,
+    and the notice on its way to its email; 409 `two-factor-changed` for a factor that
     is off or is another one, nothing changed and nothing sent, `own-account` for the operator's
     own account.
   - `POST /console/accounts/:id/reset`: 204 once the reset mail is on its way to the account's

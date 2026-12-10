@@ -2,6 +2,7 @@ import type { ResultAsync } from 'neverthrow'
 import { describe, expect, it, vi } from 'vitest'
 
 import { interceptQueries } from '@workspace/data/testing'
+import { device_sessionIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { CLOSE } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
@@ -19,6 +20,7 @@ import {
   freshAddress,
   heldQueries,
   holdTurn,
+  liveSession,
   mountedOnRealAuth,
   PASSWORD,
   pastFloor,
@@ -334,8 +336,13 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect((await mounted.sessions.read(deskToken)).kind).toBe('session')
 
     const desk =
-      welcomed(mounted.registry, ann.identity, 'desk', hello) ??
-      expect.unreachable('the desk is welcomed')
+      welcomed(
+        mounted.registry,
+        ann.identity,
+        'desk',
+        await liveSession(mounted.sessions, deskToken),
+        hello,
+      ) ?? expect.unreachable('the desk is welcomed')
     // A third device's hello is under way: it read the epoch, its session not read yet.
     const inFlight = mounted.registry.epoch()
 
@@ -343,7 +350,15 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect((await pressing)?.status).toBe(200)
     expect(desk.ended).toEqual([CLOSE.revoked])
     expect((await mounted.sessions.read(deskToken)).kind).toBe('none')
-    expect(welcomed(mounted.registry, ann.identity, 'tablet', inFlight)).toBeUndefined()
+    expect(
+      welcomed(
+        mounted.registry,
+        ann.identity,
+        'tablet',
+        device_sessionIdFactory.create(),
+        inFlight,
+      ),
+    ).toBeUndefined()
     expect(mounted.registry.forIdentity(ann.identity)).toEqual([])
   })
 

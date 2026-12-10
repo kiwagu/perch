@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { LocalDb } from '@workspace/data'
 import { interceptQueries } from '@workspace/data/testing'
-import { type IdentityId, identityIdFactory } from '@workspace/ids'
+import { device_sessionIdFactory, type IdentityId, identityIdFactory } from '@workspace/ids'
 import { z } from '@workspace/zod'
 
 import { CREDENTIAL_CHECKS } from '../../limits/windows'
@@ -198,7 +198,7 @@ describe('authHandler, the verification of an email', () => {
     const phone = fakeConnection()
     const before = registry.epoch()
 
-    registry.add(ann, 'phone', phone, before)
+    registry.add(ann, 'phone', device_sessionIdFactory.create(), phone, before)
 
     const { result: answer, printed } = await printedDuring(() =>
       route(verify(token, 'phone'), FROM),
