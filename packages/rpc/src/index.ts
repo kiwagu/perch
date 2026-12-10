@@ -6,7 +6,13 @@
 
 import { accounts } from './accounts'
 
-export { accountCardSchema, listedAccountSchema } from './accounts'
+export {
+  accountAnswerSchema,
+  accountCardSchema,
+  accountPageSchema,
+  accountSearchSchema,
+  listedAccountSchema,
+} from './accounts'
 export type { PlatformRoleMeta } from './base'
 export {
   ENTRY_CODES,

@@ -32,6 +32,24 @@ export const accountCardSchema = listedAccountSchema.extend({
   organisations: z.array(z.object({ key: z.string(), name: z.string(), role: tenantRole })),
 })
 
+/** What a list of accounts is asked for: a part of an email or a name, the page and its size. */
+export const accountSearchSchema = z
+  .object({
+    q: z.string().max(CONTRACT_VALUES['account-search'].maxLength).default(''),
+    page: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    size: z.literal([10, 25, 50]),
+  })
+  .strict()
+
+/** A page of the accounts a search finds, and their number in all. */
+export const accountPageSchema = z.object({
+  accounts: z.array(listedAccountSchema),
+  total: z.number().int().min(0),
+})
+
+/** One account's card. */
+export const accountAnswerSchema = z.object({ account: accountCardSchema })
+
 /** A procedure of the console: an operator's, with its action's codes declared. */
 const operatorProcedure = <const Name extends ProcedureName>(name: Name) =>
   base.meta({ roles: [CONTRACT_ROLES.operator] }).errors(errorsOf(PROCEDURE_CODES[name]))
@@ -46,20 +64,8 @@ const onAccount = z.object({ id }).strict()
  * the input's, one with a code of its own (a name's, an email's) is the use case's.
  */
 export const accounts = {
-  list: operatorProcedure('accounts.list')
-    .input(
-      z
-        .object({
-          q: z.string().max(CONTRACT_VALUES['account-search'].maxLength).default(''),
-          page: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-          size: z.literal([10, 25, 50]),
-        })
-        .strict(),
-    )
-    .output(z.object({ accounts: z.array(listedAccountSchema), total: z.number().int().min(0) })),
-  read: operatorProcedure('accounts.read')
-    .input(onAccount)
-    .output(z.object({ account: accountCardSchema })),
+  list: operatorProcedure('accounts.list').input(accountSearchSchema).output(accountPageSchema),
+  read: operatorProcedure('accounts.read').input(onAccount).output(accountAnswerSchema),
   rename: operatorProcedure('accounts.rename')
     .input(z.object({ id, name: z.string() }).strict())
     .output(z.void()),

@@ -3,6 +3,7 @@ import type { ResultAsync } from 'neverthrow'
 import { token } from '@workspace/di'
 import type { IdentityId } from '@workspace/ids'
 import type { TenantRole } from '@workspace/replica/protocol'
+import { PROCEDURE_CODES } from '@workspace/rpc/codes'
 
 /** An account of the platform as an operator's list shows it: never a ban's reason. */
 export interface ListedAccount {
@@ -56,62 +57,38 @@ export interface AccountCard extends ListedAccount {
   readonly organisations: readonly AccountOrganisation[]
 }
 
-/** The codes `accounts.list` fails with: `failed` for any reason but its own. */
-export const LIST_CODES = ['not-operator', 'failed'] as const
+/** The codes `accounts.list` fails with: its procedure's, and `failed` for any other reason. */
+export const LIST_CODES = [...PROCEDURE_CODES['accounts.list'], 'failed'] as const
 
 export type ListCode = (typeof LIST_CODES)[number]
 
-/** The codes `accounts.read` fails with: `failed` for any reason but its own. */
-export const READ_CODES = ['not-operator', 'account-gone', 'failed'] as const
+/** The codes `accounts.read` fails with: its procedure's, and `failed` for any other reason. */
+export const READ_CODES = [...PROCEDURE_CODES['accounts.read'], 'failed'] as const
 
 export type ReadCode = (typeof READ_CODES)[number]
 
-/** The codes of each action on an account, as the platform lists them: `failed` for any other. */
-export const RENAME_CODES = [
-  'name-required',
-  'name-too-long',
-  'not-operator',
-  'account-gone',
-  'failed',
-] as const
-export const CHANGE_EMAIL_CODES = [
-  'email-invalid',
-  'email-taken',
-  'rate-limited',
-  'not-operator',
-  'account-gone',
-  'failed',
-] as const
-export const BAN_CODES = ['own-account', 'not-operator', 'account-gone', 'failed'] as const
-export const UNBAN_CODES = ['not-operator', 'account-gone', 'failed'] as const
+/**
+ * The codes of each action on an account, as its procedure declares them, and `failed` for any
+ * other reason (a rename's procedure declares `failed` itself).
+ */
+export const RENAME_CODES = PROCEDURE_CODES['accounts.rename']
+export const CHANGE_EMAIL_CODES = [...PROCEDURE_CODES['accounts.change-email'], 'failed'] as const
+export const BAN_CODES = [...PROCEDURE_CODES['accounts.ban'], 'failed'] as const
+export const UNBAN_CODES = [...PROCEDURE_CODES['accounts.unban'], 'failed'] as const
 export const REVOKE_SESSIONS_CODES = [
-  'own-account',
-  'not-operator',
-  'account-gone',
+  ...PROCEDURE_CODES['accounts.revoke-sessions'],
   'failed',
 ] as const
 export const REMOVE_TWO_FACTOR_CODES = [
-  'two-factor-changed',
-  'own-account',
-  'not-operator',
-  'account-gone',
+  ...PROCEDURE_CODES['accounts.remove-two-factor'],
   'failed',
 ] as const
-export const SEND_RESET_CODES = ['rate-limited', 'not-operator', 'account-gone', 'failed'] as const
+export const SEND_RESET_CODES = [...PROCEDURE_CODES['accounts.send-reset'], 'failed'] as const
 export const RESEND_VERIFICATION_CODES = [
-  'verified-before',
-  'rate-limited',
-  'not-operator',
-  'account-gone',
+  ...PROCEDURE_CODES['accounts.resend-verification'],
   'failed',
 ] as const
-export const REMOVE_CODES = [
-  'last-admin',
-  'own-account',
-  'not-operator',
-  'account-gone',
-  'failed',
-] as const
+export const REMOVE_CODES = [...PROCEDURE_CODES['accounts.remove'], 'failed'] as const
 
 export type RenameCode = (typeof RENAME_CODES)[number]
 export type ChangeEmailCode = (typeof CHANGE_EMAIL_CODES)[number]

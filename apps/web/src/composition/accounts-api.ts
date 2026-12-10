@@ -1,31 +1,37 @@
 /**
- * The gateway's console routes over HTTP, for an operator: a page of the platform's accounts and
- * one account's card. Each request is made with the credentials of the tab when it starts, read
- * once (the identity the tab shows, the session token saved for it and the sign-in that saved
- * it), and the device's id (`X-Perch-Device`). A refusal because that identity is no operator
- * (403 `not-operator`) takes `operator` off the roles this browser keeps for that sign-in alone,
- * whichever sign-in the tab or the browser shows by the time it is answered: a later one, of the
- * same account or not, keeps the roles its own welcome brought.
+ * The console's procedures at the gateway's request-reply entry (`<baseUrl>/rpc`), for an
+ * operator, through oRPC's client over the RPC protocol: a page of the platform's accounts, one
+ * account's card, and the actions on an account. Each call is made with the credentials of the
+ * tab when it starts, read once (the identity the tab shows, the session token saved for it and
+ * the sign-in that saved it), and the device's id (`X-Perch-Device`). A refusal because that
+ * identity is no operator (`not-operator`) takes `operator` off the roles this browser keeps for
+ * that sign-in alone, whichever sign-in the tab or the browser shows by the time it is answered:
+ * a later one, of the same account or not, keeps the roles its own welcome brought.
  */
 
-import type { ResultAsync } from 'neverthrow'
+import { createORPCClient, ORPCError } from '@orpc/client'
+import { RPCLink } from '@orpc/client/fetch'
+import type { ContractRouterClient } from '@orpc/contract'
+import { err, errAsync, ok, type Result, ResultAsync } from 'neverthrow'
 
-import type { DataError } from '@workspace/data'
-import { type IdentityId, idSchemas } from '@workspace/ids'
+import type { IdentityId } from '@workspace/ids'
 import type { PlatformRole } from '@workspace/kernel'
-import { CONTRACT_ROLES } from '@workspace/kernel'
-import { tenantRole } from '@workspace/replica/protocol'
-import { z } from '@workspace/zod'
+import { CONTRACT_ROLES, ExceptionBase } from '@workspace/kernel'
+import {
+  accountAnswerSchema,
+  accountPageSchema,
+  accountSearchSchema,
+  type RpcContract,
+} from '@workspace/rpc'
+import type { z } from '@workspace/zod'
 
 import {
   type AccountCard,
-  type AccountSearch,
   type AccountsPort,
   BAN_CODES,
   CHANGE_EMAIL_CODES,
   type ConsoleFailure,
   LIST_CODES,
-  type ListedAccount,
   READ_CODES,
   REMOVE_CODES,
   REMOVE_TWO_FACTOR_CODES,
@@ -37,7 +43,6 @@ import {
 } from '../platform/accounts.port'
 
 import type { Fetcher } from './gateway-auth'
-import { type BearerCalls, bearerCalls } from './gateway-bearer'
 
 /** The identity a request is made for, and the session token it presents. */
 export interface Credentials {
@@ -63,136 +68,163 @@ export interface AccountsDeps {
   readonly fetcher?: Fetcher
 }
 
-/** An account as `GET /console/accounts` lists it, its time as an ISO string. */
-const listedAccount = z.object({
-  id: idSchemas.identity.schema,
-  name: z.string(),
-  email: z.string(),
-  emailVerified: z.boolean(),
-  banned: z.boolean(),
-  operator: z.boolean(),
-  createdAt: z.iso.datetime(),
+/** The console's procedures, as oRPC's client calls them. */
+type AccountsClient = ContractRouterClient<RpcContract>['accounts']
+
+/** What `list` is asked with, and what it and `read` answer, as the contract has them. */
+const listInput = accountSearchSchema
+const listOutput = accountPageSchema
+const readOutput = accountAnswerSchema
+
+/** `failed`, naming what answered otherwise than the contract says. */
+const otherShape = (what: string): ConsoleFailure<'failed'> => ({
+  code: 'failed',
+  message: `the gateway answered ${what} of another shape`,
 })
 
-const listed = z.object({
-  accounts: z.array(listedAccount),
-  total: z.number().int().nonnegative(),
-})
-
-/** An account as `GET /console/accounts/:id` answers it: what it lacks as `null`. */
-const accountCard = listedAccount.extend({
-  hasProfile: z.boolean(),
-  lastSeenAt: z.iso.datetime().nullable(),
-  banReason: z.string().nullable(),
-  twoFactor: z.string().nullable(),
-  organisations: z.array(z.object({ key: z.string(), name: z.string(), role: tenantRole })),
-})
-
-const card = z.object({ account: accountCard })
-
-function listedView(account: z.infer<typeof listedAccount>): ListedAccount {
-  return { ...account, createdAt: new Date(account.createdAt) }
+/**
+ * A body that is no JSON where the entry answers JSON (the front's page of a failure, a proxy's
+ * text): no answer of the entry, which oRPC's link would read as an empty one.
+ */
+class ForeignAnswerException extends ExceptionBase {
+  readonly code = 'web:FOREIGN_ANSWER'
 }
 
-function cardView(account: z.infer<typeof accountCard>): AccountCard {
+/** Whether `response` carries a body that is no JSON. */
+async function foreign(response: Response): Promise<boolean> {
+  const type = response.headers.get('Content-Type') ?? ''
+
+  return !type.includes('json') && (await response.clone().text()) !== ''
+}
+
+/** Why a call failed for no code of its action: the code or the kind of the error, never a body. */
+function failedOf(error: unknown): ConsoleFailure<'failed'> {
+  if (error instanceof ORPCError) {
+    const code: unknown = error.code
+
+    return { code: 'failed', message: `the gateway answered ${String(code)}` }
+  }
+
+  return {
+    code: 'failed',
+    message: error instanceof Error ? `the call failed: ${error.name}` : 'the call failed',
+  }
+}
+
+/** The card of `account` as the port shows it: what it lacks left out rather than `null`. */
+function cardView(account: z.output<typeof readOutput>['account']): AccountCard {
   const { lastSeenAt, banReason, twoFactor, ...rest } = account
 
   return {
-    ...listedView(rest),
-    hasProfile: account.hasProfile,
-    organisations: account.organisations,
-    ...(lastSeenAt === null ? {} : { lastSeenAt: new Date(lastSeenAt) }),
+    ...rest,
+    ...(lastSeenAt === null ? {} : { lastSeenAt }),
     ...(banReason === null ? {} : { banReason }),
     ...(twoFactor === null ? {} : { twoFactor }),
   }
 }
 
 /**
- * Why a call failed, as its action says it: the gateway's refusal code when the action has it,
- * `failed` for any other refusal, an answer of another shape, a dead token or an unreachable
- * gateway. The message names a status or a code, never a body.
- */
-function failureOf<Code extends string>(
-  codes: readonly [Code, ...Code[]],
-  error: DataError,
-): ConsoleFailure<Code | 'failed'> {
-  const refused =
-    error.code === 'data:WRITE_REJECTED' ? z.enum(codes).safeParse(error.message) : undefined
-
-  return refused?.success === true
-    ? { code: refused.data, message: `the gateway refused: ${refused.data}` }
-    : { code: 'failed', message: `${error.code}: ${error.message}` }
-}
-
-/** The query of a page of accounts: the search text only when there is one. */
-const queryOf = (search: AccountSearch): string =>
-  new URLSearchParams({
-    ...(search.q === '' ? {} : { q: search.q }),
-    page: String(search.page),
-    size: String(search.size),
-  }).toString()
-
-/**
- * `GET <baseUrl>/console/accounts?q&page&size`, `GET <baseUrl>/console/accounts/:id` and the
- * actions on an account, `POST <baseUrl>/console/accounts/:id/<action>` answered 204: each answer
- * parsed, each failure one of its action's codes.
+ * The console's procedures at `<baseUrl>/rpc` (`baseUrl` absolute, as oRPC's link takes it): each
+ * failure one of its action's codes, `failed` for any other; `list` and `read` answers held to the
+ * contract's outputs, an answer of another shape `failed`; an action's success carries nothing.
  */
 export function accountsApi(baseUrl: string, deps: AccountsDeps): AccountsPort {
-  /** One call with the credentials of its start; a `not-operator` drops that sign-in's role. */
-  const asking = <T, Code extends string>(
-    codes: readonly [Code, ...Code[]],
-    call: (calls: BearerCalls) => ResultAsync<T, DataError>,
-  ): ResultAsync<T, ConsoleFailure<Code | 'failed'>> => {
-    const asker = deps.credentials()
-    const calls = bearerCalls(baseUrl, {
-      token: () => asker?.token,
-      device: deps.device,
-      ...(deps.fetcher === undefined ? {} : { fetcher: deps.fetcher }),
+  const fetcher: Fetcher = deps.fetcher ?? ((url, init) => fetch(url, init))
+  /** The request oRPC's link builds, sent through the fetcher; an answer that is no JSON refused. */
+  const bridge = async (request: Request): Promise<Response> => {
+    const response = await fetcher(request.url, {
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+      body: await request.text(),
     })
 
-    return call(calls).mapErr((error) => {
-      const failure = failureOf(codes, error)
+    if (await foreign(response)) {
+      throw new ForeignAnswerException(`the gateway answered ${response.status}, no JSON`)
+    }
 
-      if (failure.code === 'not-operator' && asker !== undefined) {
-        deps.dropRole(asker, CONTRACT_ROLES.operator)
-      }
-
-      return failure
-    })
+    return response
   }
 
-  /** The path of the account `id` names, under the console's routes. */
-  const accountPath = (id: IdentityId): string => `/console/accounts/${encodeURIComponent(id)}`
+  /** One call with the credentials of its start; a `not-operator` drops that sign-in's role. */
+  const asking = <T, Code extends string>(
+    codes: readonly Code[],
+    call: (client: AccountsClient) => Promise<T>,
+  ): ResultAsync<T, ConsoleFailure<Code | 'failed'>> => {
+    const asker = deps.credentials()
 
-  /** `POST` of an action on the account `id`, with `body` when it takes one, done on a 204. */
-  const acting =
-    <Code extends string>(codes: readonly [Code, ...Code[]], action: string) =>
-    (id: IdentityId, body?: object) =>
-      asking(codes, (calls) => calls.empty(`${accountPath(id)}/${action}`, 'POST', body))
+    if (asker === undefined) {
+      return errAsync({ code: 'failed', message: 'no credentials' })
+    }
 
-  const rename = acting(RENAME_CODES, 'rename')
-  const changeEmail = acting(CHANGE_EMAIL_CODES, 'email')
-  const ban = acting(BAN_CODES, 'ban')
-  const removeTwoFactor = acting(REMOVE_TWO_FACTOR_CODES, 'two-factor')
+    const client: ContractRouterClient<RpcContract> = createORPCClient(
+      new RPCLink({
+        url: `${baseUrl}/rpc`,
+        headers: { Authorization: `Bearer ${asker.token}`, 'X-Perch-Device': deps.device() },
+        fetch: bridge,
+      }),
+    )
+
+    return new ResultAsync(
+      (async (): Promise<Result<T, ConsoleFailure<Code | 'failed'>>> => {
+        try {
+          return ok(await call(client.accounts))
+        } catch (error) {
+          const code: unknown = error instanceof ORPCError && error.defined ? error.code : undefined
+          const own = codes.find((each) => each === code)
+
+          if (own === undefined) {
+            return err(failedOf(error))
+          }
+
+          if (own === 'not-operator') {
+            deps.dropRole(asker, CONTRACT_ROLES.operator)
+          }
+
+          return err({ code: own, message: `the gateway refused: ${own}` })
+        }
+      })(),
+    )
+  }
+
+  /** An action done: its answer carries nothing, and one that carries something is no answer of it. */
+  const done = <Code extends string>(acted: ResultAsync<unknown, ConsoleFailure<Code>>) =>
+    acted.andThen((answer) =>
+      answer === undefined ? ok(undefined) : err(otherShape("an action's answer")),
+    )
 
   return {
-    list: (search) =>
-      asking(LIST_CODES, (calls) =>
-        calls.json(`/console/accounts?${queryOf(search)}`, 'GET', listed),
-      ).map((answer) => ({ accounts: answer.accounts.map(listedView), total: answer.total })),
+    list: (search) => {
+      const input = listInput.safeParse(search)
+
+      return input.success
+        ? asking(LIST_CODES, (client) => client.list(input.data)).andThen((answer) => {
+            const page = listOutput.safeParse(answer)
+
+            return page.success ? ok(page.data) : err(otherShape('a page'))
+          })
+        : errAsync({ code: 'failed', message: 'a search the console does not take' })
+    },
     read: (id) =>
-      asking(READ_CODES, (calls) => calls.json(accountPath(id), 'GET', card)).map((answer) =>
-        cardView(answer.account),
+      asking(READ_CODES, (client) => client.read({ id })).andThen((answer) => {
+        const card = readOutput.safeParse(answer)
+
+        return card.success ? ok(cardView(card.data.account)) : err(otherShape('a card'))
+      }),
+    rename: (id, name) => done(asking(RENAME_CODES, (client) => client.rename({ id, name }))),
+    changeEmail: (id, email) =>
+      done(asking(CHANGE_EMAIL_CODES, (client) => client['change-email']({ id, email }))),
+    // The entry trims the reason: an empty one is none.
+    ban: (id, reason) => done(asking(BAN_CODES, (client) => client.ban({ id, reason }))),
+    unban: (id) => done(asking(UNBAN_CODES, (client) => client.unban({ id }))),
+    revokeSessions: (id) =>
+      done(asking(REVOKE_SESSIONS_CODES, (client) => client['revoke-sessions']({ id }))),
+    removeTwoFactor: (id, factor) =>
+      done(
+        asking(REMOVE_TWO_FACTOR_CODES, (client) => client['remove-two-factor']({ id, factor })),
       ),
-    rename: (id, name) => rename(id, { name }),
-    changeEmail: (id, email) => changeEmail(id, { email }),
-    // The gateway takes a body for every ban, and trims the reason: an empty one is none.
-    ban: (id, reason) => ban(id, { reason }),
-    unban: acting(UNBAN_CODES, 'unban'),
-    revokeSessions: acting(REVOKE_SESSIONS_CODES, 'sign-out'),
-    removeTwoFactor: (id, factor) => removeTwoFactor(id, { factor }),
-    sendReset: acting(SEND_RESET_CODES, 'reset'),
-    resendVerification: acting(RESEND_VERIFICATION_CODES, 'verification'),
-    remove: acting(REMOVE_CODES, 'removal'),
+    sendReset: (id) => done(asking(SEND_RESET_CODES, (client) => client['send-reset']({ id }))),
+    resendVerification: (id) =>
+      done(asking(RESEND_VERIFICATION_CODES, (client) => client['resend-verification']({ id }))),
+    remove: (id) => done(asking(REMOVE_CODES, (client) => client.remove({ id }))),
   }
 }

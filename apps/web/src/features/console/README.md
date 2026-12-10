@@ -5,8 +5,9 @@
 The platform operator's console: the platform's accounts, for an account that holds the
 platform role `operator`, and the card of one account with the actions an operator takes on it.
 It holds no data of its own on the device: the list, the card and the actions go through the
-gateway's console routes over the `ACCOUNTS` port (`accountsApi` in the composition root: each
-request with the credentials the tab holds as it starts, and this device's id). Layers:
+console's procedures at the gateway's request-reply entry over the `ACCOUNTS` port (`accountsApi`
+in the composition root, oRPC's client: each call with the credentials the tab holds as it
+starts, and this device's id). Layers:
 `domain/` holds the searches the pages' addresses carry (`account-search.entity.ts`: the search
 text, the page and its size, the sizes a page takes, and where the list comes from;
 `account-card.entity.ts`: the account's id, where the card comes from, `accountIdOf`, and the
@@ -25,10 +26,11 @@ marks they share (`components/mark-badge`) and the i18n catalogs.
 - Both pages are lazy pages (`LazyPage`): their code (containers, views, machines) loads apart
   from the first frame, when an operator first opens one of them, never for any other device; the
   routes, their search schemas (`domain/`) and the service stay in the first frame.
-- No shapes or commands: the rows come from `GET /console/accounts?q&page&size` (each account's
-  identity id, name, email, verified, banned, operator and when it was made, with how many the
-  search finds in all), an account from `GET /console/accounts/:id`, and the actions are
-  `POST /console/accounts/:id/{rename,email,ban,unban,sign-out,two-factor,reset,verification,removal}`.
+- No shapes or commands: the rows come from the procedure `accounts.list` with `{ q, page, size }`
+  (each account's identity id, name, email, verified, banned, operator and when it was made, with
+  how many the search finds in all), an account from `accounts.read` with `{ id }`, and the actions
+  are `accounts.{rename,change-email,ban,unban,revoke-sessions,remove-two-factor,send-reset,
+  resend-verification,remove}`, each `POST <gateway>/rpc/accounts/<action>` (`@workspace/rpc`).
 - Providers: `ACCOUNTS_SERVICE`, over the `ACCOUNTS` port.
 - i18n namespace `console.*` (`presentation/i18n/console.en.json`, `console.es.json`).
 - Anchors: screens `console.users` and `console.account` in `contract/domain/screens/console/`.

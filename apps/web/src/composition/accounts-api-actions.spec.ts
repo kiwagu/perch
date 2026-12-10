@@ -6,8 +6,12 @@ import { CONTRACT_ROLES } from '@workspace/kernel'
 
 import type { AccountsPort, Acted } from '../platform/accounts.port'
 
-import { fakeFetch, noContent, respond } from './__fixtures__/gateway-fetch'
+import { fakeFetch, respond, respondText } from './__fixtures__/gateway-fetch'
+import { rpcRefused, rpcVoid } from './__fixtures__/rpc-answers'
 import { accountsApi } from './accounts-api'
+
+/** Where the tab reaches the gateway. */
+const BASE = 'https://perch.test/backend'
 
 const ann = { identity: identityIdFactory.create(), token: 'token-ann', signIn: 'sign-in-ann' }
 const cara = identityIdFactory.create()
@@ -15,7 +19,7 @@ const cara = identityIdFactory.create()
 /** The client over `fetcher`, asking as Ann with her token, the roles dropped into `dropped`. */
 function api(fetcher: ReturnType<typeof fakeFetch>['fetcher']) {
   const dropped: Array<readonly [IdentityId, PlatformRole]> = []
-  const client = accountsApi('/backend', {
+  const client = accountsApi(BASE, {
     credentials: () => ann,
     device: () => 'device-1',
     dropRole: (asker, role) => {
@@ -31,8 +35,10 @@ function api(fetcher: ReturnType<typeof fakeFetch>['fetcher']) {
 interface Action {
   readonly name: string
   readonly run: (client: AccountsPort) => Acted<string>
+  /** The procedure's path under the entry. */
   readonly path: string
-  readonly body: unknown
+  /** Its input. */
+  readonly input: unknown
   /** The codes the gateway answers that are the action's own, besides `not-operator`. */
   readonly own: ReadonlyArray<readonly [status: number, code: string]>
 }
@@ -42,7 +48,7 @@ const ACTIONS: readonly Action[] = [
     name: 'rename',
     run: (client) => client.rename(cara, 'Cara Smith'),
     path: 'rename',
-    body: { name: 'Cara Smith' },
+    input: { id: cara, name: 'Cara Smith' },
     own: [
       [400, 'name-required'],
       [400, 'name-too-long'],
@@ -53,8 +59,8 @@ const ACTIONS: readonly Action[] = [
   {
     name: 'changeEmail',
     run: (client) => client.changeEmail(cara, 'cara@example.org'),
-    path: 'email',
-    body: { email: 'cara@example.org' },
+    path: 'change-email',
+    input: { id: cara, email: 'cara@example.org' },
     own: [
       [400, 'email-invalid'],
       [409, 'email-taken'],
@@ -66,7 +72,7 @@ const ACTIONS: readonly Action[] = [
     name: 'ban',
     run: (client) => client.ban(cara, 'spam'),
     path: 'ban',
-    body: { reason: 'spam' },
+    input: { id: cara, reason: 'spam' },
     own: [
       [409, 'own-account'],
       [404, 'account-gone'],
@@ -76,14 +82,14 @@ const ACTIONS: readonly Action[] = [
     name: 'unban',
     run: (client) => client.unban(cara),
     path: 'unban',
-    body: undefined,
+    input: { id: cara },
     own: [[404, 'account-gone']],
   },
   {
     name: 'revokeSessions',
     run: (client) => client.revokeSessions(cara),
-    path: 'sign-out',
-    body: undefined,
+    path: 'revoke-sessions',
+    input: { id: cara },
     own: [
       [409, 'own-account'],
       [404, 'account-gone'],
@@ -92,8 +98,8 @@ const ACTIONS: readonly Action[] = [
   {
     name: 'removeTwoFactor',
     run: (client) => client.removeTwoFactor(cara, 'tfa_shown'),
-    path: 'two-factor',
-    body: { factor: 'tfa_shown' },
+    path: 'remove-two-factor',
+    input: { id: cara, factor: 'tfa_shown' },
     own: [
       [409, 'two-factor-changed'],
       [409, 'own-account'],
@@ -103,8 +109,8 @@ const ACTIONS: readonly Action[] = [
   {
     name: 'sendReset',
     run: (client) => client.sendReset(cara),
-    path: 'reset',
-    body: undefined,
+    path: 'send-reset',
+    input: { id: cara },
     own: [
       [429, 'rate-limited'],
       [404, 'account-gone'],
@@ -113,8 +119,8 @@ const ACTIONS: readonly Action[] = [
   {
     name: 'resendVerification',
     run: (client) => client.resendVerification(cara),
-    path: 'verification',
-    body: undefined,
+    path: 'resend-verification',
+    input: { id: cara },
     own: [
       [409, 'verified-before'],
       [429, 'rate-limited'],
@@ -124,8 +130,8 @@ const ACTIONS: readonly Action[] = [
   {
     name: 'remove',
     run: (client) => client.remove(cara),
-    path: 'removal',
-    body: undefined,
+    path: 'remove',
+    input: { id: cara },
     own: [
       [409, 'last-admin'],
       [409, 'own-account'],
@@ -149,18 +155,18 @@ const FOREIGN: Readonly<Record<string, readonly [number, string]>> = {
 
 describe("accountsApi's actions on an account", () => {
   it.each(ACTIONS)(
-    '$name posts to its console route with the bearer token and the device, done on a 204',
+    '$name calls its procedure with the bearer token and the device, done on its empty answer',
     async (action) => {
-      const { fetcher, sent } = fakeFetch(noContent())
+      const { fetcher, sent } = fakeFetch(rpcVoid())
 
       expect((await action.run(api(fetcher).client))._unsafeUnwrap()).toBeUndefined()
       expect(sent).toEqual([
         {
-          url: `/backend/console/accounts/${cara}/${action.path}`,
+          url: `${BASE}/rpc/accounts/${action.path}`,
           method: 'POST',
           authorization: 'Bearer token-ann',
           device: 'device-1',
-          body: action.body,
+          body: { json: action.input },
         },
       ])
     },
@@ -170,7 +176,7 @@ describe("accountsApi's actions on an account", () => {
     '$name fails with each of its own codes as the gateway answers it',
     async (action) => {
       for (const [status, code] of action.own) {
-        const { fetcher } = fakeFetch(respond(status, { code }))
+        const { fetcher } = fakeFetch(rpcRefused(code, status))
 
         expect((await action.run(api(fetcher).client))._unsafeUnwrapErr().code).toBe(code)
       }
@@ -178,15 +184,16 @@ describe("accountsApi's actions on an account", () => {
   )
 
   it.each(ACTIONS)(
-    '$name fails with failed for a bad request, a code of another action, a 401, a 500 and offline',
+    '$name fails with failed for a bad request, a code of another action, a 401, a 500, offline and an answer that is no JSON',
     async (action) => {
       const [status, code] = FOREIGN[action.name] ?? expect.unreachable('a foreign code')
       const answers = [
-        respond(400, { code: 'bad-request' }),
-        respond(status, { code }),
-        respond(401, { code: 'unauthorized' }),
-        respond(500, { code: 'internal' }),
+        rpcRefused('bad-request', 400),
+        rpcRefused(code, status),
+        rpcRefused('unauthorized', 401),
+        rpcRefused('internal', 500),
         () => Promise.reject(new TypeError('Failed to fetch')),
+        respondText(200, 'done'),
       ]
 
       for (const answer of answers) {
@@ -201,7 +208,7 @@ describe("accountsApi's actions on an account", () => {
   it.each(ACTIONS)(
     "$name refused with not-operator takes operator off the asker's roles",
     async (action) => {
-      const { client, dropped } = api(fakeFetch(respond(403, { code: 'not-operator' })).fetcher)
+      const { client, dropped } = api(fakeFetch(rpcRefused('not-operator', 403)).fetcher)
 
       expect((await action.run(client))._unsafeUnwrapErr().code).toBe('not-operator')
       expect(dropped).toEqual([[ann.identity, CONTRACT_ROLES.operator]])
@@ -209,21 +216,26 @@ describe("accountsApi's actions on an account", () => {
   )
 
   it('sends the reason of a ban as typed, an empty one included, for the gateway to trim', async () => {
-    const { fetcher, sent } = fakeFetch(noContent())
+    const { fetcher, sent } = fakeFetch(rpcVoid())
     const { client } = api(fetcher)
 
     expect((await client.ban(cara, '')).isOk()).toBe(true)
     expect((await client.ban(cara, '  spam  ')).isOk()).toBe(true)
 
-    expect(sent.map(({ body }) => body)).toEqual([{ reason: '' }, { reason: '  spam  ' }])
+    expect(sent.map(({ body }) => body)).toEqual([
+      { json: { id: cara, reason: '' } },
+      { json: { id: cara, reason: '  spam  ' } },
+    ])
   })
 
-  it("encodes the account's id into the path", async () => {
-    const { fetcher, sent } = fakeFetch(noContent())
+  it("sends the account's id as it is, in the input", async () => {
+    const { fetcher, sent } = fakeFetch(rpcVoid())
     const odd = 'idn_a/b?c' as IdentityId
 
     expect((await api(fetcher).client.unban(odd)).isOk()).toBe(true)
 
-    expect(sent.map(({ url }) => url)).toEqual(['/backend/console/accounts/idn_a%2Fb%3Fc/unban'])
+    expect(sent.map(({ url, body }) => [url, body])).toEqual([
+      [`${BASE}/rpc/accounts/unban`, { json: { id: odd } }],
+    ])
   })
 })

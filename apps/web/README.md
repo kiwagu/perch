@@ -251,12 +251,14 @@ modeling stage.
   `data:RATE_LIMITED`, any other refusal `data:WRITE_REJECTED` with the gateway's code). `passkeysApi`
   is the `PASSKEYS` port over `GET /passkeys`, `POST /passkeys/options` plus the browser's window
   plus `POST /passkeys` (`add`) and `DELETE /passkeys/:id`. `accountsApi` is the `ACCOUNTS`
-  port over the console routes `GET /console/accounts?q&page&size`,
-  `GET /console/accounts/:id` and the actions on an account,
-  `POST /console/accounts/:id/{rename,email,ban,unban,sign-out,reset,verification,removal}`
-  (each answered 204), for an operator: each request reads the tab's credentials once as
-  it starts (the identity it shows, the token saved for it and the sign-in that saved it), each
-  answer is parsed and each refusal is a code of its action (`failed` for any other), and a
+  port over the console's procedures at the gateway's request-reply entry (`<gateway>/rpc`,
+  oRPC's client and the procedure contract of `@workspace/rpc`, its gateway address absolute):
+  `accounts.list`, `accounts.read` and the actions on an account (each done on an answer with
+  nothing in it), for an operator: each call reads the tab's credentials once as it starts (the
+  identity it shows, the token saved for it and the sign-in that saved it), the list's and the
+  card's answers are held to the contract, a body that is no JSON is no answer of the entry, and
+  each refusal is a code its procedure declares (`failed` for any other; the port's lists are
+  each procedure's codes from `@workspace/rpc/codes` and `failed`), and a
   `not-operator` takes `operator` off the roles saved for that sign-in alone
   (`SessionService.dropRole`), whichever sign-in is shown or current by then. One tab per browser leads the
   identity's sync through a Web Lock and runs the sync engine over the gateway's WebSocket

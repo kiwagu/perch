@@ -6,7 +6,8 @@ import type { PlatformRole } from '@workspace/kernel'
 import { CONTRACT_ROLES, CONTRACT_ROUTES } from '@workspace/kernel'
 import { projected } from '@workspace/ui-contract/machines'
 
-import { fakeFetch, respond } from '../../../../composition/__fixtures__/gateway-fetch'
+import { fakeFetch } from '../../../../composition/__fixtures__/gateway-fetch'
+import { rpcRefused } from '../../../../composition/__fixtures__/rpc-answers'
 import { accountsApi } from '../../../../composition/accounts-api'
 import { FakeAccounts, una } from '../../../../platform/__fixtures__/accounts'
 import type { AccountsPort } from '../../../../platform/accounts.port'
@@ -319,13 +320,13 @@ describe('the account card over the gateway', () => {
   it("shows not-operator in the area and takes operator off the asker's roles (R28)", async () => {
     const asker = identityIdFactory.create()
     const dropped: Array<readonly [IdentityId, PlatformRole]> = []
-    const gateway = accountsApi('/backend', {
+    const gateway = accountsApi('https://perch.test/backend', {
       credentials: () => ({ identity: asker, token: 'token-asker', signIn: 'sign-in-asker' }),
       device: () => 'device-1',
       dropRole: (from, role) => {
         dropped.push([from.identity, role])
       },
-      fetcher: fakeFetch(respond(403, { code: 'not-operator' })).fetcher,
+      fetcher: fakeFetch(rpcRefused('not-operator', 403)).fetcher,
     })
     const { actor, emitted } = running(gateway)
 
