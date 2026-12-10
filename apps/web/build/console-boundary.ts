@@ -12,7 +12,9 @@
  * load path reaches or preloads (a), in no precached chunk (b), and no chunk an ordinary path
  * reaches may be left out of the precache (c). The ordinary paths start at the page's scripts and
  * preloads and follow every chunk's static imports, every dynamic import but the console's two
- * loader edges, and the preload list Vite emits for each dynamic import it follows.
+ * loader edges, and the preload list Vite emits for each dynamic import it follows. A script the
+ * page runs or preloads as code that is no chunk, whatever its name, and a script held inline fail
+ * the check (a): it cannot see what they import.
  */
 
 import { readFileSync } from 'node:fs'
@@ -119,19 +121,48 @@ function inBuild(address: string | undefined): string | undefined {
     : undefined
 }
 
-/** The files a page loads as module scripts, and those its `modulepreload` and `preload` links name. */
+/** The `as` values of a link that fetches code: a script's, a worker's or a worklet's. */
+const CODE_DESTINATIONS = new Set([
+  'script',
+  'worker',
+  'sharedworker',
+  'serviceworker',
+  'audioworklet',
+  'paintworklet',
+])
+
+/**
+ * What a page loads: the files it runs as code (its scripts' sources, whatever their names, and
+ * the files its `modulepreload` links and its `preload` links `as` code name), the other files its
+ * `preload` and `prefetch` links name, and how many scripts it holds inline, whatever their type.
+ */
 export function pageOf(html: string): BuildGraph['page'] {
   const scripts: string[] = []
   const preloads: string[] = []
+  let inline = 0
+  const lower = html.toLowerCase()
   const attribute = (attributes: string, name: string) =>
     new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i')
       .exec(attributes)
       ?.slice(1)
       .find((value) => value !== undefined)
 
-  for (const [, tag = '', attributes = ''] of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
+  for (const match of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
+    const [whole, tag = '', attributes = ''] = match
+
     if (tag.toLowerCase() === 'script') {
-      const file = inBuild(attribute(attributes, 'src'))
+      const src = attribute(attributes, 'src')
+
+      if (src === undefined) {
+        const start = match.index + whole.length
+        const end = lower.indexOf('</script', start)
+
+        inline += html.slice(start, end === -1 ? undefined : end).trim() === '' ? 0 : 1
+
+        continue
+      }
+
+      const file = inBuild(src)
 
       if (file !== undefined) {
         scripts.push(file)
@@ -141,14 +172,21 @@ export function pageOf(html: string): BuildGraph['page'] {
     }
 
     const rels = (attribute(attributes, 'rel') ?? '').toLowerCase().split(/\s+/)
+    const as = (attribute(attributes, 'as') ?? '').toLowerCase()
     const file = inBuild(attribute(attributes, 'href'))
 
-    if (file !== undefined && rels.some((rel) => rel === 'modulepreload' || rel === 'preload')) {
+    if (file === undefined) {
+      continue
+    }
+
+    if (rels.includes('modulepreload') || (rels.includes('preload') && CODE_DESTINATIONS.has(as))) {
+      scripts.push(file)
+    } else if (rels.includes('preload') || rels.includes('prefetch')) {
       preloads.push(file)
     }
   }
 
-  return { scripts, preloads }
+  return { scripts, preloads, inline }
 }
 
 /** The files the service worker's precache manifest names. */

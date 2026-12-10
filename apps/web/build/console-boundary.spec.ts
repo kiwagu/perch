@@ -165,7 +165,7 @@ function keptBuild(): BuildGraph {
       { host: FRAME, file: BROWSER_CHUNK, deps: [BROWSER_CHUNK] },
       { host: FRAME, file: ES_CHUNK, deps: [ES_CHUNK] },
     ],
-    page: { scripts: [RUNTIME, FRAME], preloads: [] },
+    page: { scripts: [RUNTIME, FRAME], preloads: [], inline: 0 },
     precached: [FRAME, RUNTIME, BROWSER_CHUNK, ES_CHUNK, SETTINGS_CHUNK],
   }
 }
@@ -278,7 +278,10 @@ describe('boundaryProblems', () => {
   it.each([
     [
       'an HTML modulepreload',
-      (graph: BuildGraph) => ({ ...graph, page: { ...graph.page, preloads: [CONSOLE_CHUNK] } }),
+      (graph: BuildGraph) => ({
+        ...graph,
+        page: { ...graph.page, scripts: [...graph.page.scripts, CONSOLE_CHUNK] },
+      }),
     ],
     [
       'an HTML preload',
@@ -310,15 +313,42 @@ describe('boundaryProblems', () => {
     )
   })
 
-  it('fails a script the page loads or preloads that is no chunk of the build, whose imports it cannot see (a)', () => {
+  it('fails a script the page runs or preloads as one that is no chunk of the build, whatever its name, and an inline one: it cannot see what they import (a)', () => {
     const graph = changed((built) => ({
       ...built,
-      page: { scripts: [...built.page.scripts, 'register.js'], preloads: ['assets/extra.mjs'] },
+      page: {
+        scripts: [...built.page.scripts, 'register.js', 'assets/extra.mjs', 'bootstrap'],
+        preloads: [],
+        inline: 2,
+      },
     }))
 
     expect(problemsOf(graph)).toEqual([
       '(a) the page loads register.js, which is no chunk of the build: the check cannot see what it imports',
       '(a) the page loads assets/extra.mjs, which is no chunk of the build: the check cannot see what it imports',
+      '(a) the page loads bootstrap, which is no chunk of the build: the check cannot see what it imports',
+      '(a) the page holds 2 inline script(s): the check cannot see what they import',
+    ])
+  })
+
+  it('fails, from the written page, a script with no suffix and a link that preloads one as a script (a)', () => {
+    const graph = changed((built) => ({
+      ...built,
+      page: pageOf(
+        [
+          ...built.page.scripts.map((file) => `<script type="module" src="/${file}"></script>`),
+          '<script type="module" src="/bootstrap"></script>',
+          '<link rel="modulepreload" href="/assets/boot">',
+          '<link rel="preload" as="script" href="/assets/run">',
+          '<link rel="preload" as="font" href="/assets/inter">',
+        ].join('\n'),
+      ),
+    }))
+
+    expect(problemsOf(graph)).toEqual([
+      '(a) the page loads bootstrap, which is no chunk of the build: the check cannot see what it imports',
+      '(a) the page loads assets/boot, which is no chunk of the build: the check cannot see what it imports',
+      '(a) the page loads assets/run, which is no chunk of the build: the check cannot see what it imports',
     ])
   })
 
@@ -327,7 +357,7 @@ describe('boundaryProblems', () => {
       ...built,
       page: {
         ...built.page,
-        preloads: ['assets/first-frame-a.css', 'assets/inter-latin.woff2', 'icon.svg'],
+        preloads: ['assets/first-frame-a.css', 'assets/inter-latin.woff2', 'icon.svg', 'data'],
       },
     }))
 
@@ -451,16 +481,28 @@ describe('pageOf', () => {
       [
         '<script type="module" crossorigin src="/assets/first-frame-a.js?v=1"></script>',
         '<script type="module" src="./assets/rolldown-runtime-r.js#start"></script>',
+        '<script src="/bootstrap"></script>',
         '<link rel="modulepreload" href="/assets/console-k.js?v=1">',
         "<link rel='preload' as='script' href='assets/settings-s.js'>",
+        '<link rel="preload" as="font" href="/assets/inter-latin.woff2">',
+        '<link rel="prefetch" href="/assets/later-l.js">',
         '<link rel="stylesheet" href="/assets/first-frame-a.css">',
         '<script src="https://cdn.example.test/elsewhere.js"></script>',
+        '<SCRIPT>window.started = Date.now()</SCRIPT>',
+        '<script type="module">\n</script>',
       ].join('\n'),
     )
 
     expect(page).toEqual({
-      scripts: ['assets/first-frame-a.js', 'assets/rolldown-runtime-r.js'],
-      preloads: ['assets/console-k.js', 'assets/settings-s.js'],
+      scripts: [
+        'assets/first-frame-a.js',
+        'assets/rolldown-runtime-r.js',
+        'bootstrap',
+        'assets/console-k.js',
+        'assets/settings-s.js',
+      ],
+      preloads: ['assets/inter-latin.woff2', 'assets/later-l.js'],
+      inline: 1,
     })
   })
 })

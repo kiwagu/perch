@@ -46,8 +46,15 @@ export interface BuildGraph {
   readonly modules: ReadonlyMap<string, ModuleEdges>
   readonly chunks: readonly ChunkFacts[]
   readonly preloads: readonly PreloadFacts[]
-  /** The page's module scripts, and the files its `modulepreload` and `preload` links name. */
-  readonly page: { readonly scripts: readonly string[]; readonly preloads: readonly string[] }
+  /** What the page loads: what it runs as code, the other files it fetches, its inline scripts. */
+  readonly page: {
+    /** The files of its scripts, and those its links preload as scripts. */
+    readonly scripts: readonly string[]
+    /** The other files its links preload or prefetch. */
+    readonly preloads: readonly string[]
+    /** How many scripts it holds inline. */
+    readonly inline: number
+  }
   /** The files the service worker precaches. */
   readonly precached: readonly string[]
 }
@@ -126,13 +133,18 @@ export function boundaryProblems(graph: BuildGraph, rules: BoundaryRules): strin
   const exempt = (host: string, file: string) => hosts.has(host) && targets.has(file)
   const chunks = new Map(graph.chunks.map((chunk) => [chunk.file, chunk]))
 
-  // A script the page loads that the bundle did not emit: what it imports is out of the check's sight.
-  for (const file of [...graph.page.scripts, ...graph.page.preloads]) {
-    if (/\.m?js$/.test(file) && !chunks.has(file)) {
-      problems.push(
-        `(a) the page loads ${file}, which is no chunk of the build: the check cannot see what it imports`,
-      )
-    }
+  // Code the page runs that the bundle did not emit, whatever its name: what it imports is out of
+  // the check's sight.
+  for (const file of graph.page.scripts.filter((each) => !chunks.has(each))) {
+    problems.push(
+      `(a) the page loads ${file}, which is no chunk of the build: the check cannot see what it imports`,
+    )
+  }
+
+  if (graph.page.inline > 0) {
+    problems.push(
+      `(a) the page holds ${graph.page.inline} inline script(s): the check cannot see what they import`,
+    )
   }
   const reached = new Map<string, Reach>()
   const waiting: Array<readonly [string, Reach]> = [
