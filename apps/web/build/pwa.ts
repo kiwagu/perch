@@ -54,7 +54,10 @@ export function pwa(): PluginOption {
     },
     workbox: {
       globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
-      globIgnores: ['**/*.map', '**/*.wasm', 'ui-manifest/**'],
+      // Every built script is precached but the operator console's (`console-*.js`), which an
+      // ordinary device never loads: a console page opened cold needs the network, and one whose
+      // code did not load shows the frame's failure until it is rendered again.
+      globIgnores: ['**/*.map', '**/*.wasm', 'ui-manifest/**', 'assets/console-*.js'],
       // The page is cached under `SHELL`, not its own name, so no page load matches it.
       manifestTransforms: [
         (entries) =>

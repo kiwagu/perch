@@ -9,10 +9,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { CONTRACT_ROLES, CONTRACT_ROUTES } from '@workspace/kernel'
 import { GUEST, IDENTITY } from '@workspace/ui-contract/anchors'
 
+import { CONSOLE_PAGES } from '../../composition/console-pages'
 import { routerOf } from '../../platform/__fixtures__/router'
 import { NotFoundModule } from '../not-found/not-found.module'
 
-import { ConsoleModule } from './console.module'
+import { consoleModule } from './console.module'
 
 /** The console's pages whose code has been loaded, by name. */
 const loaded = vi.hoisted(() => new Set<string>())
@@ -39,7 +40,7 @@ const REFUSED: readonly (readonly string[])[] = [
 
 /** The router of the console at `path` for a device holding `roles`, loaded; nothing renders it. */
 async function opened(roles: readonly string[], path: string) {
-  const router = routerOf([ConsoleModule, NotFoundModule], roles, path)
+  const router = routerOf([consoleModule(CONSOLE_PAGES), NotFoundModule], roles, path)
 
   await router.load()
 

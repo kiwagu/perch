@@ -13,14 +13,24 @@ import {
   FakeAccounts,
   refusedWith,
 } from '../../../../../platform/__fixtures__/accounts'
+import { underAppI18n } from '../../../../../platform/__fixtures__/app-i18n'
 import { fakeServices, fakeSession } from '../../../../../platform/__fixtures__/session'
 import { ACCOUNTS } from '../../../../../platform/accounts.port'
 import { createAppRouter } from '../../../../../platform/router'
 import type { SessionPort } from '../../../../../platform/session.port'
 import { renderWithProviders } from '../../../../../test-utils'
-import { ConsoleModule } from '../../../console.module'
+import { consoleModule } from '../../../console.module'
+import { AccountContainer } from '../account/account.container'
+
+import { UsersContainer } from './users.container'
 
 const LIST = 'console.users.list'
+
+/** The console's module over its pages themselves, as the app's loaders hand them over. */
+const CONSOLE = consoleModule({
+  UsersPage: { load: async () => UsersContainer },
+  AccountPage: { load: async () => AccountContainer },
+})
 
 const opal: NonNullable<ReturnType<SessionPort['current']>> = {
   id: identityIdFactory.create(),
@@ -37,7 +47,7 @@ const others = accountsNamed('Other', 4, new Date('2026-10-11T08:00:00.000Z'))
  * The users page on the application's router for Opal, an operator, over `accounts`, opened at
  * `at`: the router strips a default from the address and keeps the size it retains, as in the app.
  */
-async function openPage(accounts: FakeAccounts, at: string = CONTRACT_ROUTES['console.users']) {
+function routed(accounts: FakeAccounts, at: string) {
   const session = {
     ...fakeSession().session,
     current: () => opal,
@@ -48,13 +58,26 @@ async function openPage(accounts: FakeAccounts, at: string = CONTRACT_ROUTES['co
   services.container.singleton(ACCOUNTS, () => accounts)
 
   const router = createAppRouter({
-    modules: [ConsoleModule],
+    modules: [CONSOLE],
     session,
     layout: () => <Outlet />,
     history: createMemoryHistory({ initialEntries: [at] }),
   })
 
-  renderWithProviders(<RouterProvider router={router} />, { container: services.container })
+  return { router, services }
+}
+
+async function openPage(
+  accounts: FakeAccounts,
+  at: string = CONTRACT_ROUTES['console.users'],
+  locale: 'en' | 'es' = 'en',
+) {
+  const { router, services } = routed(accounts, at)
+
+  renderWithProviders(<RouterProvider router={router} />, {
+    container: services.container,
+    locale,
+  })
   await screen.findByTestId('console.users.heading')
 
   return router
@@ -292,5 +315,36 @@ describe('UsersContainer on the router', () => {
     act(() => accounts.release())
 
     expect(await namesShown(5)).toHaveLength(5)
+  })
+})
+
+describe('UsersContainer in each language', () => {
+  it('shows its strings in English, and in Spanish where Spanish is the language', async () => {
+    await openPage(withAccounts())
+
+    expect(screen.getByTestId('console.users.heading').textContent).toContain('Accounts')
+  })
+
+  it('shows its strings in Spanish where Spanish is the language', async () => {
+    await openPage(withAccounts(), CONTRACT_ROUTES['console.users'], 'es')
+
+    expect(screen.getByTestId('console.users.heading').textContent).toContain('Cuentas')
+  })
+
+  it("follows a change of the language while open: its strings at once, the application's once their catalog loaded", async () => {
+    const { router, services } = routed(withAccounts(), CONTRACT_ROUTES['console.users'])
+    const app = underAppI18n(<RouterProvider router={router} />, services)
+    const heading = await screen.findByTestId('console.users.heading')
+
+    expect([heading.textContent, app.appText()]).toEqual(['Accounts', 'Starting Perch…'])
+
+    app.chooseSpanish()
+
+    await waitFor(() => expect(heading.textContent).toBe('Cuentas'))
+    expect(app.appText()).toBe('Starting Perch…')
+
+    await app.loadSpanish()
+
+    expect([heading.textContent, app.appText()]).toEqual(['Cuentas', 'Iniciando Perch…'])
   })
 })

@@ -23,9 +23,19 @@ marks they share (`components/mark-badge`) and the i18n catalogs.
   stays out of the address, and `size` is retained across a new search.
 - Route: the screen `console.account` (roles `operator`, likewise) renders `AccountPage`. Its search: `id`
   (within the length of the contract's `id` value), the identity id of the account.
-- Both pages are lazy pages (`LazyPage`): their code (containers, views, machines) loads apart
-  from the first frame, when an operator first opens one of them, never for any other device; the
-  routes, their search schemas (`domain/`) and the service stay in the first frame.
+- Both pages are lazy pages (`LazyPage`) the composition gives the module
+  (`consoleModule(CONSOLE_PAGES)`, `src/composition/console-pages.ts`): their code (containers,
+  views, machines, the console's texts in both languages, the `ACCOUNTS` adapter with oRPC's
+  client and the procedure contract) loads apart from the first frame, in the build's `console`
+  chunk, when an operator first opens one of them, never for any other device; the loader hands
+  the adapter's builder to the root, which builds the port when a console page first resolves it.
+  The routes, their search schemas (`domain/`) and the service stay in the first frame. The
+  service worker does not precache the console's chunk: a console page opened cold needs the
+  network.
+- Texts: each container renders inside `ConsoleTexts` (`presentation/console-texts.tsx`), the
+  console's catalogs over the application's (`WithCatalogs`): Spanish at once when chosen, the
+  application's texts once their catalog loaded, English for a text either lacks. The
+  application's catalogs hold none of the console's.
 - No shapes or commands: the rows come from the procedure `accounts.list` with `{ q, page, size }`
   (each account's identity id, name, email, verified, banned, operator and when it was made, with
   how many the search finds in all), an account from `accounts.read` with `{ id }`, and the actions

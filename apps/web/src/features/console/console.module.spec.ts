@@ -11,17 +11,25 @@ import { FakeAccounts } from '../../platform/__fixtures__/accounts'
 import { ACCOUNTS } from '../../platform/accounts.port'
 
 import { ACCOUNTS_SERVICE } from './application/accounts.service'
-import { ConsoleModule } from './console.module'
+import { type ConsolePages, consoleModule } from './console.module'
 import { ACCOUNT_SECTION_SOURCE, AccountCardSearchSchema } from './domain/account-card.entity'
 import { ACCOUNTS_LIST_SOURCE, AccountSearchSchema } from './domain/account-search.entity'
 
 const ROOT = join(import.meta.dirname, '../../../../..')
 
-describe('ConsoleModule', () => {
+/** Pages of the console as a test gives them: their code loads nothing. */
+const PAGES: ConsolePages = {
+  UsersPage: { load: async () => () => null },
+  AccountPage: { load: async () => () => null },
+}
+
+const defined = consoleModule(PAGES)
+
+describe('consoleModule', () => {
   it("provides the accounts service over the console's port", async () => {
     const container = new Container().singleton(ACCOUNTS, () => new FakeAccounts()).child()
 
-    for (const provider of ConsoleModule.providers) {
+    for (const provider of defined.providers) {
       container.singleton(provider.provide, provider.useFactory)
     }
 
@@ -33,7 +41,7 @@ describe('ConsoleModule', () => {
   })
 
   it("routes operators to the platform's accounts, the size they chose kept across a search, and to an account's card", () => {
-    expect(ConsoleModule.routes).toEqual([
+    expect(defined.routes).toEqual([
       {
         path: CONTRACT_ROUTES['console.users'],
         page: 'UsersPage',
@@ -50,7 +58,14 @@ describe('ConsoleModule', () => {
         search: AccountCardSearchSchema,
       },
     ])
-    expect(Object.keys(ConsoleModule.declarations)).toEqual(['UsersPage', 'AccountPage'])
+    expect(Object.keys(defined.declarations)).toEqual(['UsersPage', 'AccountPage'])
+  })
+
+  it('declares exactly the pages it is given, loading none of their code itself', () => {
+    expect(defined.declarations).toEqual({
+      UsersPage: PAGES.UsersPage,
+      AccountPage: PAGES.AccountPage,
+    })
   })
 
   it("reads the list from where the contract's list does", () => {

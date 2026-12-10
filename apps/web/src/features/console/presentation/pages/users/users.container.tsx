@@ -22,10 +22,20 @@ import {
   AccountSearchSchema,
   DEFAULT_ACCOUNT_PAGE_SIZE,
 } from '../../../domain/account-search.entity'
+import { ConsoleTexts } from '../../console-texts'
 
 import { UsersView } from './users.view'
 
+/** The console's list of accounts, in the console's texts. */
 export function UsersContainer() {
+  return (
+    <ConsoleTexts>
+      <UsersPage />
+    </ConsoleTexts>
+  )
+}
+
+function UsersPage() {
   const accounts = useService(ACCOUNTS_SERVICE)
   const session = useService(SESSION)
   const router = useRouter()

@@ -32,6 +32,33 @@ const ann: KeptDevice = {
 }
 
 describe('createAppRoot binds ACCOUNTS', () => {
+  it('builds the accounts adapter only when ACCOUNTS is first resolved', async () => {
+    const storage = memoryStorage()
+    let built = 0
+
+    signedIn(storage, ann)
+
+    const { result } = await bootRoot(cleanups, storage, [], [], {
+      accountsApi: (deps) => {
+        built += 1
+
+        return accountsApi('https://perch.test/backend', {
+          ...deps,
+          fetcher: fakeFetch(rpcOk({ accounts: [], total: 0 })).fetcher,
+        })
+      },
+    })
+
+    services = result._unsafeUnwrap()
+
+    expect(built).toBe(0)
+
+    const first = services.container.get(ACCOUNTS)
+
+    expect(services.container.get(ACCOUNTS)).toBe(first)
+    expect(built).toBe(1)
+  })
+
   it("over the console's procedures, asking with the token saved for the account this tab shows and the device's id", async () => {
     const storage = memoryStorage()
     const gateway = fakeFetch(rpcOk({ accounts: [], total: 0 }))

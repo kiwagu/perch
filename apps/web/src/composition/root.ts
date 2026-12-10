@@ -194,12 +194,6 @@ export function createAppRoot(options: AppRootOptions): AppStart {
   const devices = options.devicesApi(bearer)
   const twoFactor = options.twoFactorApi(bearer)
   const passkeys = options.passkeysApi(bearer)
-  // A console request refused as no operator's takes the role off the account that asked.
-  const accounts = options.accountsApi({
-    credentials,
-    device: bearer.device,
-    dropRole: (asker, role) => session.dropRole(asker, role),
-  })
   // The account's settings, which the frame reads and stores as well as the account's pages.
   const settings = new SettingsService(session.runner, commands, {
     shape: settingsShape,
@@ -243,7 +237,15 @@ export function createAppRoot(options: AppRootOptions): AppStart {
     .singleton(DEVICES, () => devices)
     .singleton(TWO_FACTOR, () => twoFactor)
     .singleton(PASSKEYS, () => passkeys)
-    .singleton(ACCOUNTS, () => accounts)
+    // Built when a console page first resolves it, once its code (and the adapter's) loaded; a
+    // console call refused as no operator's takes the role off the account that asked.
+    .singleton(ACCOUNTS, () =>
+      options.accountsApi({
+        credentials,
+        device: bearer.device,
+        dropRole: (asker, role) => session.dropRole(asker, role),
+      }),
+    )
     .singleton(SERVED_BUILD, () => options.servedBuild)
     .singleton(SYNC_STATUS, () => sync)
     // The facts another tab of the browser sets, which the screens' flows hear.

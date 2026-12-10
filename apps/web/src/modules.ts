@@ -1,4 +1,5 @@
-import { ConsoleModule } from './features/console/console.module'
+import { CONSOLE_PAGES } from './composition/console-pages'
+import { consoleModule } from './features/console/console.module'
 import { DeviceModule } from './features/device/device.module'
 import { NotFoundModule } from './features/not-found/not-found.module'
 import { OrganisationModule } from './features/organisation/organisation.module'
@@ -13,6 +14,6 @@ export const modules: readonly ModuleDef[] = [
   UserModule,
   OrganisationModule,
   DeviceModule,
-  ConsoleModule,
+  consoleModule(CONSOLE_PAGES),
   NotFoundModule,
 ]

@@ -567,7 +567,10 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   command line still writes the contract's JSON schemas, under Bun. And every build writes the web app manifest and the service worker (`build/pwa.ts`,
   `vite-plugin-pwa`): the icons are `public/icon.svg` with its PNG sizes; the worker caches the
   page (as `/offline-shell`, an address nothing links to) and its hashed scripts and styles when
-  it installs, answers a page load from the network and only offline from that cached page,
+  it installs, every one but the operator console's (`assets/console-*.js`, which no other device
+  ever loads: a console page opened cold needs the network, and one whose code did not arrive
+  shows the frame's failure in its place, whose render-again loads it again), answers a page load
+  from the network and only offline from that cached page,
   serves hashed files from the cache first, caches each
   WASM module the first time it loads, and never caches `/backend/` or the UI manifest. Only a
   production build registers it (`src/composition/service-worker.ts`, from `main.tsx`), so the
@@ -582,7 +585,11 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   the SurrealDB WASM 5.2 MB and the Loro WASM 1.2 MB, and a WASM module without a budget fails
   it too; otherwise it prints how close it came. Every module the start loads statically goes
   into one chunk (`first-frame`, `vite.config.ts`), so a lazy script that shares modules with the
-  start never splits them into common chunks loaded with it.
+  start never splits them into common chunks loaded with it. The operator console's modules are a
+  group of their own (`console-*.js`, `build/console-boundary.ts`): those only its two page
+  loaders reach (`src/composition/console-pages.ts`, whose targets `console-users.ts` and
+  `console-account.ts` bring a page and the console's adapter), read from the module graph at the
+  end of the build, so no ordinary chunk imports it and no other device loads it.
 - `bun run test`: composition, platform and component tests. It holds `src/platform/field-facts.gen.ts`
   to the contract through `heldModule` of the engine's `@workspace/ui-contract/testing`: what the
   engine emits for the contract now, or, in the pre-commit hook on a branch (`CONTRACT_AHEAD`), also

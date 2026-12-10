@@ -3,10 +3,11 @@ import type { ReactElement, ReactNode } from 'react'
 
 import { FakeShapeRunner } from '@workspace/data/testing'
 import { Container } from '@workspace/di'
-import { type Catalog, I18nProvider, type Locale } from '@workspace/i18n'
+import type { Catalog, Locale } from '@workspace/i18n'
 import { type FieldFactsByAnchor, FieldFactsProvider } from '@workspace/ui/field-facts'
 
 import { englishCatalog } from './platform/catalogs'
+import { AppCatalogs } from './platform/i18n'
 import { ServicesProvider } from './platform/services'
 
 export interface RenderOptions {
@@ -32,7 +33,7 @@ export function renderWithProviders(ui: ReactElement, options: RenderOptions = {
 
   return render(ui, {
     wrapper: ({ children }: { readonly children: ReactNode }) => (
-      <I18nProvider locale={options.locale ?? 'en'} catalogs={catalogs}>
+      <AppCatalogs locale={options.locale ?? 'en'} catalogs={catalogs}>
         <ServicesProvider services={services}>
           {facts === undefined ? (
             children
@@ -40,7 +41,7 @@ export function renderWithProviders(ui: ReactElement, options: RenderOptions = {
             <FieldFactsProvider facts={facts}>{children}</FieldFactsProvider>
           )}
         </ServicesProvider>
-      </I18nProvider>
+      </AppCatalogs>
     ),
   })
 }
