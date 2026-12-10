@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 
 import { dataError } from '@workspace/data'
 import { passkeyIdFactory, two_factorIdFactory } from '@workspace/ids'
-import { CONTRACT_VALUES } from '@workspace/kernel'
 import { CLOSE } from '@workspace/replica/protocol'
 
 import { sessionStates } from '../../auth/__fixtures__/account-ban'
@@ -30,18 +29,21 @@ import {
   welcomed,
 } from '../../auth/auth-handler/__fixtures__/mount'
 import { TwoFactorRows } from '../../auth/two-factor-rows'
-import { type ConsoleMount, consoleOnMount } from '../__fixtures__/console-mount'
+import {
+  type ConsolePortsMount,
+  consolePortsOnMount,
+  outcomeOf,
+} from '../__fixtures__/console-ports'
 import sessionUpdateRefuseStatement from '../__fixtures__/session-update-refuse.surql'
 import twoFactorFlagStatement from '../__fixtures__/two-factor-flag.surql'
+
+import { removeAccountTwoFactor } from './remove-two-factor.policy'
 
 /** The account whose second factor the operator resets. */
 const BOB = 'bob@example.test'
 
 /** Another account with a second factor of its own. */
 const CAT = 'cat@example.test'
-
-/** The most characters an id has, as the contract says it. */
-const { maxLength: MAX_ID } = CONTRACT_VALUES.id
 
 /** A client address the account's own sign-ins come from, which the operator's never charges. */
 const ELSEWHERE = '203.0.113.20'
@@ -53,7 +55,7 @@ const NOTICE = 'The second factor of your Perch account was turned off'
 const FORGOT_PASSWORD = '/forgot-password'
 
 /** The passkeys of `identity` and its passkeys' pending registrations. */
-async function passkeysOf(mounted: ConsoleMount, identity: string) {
+async function passkeysOf(mounted: ConsolePortsMount, identity: string) {
   const [state] = await mounted.local.db.query<[{ passkeys: unknown[]; registrations: unknown[] }]>(
     passkeyRegistrationsStatement,
     { identity },
@@ -63,7 +65,7 @@ async function passkeysOf(mounted: ConsoleMount, identity: string) {
 }
 
 /** The identifiers of every row of a pending two-factor challenge. */
-async function challengeRows(mounted: ConsoleMount): Promise<unknown[]> {
+async function challengeRows(mounted: ConsolePortsMount): Promise<unknown[]> {
   const [rows] = await mounted.local.db.query<[unknown[]]>(twoFactorChallengeRowsStatement)
 
   return rows
@@ -76,7 +78,7 @@ async function challengeRows(mounted: ConsoleMount): Promise<unknown[]> {
  * the two-factor row the card shows, that sign-in's challenge, and the socket each of his desk and
  * phone holds.
  */
-async function bobWithEverything(mounted: ConsoleMount) {
+async function bobWithEverything(mounted: ConsolePortsMount) {
   const bob = await signedInOn(mounted, BOB, ['desk', 'phone'])
   const factor = await secondFactorOn(mounted.auth, 'desk', bob.tokens.get('desk') ?? '')
   // Better Auth's confirmation of the code gave the desk a new session (the gateway's own routes
@@ -118,7 +120,7 @@ async function bobWithEverything(mounted: ConsoleMount) {
 
 /** Whether the session of each of `devices` of `account` (by its tokens, `factor`'s for the desk) is live. */
 async function liveOn(
-  mounted: ConsoleMount,
+  mounted: ConsolePortsMount,
   account: SignedInAccount,
   factor: SecondFactor,
   devices: readonly string[],
@@ -131,9 +133,17 @@ async function liveOn(
   )
 }
 
-describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
+/**
+ * The operator's reset of the factor `factor` of the account `id` names (an identity id, or any
+ * text), as a spec compares its answer.
+ */
+async function resetting(mounted: ConsolePortsMount, id: string, factor: string) {
+  return outcomeOf(await removeAccountTwoFactor(mounted.ports)(mounted.asker, { id, factor }))
+}
+
+describe('removeAccountTwoFactor', () => {
   it('resets the factor the card showed in one step: off with its codes, every passkey and pending registration gone, the waiting code step ended, every session revoked, then the sockets close 4001 and the notice goes', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const { bob, factor, shown, challenge, sockets } = await bobWithEverything(mounted)
     const before = await passkeysOf(mounted, bob.identity)
     const signedInSessions = await Promise.all(
@@ -148,11 +158,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
 
     mounted.closes.splice(0)
 
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toEqual({
-      status: 204,
-      body: undefined,
-      retryAfter: null,
-    })
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({ ok: undefined })
     expect(await stateOf(mounted, bob.identity)).toEqual({ enabled: false, rows: [] })
     expect(await passkeysOf(mounted, bob.identity)).toEqual({ passkeys: [], registrations: [] })
     expect(await challengeRows(mounted)).toEqual([])
@@ -185,14 +191,13 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect(notice.subject).toBe(NOTICE)
     expect(notice.text).toContain(FORGOT_PASSWORD)
     expect(notice.text).not.toContain('token=')
-    expect(mounted.consoleFailures).toEqual([])
   })
 
   it('leaves the next sign-in by password asking no code: it signs the device in at once', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const { bob, shown } = await bobWithEverything(mounted)
 
-    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({ ok: undefined })
 
     const signedIn = await answered(
       await mounted.route(signInRequest(BOB, PASSWORD, 'laptop'), ELSEWHERE),
@@ -203,8 +208,8 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect((await mounted.sessions.read(tokenOf(signedIn.body))).kind).toBe('session')
   })
 
-  it('answers 409 two-factor-changed to a factor that is no longer the one the card showed: turned off and on anew, nothing changed or sent', async () => {
-    const mounted = await consoleOnMount()
+  it('refuses two-factor-changed a factor that is no longer the one the card showed: turned off and on anew, nothing changed or sent', async () => {
+    const mounted = await consolePortsOnMount()
     const { bob, factor, shown } = await bobWithEverything(mounted)
 
     ;(await new TwoFactorRows(mounted.local).disable(bob.identity))._unsafeUnwrap()
@@ -217,10 +222,8 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
 
     mounted.closes.splice(0)
 
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toEqual({
-      status: 409,
-      body: { code: 'two-factor-changed' },
-      retryAfter: null,
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({
+      refused: 'two-factor-changed',
     })
     expect((await stateOf(mounted, bob.identity)).enabled).toBe(true)
     expect((await mounted.card(bob.identity))?.twoFactor).toBe(renewed)
@@ -230,8 +233,8 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 
-  it('answers 409 two-factor-changed to an account whose factor is off, its passkeys and sessions kept', async () => {
-    const mounted = await consoleOnMount()
+  it('refuses two-factor-changed an account whose factor is off, its passkeys and sessions kept', async () => {
+    const mounted = await consolePortsOnMount()
     const bob = await signedInOn(mounted, BOB, ['desk'])
 
     await mounted.local.db.query(passkeyRowStatement, {
@@ -240,16 +243,16 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     })
 
     expect(await mounted.card(bob.identity)).not.toHaveProperty('twoFactor')
-    expect(
-      await mounted.act(bob.identity, 'two-factor', { factor: two_factorIdFactory.create() }),
-    ).toMatchObject({ status: 409, body: { code: 'two-factor-changed' } })
+    expect(await resetting(mounted, bob.identity, two_factorIdFactory.create())).toEqual({
+      refused: 'two-factor-changed',
+    })
     expect((await passkeysOf(mounted, bob.identity)).passkeys).toHaveLength(1)
     expect((await mounted.sessions.read(bob.tokens.get('desk') ?? '')).kind).toBe('session')
     expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 
   it('shows no factor on the card for a key still waiting for its code, and resets none', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const bob = await signedInOn(mounted, BOB, ['desk'])
     const desk = deviceHeaders('desk')
 
@@ -261,24 +264,23 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
 
     expect(pending?.verified).toBe(false)
     expect(await mounted.card(bob.identity)).not.toHaveProperty('twoFactor')
-    expect(
-      await mounted.act(bob.identity, 'two-factor', { factor: pending?.id ?? '' }),
-    ).toMatchObject({ status: 409, body: { code: 'two-factor-changed' } })
+    expect(await resetting(mounted, bob.identity, pending?.id ?? '')).toEqual({
+      refused: 'two-factor-changed',
+    })
   })
 
-  it('answers 409 two-factor-changed to a factor of another form, which names none of the account', async () => {
-    const mounted = await consoleOnMount()
+  it('refuses two-factor-changed a factor of another form, which names none of the account', async () => {
+    const mounted = await consolePortsOnMount()
     const { bob } = await bobWithEverything(mounted)
 
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: bob.identity })).toMatchObject({
-      status: 409,
-      body: { code: 'two-factor-changed' },
+    expect(await resetting(mounted, bob.identity, bob.identity)).toEqual({
+      refused: 'two-factor-changed',
     })
     expect((await stateOf(mounted, bob.identity)).enabled).toBe(true)
   })
 
   it('shows no factor and resets none while the flag is on over a key no code confirmed', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const bob = await signedInOn(mounted, BOB, ['desk'])
     const desk = deviceHeaders('desk')
 
@@ -292,14 +294,14 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     expect(enabled).toBe(true)
     expect(pending?.verified).toBe(false)
     expect(await mounted.card(bob.identity)).not.toHaveProperty('twoFactor')
-    expect(
-      await mounted.act(bob.identity, 'two-factor', { factor: pending?.id ?? '' }),
-    ).toMatchObject({ status: 409, body: { code: 'two-factor-changed' } })
+    expect(await resetting(mounted, bob.identity, pending?.id ?? '')).toEqual({
+      refused: 'two-factor-changed',
+    })
     expect((await stateOf(mounted, bob.identity)).rows).toHaveLength(1)
   })
 
   it('shows no factor and resets none while the flag is off over a confirmed row', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const bob = await signedInOn(mounted, BOB, ['desk'])
 
     await secondFactorOn(mounted.auth, 'desk', bob.tokens.get('desk') ?? '')
@@ -311,15 +313,14 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     await mounted.local.db.query(twoFactorFlagStatement, { identity: bob.identity, enabled: false })
 
     expect(await mounted.card(bob.identity)).not.toHaveProperty('twoFactor')
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toMatchObject({
-      status: 409,
-      body: { code: 'two-factor-changed' },
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({
+      refused: 'two-factor-changed',
     })
     expect((await stateOf(mounted, bob.identity)).rows).toHaveLength(1)
   })
 
-  it("answers 409 two-factor-changed to another account's factor, neither account changed", async () => {
-    const mounted = await consoleOnMount()
+  it("refuses two-factor-changed another account's factor, neither account changed", async () => {
+    const mounted = await consolePortsOnMount()
     const { bob, shown: bobs } = await bobWithEverything(mounted)
     const cat = await signedInOn(mounted, CAT, ['tablet'])
 
@@ -328,9 +329,8 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     const cats = (await mounted.card(cat.identity))?.twoFactor ?? ''
 
     expect(cats).not.toBe('')
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: cats })).toMatchObject({
-      status: 409,
-      body: { code: 'two-factor-changed' },
+    expect(await resetting(mounted, bob.identity, cats)).toEqual({
+      refused: 'two-factor-changed',
     })
     expect((await mounted.card(bob.identity))?.twoFactor).toBe(bobs)
     expect((await mounted.card(cat.identity))?.twoFactor).toBe(cats)
@@ -338,7 +338,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
   })
 
   it('undoes the whole reset when its last write fails: everything stays, nothing closes and nothing is sent', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const { bob, factor, shown } = await bobWithEverything(mounted)
     const before = {
       state: await stateOf(mounted, bob.identity),
@@ -351,10 +351,15 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     // The reset's last write, the end of the sessions, is refused, after every other one ran.
     await mounted.local.db.query(sessionUpdateRefuseStatement)
 
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toMatchObject({
-      status: 500,
-      body: { code: 'internal' },
+    const reset = await removeAccountTwoFactor(mounted.ports)(mounted.asker, {
+      id: bob.identity,
+      factor: shown,
     })
+
+    expect(outcomeOf(reset)).toEqual({ failed: 'data:WRITE_FAILED' })
+    const failure = reset._unsafeUnwrapErr()
+
+    expect('message' in failure && failure.message).toContain('could not be reset')
     expect(await stateOf(mounted, bob.identity)).toEqual(before.state)
     expect(await passkeysOf(mounted, bob.identity)).toEqual(before.passkeys)
     expect(await challengeRows(mounted)).toEqual(before.challenges)
@@ -365,14 +370,12 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     ).toEqual([undefined, undefined])
     expect(mounted.closes).toEqual([])
     expect(await mounted.outbox.to(BOB)).toHaveLength(mails)
-    expect(mounted.consoleFailures).toHaveLength(1)
-    expect(mounted.consoleFailures[0]?.message).toContain('could not be reset')
   })
 
   it('closes the sockets only once the reset committed, its notice queued with the reset', async () => {
     const atClose: unknown[] = []
     let readAt: ((identity: string) => Promise<unknown>) | undefined
-    const mounted = await consoleOnMount({
+    const mounted = await consolePortsOnMount({
       connections: (real) => ({
         close: (identity, device, code) => real.close(identity, device, code),
         mark: () => real.mark(),
@@ -394,7 +397,7 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     mounted.steps.splice(0)
     atClose.splice(0)
 
-    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({ ok: undefined })
     expect(atClose).toEqual([{ state: { enabled: false, rows: [] }, passkeys: [] }])
     expect(mounted.steps).toEqual(['two-factor-removed notice', `sockets closed ${CLOSE.revoked}`])
     expect(
@@ -404,75 +407,52 @@ describe('consoleRoutes: POST /console/accounts/:id/two-factor', () => {
     ).toEqual([expect.objectContaining({ identity: bob.identity })])
   })
 
-  it("answers 409 own-account to the operator's own account before its turn, changing nothing", async () => {
-    const mounted = await consoleOnMount()
+  it("refuses the operator's own account own-account before its turn, changing nothing", async () => {
+    const mounted = await consolePortsOnMount()
     const { operator } = mounted
     const factor = await secondFactorOn(mounted.auth, operator.device, operator.token)
     const shown = (await mounted.card(operator.identity))?.twoFactor ?? ''
-    const own = { ...operator, token: factor.token }
     const asked = turnsAsked(mounted.turns)
 
-    expect(
-      await mounted.act(operator.identity, 'two-factor', { factor: shown }, own),
-    ).toMatchObject({ status: 409, body: { code: 'own-account' } })
+    expect(await resetting(mounted, operator.identity, shown)).toEqual({
+      refused: 'own-account',
+    })
     expect(asked(operator.identity)).toBe(0)
     expect((await stateOf(mounted, operator.identity)).enabled).toBe(true)
     expect((await mounted.sessions.read(factor.token)).kind).toBe('session')
   })
 
-  it.each([
-    { name: 'no body', body: undefined },
-    { name: 'a body with no factor', body: {} },
-    { name: 'an empty factor', body: { factor: '' } },
-    { name: 'a factor past the length of an id', body: { factor: 'x'.repeat(MAX_ID + 1) } },
-    { name: 'a body that is not JSON', body: 'not json' },
-  ])('answers 400 bad-request to $name, resetting nothing', async ({ body }) => {
-    const mounted = await consoleOnMount()
-    const { bob } = await bobWithEverything(mounted)
+  it('answers account-gone for an id no account has, and for an id of another form', async () => {
+    const mounted = await consolePortsOnMount()
 
-    expect(await mounted.act(bob.identity, 'two-factor', body)).toMatchObject({
-      status: 400,
-      body: { code: 'bad-request' },
-    })
-    expect((await stateOf(mounted, bob.identity)).enabled).toBe(true)
+    for (const id of ['idn_00000000000000000000000000', 'no-identity']) {
+      expect(await resetting(mounted, id, two_factorIdFactory.create())).toEqual({
+        refused: 'account-gone',
+      })
+    }
   })
 
-  it('answers 404 account-gone to an id no account has', async () => {
-    const mounted = await consoleOnMount()
-
-    expect(
-      await mounted.act('idn_00000000000000000000000000', 'two-factor', {
-        factor: two_factorIdFactory.create(),
-      }),
-    ).toMatchObject({ status: 404, body: { code: 'account-gone' } })
-    expect(
-      await mounted.act('no-identity', 'two-factor', { factor: two_factorIdFactory.create() }),
-    ).toMatchObject({ status: 404, body: { code: 'account-gone' } })
-  })
-
-  it('answers 500 internal to a reset that failed, which onFailure hears, and closes and sends nothing', async () => {
+  it('answers the failure of a reset that failed, and closes and sends nothing', async () => {
     const error = dataError('data:WRITE_FAILED', 'the directory is gone')
-    const mounted = await consoleOnMount({ twoFactors: () => ({ reset: () => errAsync(error) }) })
+    const mounted = await consolePortsOnMount({
+      twoFactors: () => ({ reset: () => errAsync(error) }),
+    })
     const { bob, shown } = await bobWithEverything(mounted)
 
     mounted.closes.splice(0)
 
-    expect(await mounted.act(bob.identity, 'two-factor', { factor: shown })).toMatchObject({
-      status: 500,
-      body: { code: 'internal' },
-    })
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({ failed: 'data:WRITE_FAILED' })
     expect(mounted.closes).toEqual([])
     expect(await mounted.outbox.to(BOB)).toHaveLength(1)
-    expect(mounted.consoleFailures).toEqual([error])
   })
 })
 
-describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the account's own sign-ins", () => {
+describe("removeAccountTwoFactor, beside the account's own sign-ins", () => {
   it.each(HELLO_TIMINGS)(
     'keeps the socket of a device signed in between the reset and its close, its hello %s',
     async (timing) => {
       let during = (): Promise<void> => Promise.resolve()
-      const mounted = await consoleOnMount({
+      const mounted = await consolePortsOnMount({
         twoFactors: (real) => ({
           reset: afterEnding(
             (identity, factor, notice) => real.reset(identity, factor, notice),
@@ -501,7 +481,7 @@ describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the accou
 
       during = window.during
 
-      expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+      expect(await resetting(mounted, bob.identity, shown)).toEqual({ ok: undefined })
       expect(['desk', 'phone'].map((device) => sockets.get(device)?.ended)).toEqual([
         [CLOSE.revoked],
         [CLOSE.revoked],
@@ -512,13 +492,12 @@ describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the accou
       expect(kept?.ended).toEqual([])
       expect(mounted.registry.forIdentity(bob.identity)).toEqual([kept])
       expect((await mounted.sessions.read(window.token())).kind).toBe('session')
-      expect(mounted.consoleFailures).toEqual([])
     },
   )
 
   it('closes 4001 a socket whose session ended before the reset, a device signed in between it and its close keeping its own', async () => {
     let during = (): Promise<void> => Promise.resolve()
-    const mounted = await consoleOnMount({
+    const mounted = await consolePortsOnMount({
       twoFactors: (real) => ({
         reset: afterEnding(
           (identity, factor, notice) => real.reset(identity, factor, notice),
@@ -556,7 +535,7 @@ describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the accou
 
     during = window.during
 
-    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({ ok: undefined })
     expect(['desk', 'phone'].map((device) => sockets.get(device)?.ended)).toEqual([
       [CLOSE.revoked],
       [CLOSE.revoked],
@@ -569,14 +548,14 @@ describe("consoleRoutes: POST /console/accounts/:id/two-factor, beside the accou
   })
 
   it('closes 4001 the sockets of the sessions it ended, a hello that read one before the close refused', async () => {
-    const mounted = await consoleOnMount()
+    const mounted = await consolePortsOnMount()
     const { bob, shown, sockets } = await bobWithEverything(mounted)
     // The phone's hello is under way again: it read the epoch and its session, live, before the
     // reset.
     const phoneHello = mounted.registry.epoch()
     const phoneSession = await liveSession(mounted.sessions, bob.tokens.get('phone') ?? '')
 
-    expect((await mounted.act(bob.identity, 'two-factor', { factor: shown })).status).toBe(204)
+    expect(await resetting(mounted, bob.identity, shown)).toEqual({ ok: undefined })
     expect(sockets.get('desk')?.ended).toEqual([CLOSE.revoked])
     expect(welcomed(mounted.registry, bob.identity, 'phone', phoneSession, phoneHello)).toBe(
       undefined,
