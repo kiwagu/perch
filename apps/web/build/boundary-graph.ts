@@ -125,6 +125,15 @@ export function boundaryProblems(graph: BuildGraph, rules: BoundaryRules): strin
   )
   const exempt = (host: string, file: string) => hosts.has(host) && targets.has(file)
   const chunks = new Map(graph.chunks.map((chunk) => [chunk.file, chunk]))
+
+  // A script the page loads that the bundle did not emit: what it imports is out of the check's sight.
+  for (const file of [...graph.page.scripts, ...graph.page.preloads]) {
+    if (/\.m?js$/.test(file) && !chunks.has(file)) {
+      problems.push(
+        `(a) the page loads ${file}, which is no chunk of the build: the check cannot see what it imports`,
+      )
+    }
+  }
   const reached = new Map<string, Reach>()
   const waiting: Array<readonly [string, Reach]> = [
     ...graph.page.scripts.map((file) => [file, 'page'] as const),

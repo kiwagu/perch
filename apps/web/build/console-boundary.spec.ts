@@ -310,6 +310,30 @@ describe('boundaryProblems', () => {
     )
   })
 
+  it('fails a script the page loads or preloads that is no chunk of the build, whose imports it cannot see (a)', () => {
+    const graph = changed((built) => ({
+      ...built,
+      page: { scripts: [...built.page.scripts, 'register.js'], preloads: ['assets/extra.mjs'] },
+    }))
+
+    expect(problemsOf(graph)).toEqual([
+      '(a) the page loads register.js, which is no chunk of the build: the check cannot see what it imports',
+      '(a) the page loads assets/extra.mjs, which is no chunk of the build: the check cannot see what it imports',
+    ])
+  })
+
+  it("leaves the page's other files to the build: a stylesheet, a font, an icon", () => {
+    const graph = changed((built) => ({
+      ...built,
+      page: {
+        ...built.page,
+        preloads: ['assets/first-frame-a.css', 'assets/inter-latin.woff2', 'icon.svg'],
+      },
+    }))
+
+    expect(problemsOf(graph)).toEqual([])
+  })
+
   it('fails a precached chunk holding a protected module, whatever its name (b)', () => {
     const graph = changed((built) => ({
       ...built,
