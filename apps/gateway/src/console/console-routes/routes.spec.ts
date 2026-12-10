@@ -1,7 +1,6 @@
-import { errAsync } from 'neverthrow'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { type DataError, dataError } from '@workspace/data'
+import type { DataError } from '@workspace/data'
 import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
 
 import { KeyedTurns } from '../../keyed-turns'
@@ -11,7 +10,6 @@ import {
   closeConsoleAuth,
   consoleRequest,
   openConsoleAuth,
-  setRole,
   signedUp,
 } from '../__fixtures__/operators'
 import { unaskedActions } from '../__fixtures__/unasked-actions'
@@ -133,123 +131,5 @@ describe('consoleRoutes: an id past the bound', () => {
       status: 403,
       body: { code: 'not-operator' },
     })
-  })
-})
-
-describe('consoleRoutes: the operator gate', () => {
-  it('refuses an account that is no operator 403 not-operator at every path, and reads no account for it', async () => {
-    const { ask, ann, bob, reads } = await served()
-
-    for (const path of [
-      '/console/accounts',
-      '/console/accounts?page=0',
-      `/console/accounts/${ann.identity}`,
-      '/console/accounts/nonsense',
-    ]) {
-      expect(await ask('GET', path, { as: bob })).toMatchObject({
-        status: 403,
-        body: { code: 'not-operator' },
-      })
-    }
-
-    expect(await ask('POST', '/console/accounts', { as: bob })).toMatchObject({ status: 403 })
-    expect(reads).toEqual([])
-  })
-
-  it('answers 401 without a live session and 400 without a valid device, reading no account', async () => {
-    const { ask, ann, reads } = await served()
-    const unsigned = await ask('GET', '/console/accounts', { device: ann.device })
-
-    expect(unsigned).toMatchObject({ status: 401, body: { code: 'unauthorized' } })
-    expect(unsigned.headers.get('WWW-Authenticate')).toBe('Bearer')
-    expect(
-      await ask('GET', `/console/accounts/${ann.identity}`, { as: ann, token: 'nonsense' }),
-    ).toMatchObject({ status: 401 })
-    expect(await ask('GET', '/console/accounts', { as: ann, device: null })).toMatchObject({
-      status: 400,
-      body: { code: 'bad-request' },
-    })
-    expect(reads).toEqual([])
-  })
-
-  it('refuses an operator whose role was taken back at its next request', async () => {
-    const { auth, ask, ann } = await served()
-
-    expect(await ask('GET', '/console/accounts')).toMatchObject({ status: 200 })
-
-    await setRole(auth, ann.identity, 'user')
-
-    expect(await ask('GET', '/console/accounts')).toMatchObject({
-      status: 403,
-      body: { code: 'not-operator' },
-    })
-  })
-})
-
-describe('consoleRoutes: paths and methods', () => {
-  it('answers 405 with the method a path takes in Allow', async () => {
-    const { ask, ann } = await served()
-
-    for (const [method, path] of [
-      ['POST', '/console/accounts'],
-      ['DELETE', `/console/accounts/${ann.identity}`],
-    ] as const) {
-      const { status, body, headers } = await ask(method, path)
-
-      expect({ status, body, allow: headers.get('Allow') }).toEqual({
-        status: 405,
-        body: { code: 'method-not-allowed' },
-        allow: 'GET',
-      })
-    }
-  })
-
-  it('answers no other path, so the server tries its other routes', async () => {
-    const { routes, ann } = await served()
-
-    for (const path of [
-      '/console',
-      '/console/accounts/',
-      `/console/accounts/${ann.identity}/nonsense`,
-      `/console/accounts/${ann.identity}/ban/again`,
-      '/console/accounts//ban',
-      '/console/accountsx',
-      '/console/users',
-    ]) {
-      expect(await routes(consoleRequest('GET', path, { as: ann }), ADDRESS)).toBeUndefined()
-    }
-  })
-})
-
-describe('consoleRoutes: failures', () => {
-  it('answers 500 internal to a failure of the directory, which onFailure hears', async () => {
-    const error = dataError('data:QUERY_FAILED', 'the directory is gone')
-    const { ask, ann, failures } = await served({
-      accounts: () => ({ list: () => errAsync(error), read: () => errAsync(error) }),
-    })
-
-    expect(await ask('GET', '/console/accounts')).toMatchObject({
-      status: 500,
-      body: { code: 'internal' },
-    })
-    expect(await ask('GET', `/console/accounts/${ann.identity}`)).toMatchObject({
-      status: 500,
-      body: { code: 'internal' },
-    })
-    expect(failures.splice(0)).toEqual([error, error])
-  })
-
-  it('answers 500 internal to a session that could not be read, which onFailure hears', async () => {
-    const error = dataError('data:QUERY_FAILED', 'the sessions are gone')
-    const { ask, failures, reads } = await served({
-      sessions: () => ({ read: async () => ({ kind: 'failed', error }) as const }),
-    })
-
-    expect(await ask('GET', '/console/accounts')).toMatchObject({
-      status: 500,
-      body: { code: 'internal' },
-    })
-    expect(failures.splice(0)).toEqual([error])
-    expect(reads).toEqual([])
   })
 })

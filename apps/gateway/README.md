@@ -32,6 +32,8 @@ predate the index rule have no `index.ts` yet and are imported file by file.
   a time, one account's card, and what an operator does to an account: its name, its email, its
   ban and the lift of it, its sign-out everywhere, the reset of its second factor, its reset and
   verification mails, and its removal, for operators alone.
+- [rpc](src/rpc/README.md): the request-reply entry: platform actions served as procedures over
+  oRPC under `/rpc/`, one POST per call, the caller admitted and its roles judged before its input.
 - [limits](src/limits/README.md): the request limits and the 429 they answer.
 - [mail](src/mail/README.md): the queue of the account mails, `send.email` jobs the worker sends.
 
