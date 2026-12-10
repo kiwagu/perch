@@ -3,19 +3,13 @@ import { err, errAsync, ok, okAsync, Result, type ResultAsync } from 'neverthrow
 import { type DataError, dataError, type LocalDb, recordId } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import {
-  type MembershipJoin,
-  type MembershipList,
-  type TenantRole,
-  tenantRole,
-} from '@workspace/replica/protocol'
+import { type MembershipList, type TenantRole, tenantRole } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
 
 import { type OrganisationError, refused } from './organisation-refusal'
 import {
   type IdentityRow,
   identityIdOf,
-  joinOf,
   keyOf,
   type MembershipListRow,
   reading,
@@ -78,11 +72,6 @@ export class OrganisationLookup {
       ),
       `could not read the memberships of ${identity}`,
     ).map(([, , , list]) => toMembershipList(list))
-  }
-
-  /** What `identity`, which just joined the organisation `key`, is answered, its list read now. */
-  joined(identity: IdentityId, key: string): ResultAsync<MembershipJoin, DataError> {
-    return this.membershipsOf(identity).andThen((list) => joinOf(identity, key, list))
   }
 
   /** The directory's row of the organisation with `key`, if there is one. */

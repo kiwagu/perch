@@ -121,7 +121,7 @@ export interface MembershipListRow {
 }
 
 /** Whether `value`, an answer of a transaction, is the memberships list it returns. */
-export function isMembershipListRow(value: unknown): value is MembershipListRow {
+function isMembershipListRow(value: unknown): value is MembershipListRow {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -132,6 +132,22 @@ export function isMembershipListRow(value: unknown): value is MembershipListRow 
 
 export function toMembershipList(row: MembershipListRow): MembershipList {
   return { memberships: row.memberships.map(toMembership), revision: row.revision }
+}
+
+/**
+ * The memberships list among `results`, the answers of a transaction of the directory whose
+ * RETURN is the one answer that is such a list. None among them fails as a read whose answer is
+ * not the one expected, `what` naming the change.
+ */
+export function committedList(
+  results: readonly unknown[],
+  what: string,
+): Result<MembershipList, DataError> {
+  const list = results.findLast(isMembershipListRow)
+
+  return list === undefined
+    ? err(dataError('data:QUERY_FAILED', `${what}, no list came`))
+    : ok(toMembershipList(list))
 }
 
 /**

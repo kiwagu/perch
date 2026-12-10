@@ -1,19 +1,13 @@
 import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
-import { type DataError, dataError, type LocalDb, recordId } from '@workspace/data'
+import { type DataError, type LocalDb, recordId } from '@workspace/data'
 import { type IdentityId, membershipIdFactory } from '@workspace/ids'
 import type { MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import type { PendingInvitation } from '../invitations'
 import type { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
-import {
-  isMembershipListRow,
-  type Tenant,
-  takenIn,
-  toMembershipList,
-  writing,
-} from '../organisation-rows'
+import { committedList, type Tenant, takenIn, writing } from '../organisation-rows'
 import invitationAcceptStatement from '../surql/invitation-accept.surql'
 import membershipAddStatement from '../surql/membership-add.surql'
 import type { TenantMembers } from '../tenant-members'
@@ -123,35 +117,24 @@ export class OrganisationAdmission {
     identity: IdentityId,
     invitation: Pick<PendingInvitation, 'id' | 'role'>,
   ): ResultAsync<MembershipList, OrganisationError> {
-    return (
-      writing(
-        this.#directory.db
-          .query<unknown[]>(invitationAcceptStatement, {
-            id: membershipIdFactory.create(),
-            identity: recordId('identity', identity),
-            tenant: recordId('tenant', tenant.id),
-            role: invitation.role,
-            invitation: invitation.id,
-          })
-          .retry(),
-        `could not add the membership of ${identity} in ${tenant.key} for its invitation`,
-      )
-        // The transaction's RETURN is the one answer that is a list of memberships.
-        .andThen((results) => {
-          const list = results.findLast(isMembershipListRow)
-
-          return list === undefined
-            ? errAsync(
-                dataError('data:QUERY_FAILED', `${identity} joined ${tenant.key}, no list came`),
-              )
-            : okAsync(toMembershipList(list))
+    return writing(
+      this.#directory.db
+        .query<unknown[]>(invitationAcceptStatement, {
+          id: membershipIdFactory.create(),
+          identity: recordId('identity', identity),
+          tenant: recordId('tenant', tenant.id),
+          role: invitation.role,
+          invitation: invitation.id,
         })
-        .orElse((error) =>
-          takenIn('membership_identity_tenant', error)
-            ? this.#alreadyMember<MembershipList>(tenant, identity)
-            : errAsync(error),
-        )
+        .retry(),
+      `could not add the membership of ${identity} in ${tenant.key} for its invitation`,
     )
+      .andThen((results) => committedList(results, `${identity} joined ${tenant.key}`))
+      .orElse((error) =>
+        takenIn('membership_identity_tenant', error)
+          ? this.#alreadyMember<MembershipList>(tenant, identity)
+          : errAsync(error),
+      )
   }
 
   /** Refuses `already-member`, once the member row of `identity` is written again as the directory has it. */

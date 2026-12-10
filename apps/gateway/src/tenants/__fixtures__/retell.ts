@@ -3,8 +3,8 @@
  * `Organisations` run on: a manual clock a test moves past the delays, the middle of the jitter
  * (so the first re-tell is due after one second), and a log that drops every line, each replaced
  * by what the spec names. `readFailingAfter` is the directory hook that fails a tell the way the
- * specs do: the read of memberships that follows a change's directory statement fails once, so
- * the change itself is written. `organisationsRetelling` builds organisations over a gateway
+ * specs do: the read of memberships that follows a change's directory statement fails once (or
+ * as many times as asked), so the change itself is written. `organisationsRetelling` builds organisations over a gateway
  * root's directory with that hook, for the route specs.
  */
 
@@ -32,17 +32,17 @@ export function specRetell(overrides: Partial<RetellOptions> = {}): RetellOption
 }
 
 /**
- * A hook over the directory's statements that fails the read of memberships following
- * `statement`, once: the one the change's tell makes right after its commit.
+ * A hook over the directory's statements that fails the `count` reads of memberships following
+ * `statement`, the first of them the one the change's tell makes right after its commit.
  */
-export function readFailingAfter(statement: string): (text: string) => void {
-  let written = false
+export function readFailingAfter(statement: string, count = 1): (text: string) => void {
+  let left = 0
 
   return (text) => {
     if (text === statement) {
-      written = true
-    } else if (written && text === membershipsOfStatement) {
-      written = false
+      left = count
+    } else if (left > 0 && text === membershipsOfStatement) {
+      left -= 1
       throw new Error('the directory went away for a moment')
     }
   }

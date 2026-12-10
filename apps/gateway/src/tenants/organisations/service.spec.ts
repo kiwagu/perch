@@ -624,6 +624,35 @@ describe('Organisations', () => {
     ).toEqual(refused('key-taken'))
   })
 
+  it('answers a creation whose memberships reads failed after its commit with its join, as the directory holds it; its listeners hear it after the delay', async () => {
+    const { organisations, ann, heard, onDirectoryQuery, retold } = await harness()
+
+    // The first read after the commit is the tell's, told again later; a second would be the answer's.
+    onDirectoryQuery(readFailingAfter(tenantReadyStatement, 2))
+
+    const created = await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
+
+    onDirectoryQuery(undefined)
+    // Committed, it is answered as created, never with a failure of a read after its commit.
+    expect(created.isErr() ? created.error : 'created').toBe('created')
+
+    const joined = created._unsafeUnwrap()
+    const membership = bare(joined.membership)
+
+    expect(membership).toMatchObject({
+      tenant: { key: 'acme', name: 'Acme' },
+      role: CONTRACT_ROLES.admin,
+    })
+    expect(await organisations.membershipsOf(ann.id)).toEqual(
+      ok({ memberships: joined.memberships, revision: joined.revision }),
+    )
+    expect(heard).toEqual([])
+
+    await retold()
+
+    expect(heard).toEqual([[ann.id, [membership]]])
+  })
+
   it('refuses a key outside the pattern and a name outside the length of an organisation name', async () => {
     const { organisations, ann, directory, heard } = await harness()
     const create = async (key: string, name: string) =>

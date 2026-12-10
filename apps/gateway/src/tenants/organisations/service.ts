@@ -9,7 +9,7 @@ import type { MembershipRows } from '../membership-rows'
 import { newOrganisationOf } from '../new-organisation'
 import { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
-import type { Member } from '../organisation-rows'
+import { joinOf, type Member } from '../organisation-rows'
 import { TenantMembers } from '../tenant-members'
 
 import { AdminTurn } from './admin-turn'
@@ -101,7 +101,8 @@ export class Organisations {
   /**
    * Creates an organisation with `identity` as its admin (`OrganisationCreation`), once its key and
    * its name keep their rules (`newOrganisationOf`: refused `key-invalid`, `name-required` or
-   * `name-too-long` otherwise, nothing written), and tells the creator's listeners. In the
+   * `name-too-long` otherwise, nothing written), and tells the creator's listeners; the creator
+   * is answered its join from the memberships the creation's last transaction returned. In the
    * identity's turn the identity is read again first: one whose account went while the creation
    * waited for its departure (`leaveAll`) is refused `no-such-identity`, and nothing is
    * provisioned for it.
@@ -124,8 +125,9 @@ export class Organisations {
       this.#lookup
         .existing(identity)
         .andThen(() => this.#creation.create(identity, key, name))
-        .andThen((tenant) =>
-          this.#listeners.tell(identity).andThen(() => this.#lookup.joined(identity, tenant.key)),
+        // Answered from what the creation committed, so no read after it fails the creation.
+        .andThen((list) =>
+          this.#listeners.tell(identity).andThen(() => joinOf(identity, key, list)),
         ),
     )
   }
