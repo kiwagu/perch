@@ -21,6 +21,7 @@ import {
   accountAnswerSchema,
   accountPageSchema,
   accountSearchSchema,
+  REFUSAL_STATUS,
   type RpcContract,
 } from '@workspace/rpc'
 import type { z } from '@workspace/zod'
@@ -96,43 +97,82 @@ type Answer = 'value' | 'nothing'
 /** The keys of the entry's answer of a value: the value and the meta of its dates. */
 const VALUE_KEYS = new Set(['json', 'meta'])
 
-/** The keys of the JSON object `text` holds, or none when it holds no object. */
-function keysOf(text: string): string[] | undefined {
-  try {
-    const body: unknown = JSON.parse(text)
+/** `value` as an object, or none when it is no object. */
+function objectOf(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : undefined
+}
 
-    return typeof body === 'object' && body !== null && !Array.isArray(body)
-      ? Object.keys(body)
-      : undefined
+/** The JSON object `text` holds, or none when it holds no object. */
+function parsedObject(text: string): Readonly<Record<string, unknown>> | undefined {
+  try {
+    return objectOf(JSON.parse(text))
   } catch {
     return undefined
   }
+}
+
+/** Whether a done call's `body` is the entry's answer of `expected`. */
+function doneAnswer(body: Readonly<Record<string, unknown>>, expected: Answer): boolean {
+  const keys = Object.keys(body)
+
+  if (expected === 'nothing') {
+    return keys.length === 0
+  }
+
+  return (
+    keys.includes('json') &&
+    keys.every((key) => VALUE_KEYS.has(key)) &&
+    (body['meta'] === undefined || Array.isArray(body['meta']))
+  )
+}
+
+/** Whether `wait` is a whole number of seconds from one. */
+const wholeWait = (wait: unknown) => typeof wait === 'number' && Number.isInteger(wait) && wait >= 1
+
+/**
+ * Whether a refusal's `body` is one the entry gives with `status`: an oRPC refusal declared by the
+ * procedure carries its code, the status its code answers with and the status it came with, all
+ * three one; `rate-limited` says when to ask again, in whole seconds from one. A body of another
+ * form is left to the link, which fails it.
+ */
+function refusalOf(body: Readonly<Record<string, unknown>> | undefined, status: number): boolean {
+  const refusal = objectOf(body?.['json'])
+
+  if (refusal?.['defined'] !== true) {
+    return true
+  }
+
+  const code = refusal['code']
+  const declared = Object.entries(REFUSAL_STATUS).find(([each]) => each === code)?.[1]
+
+  return (
+    declared === status &&
+    refusal['status'] === status &&
+    (code !== 'rate-limited' || wholeWait(objectOf(refusal['data'])?.['retryAfter']))
+  )
 }
 
 /**
  * Whether `response` is no answer of the entry to a call `expected` to answer a value or nothing:
  * a done call is answered 200 with JSON, `{ json, meta? }` for a value and `{}` for nothing, so any
  * other done answer (another status, no body, another object) is not the entry's, though oRPC's
- * link would read it as an empty answer; a refusal whose body is no JSON is not the entry's either.
- * An empty refusal is left to the link, which fails it.
+ * link would read it as an empty answer; a refusal is the entry's only as JSON whose declared code,
+ * statuses and data agree (a failure of the front that carries a refusal's body is not). An empty
+ * refusal is left to the link, which fails it.
  */
 async function foreign(response: Response, expected: Answer): Promise<boolean> {
   const text = await response.clone().text()
   const json = (response.headers.get('Content-Type') ?? '').includes('json')
 
   if (!response.ok) {
-    return text !== '' && !json
+    return text !== '' && (!json || !refusalOf(parsedObject(text), response.status))
   }
 
-  const keys = response.status === 200 && json ? keysOf(text) : undefined
+  const body = response.status === 200 && json ? parsedObject(text) : undefined
 
-  if (keys === undefined) {
-    return true
-  }
-
-  return expected === 'nothing'
-    ? keys.length > 0
-    : !keys.includes('json') || !keys.every((key) => VALUE_KEYS.has(key))
+  return body === undefined || !doneAnswer(body, expected)
 }
 
 /** Why a call failed for no code of its action: the code or the kind of the error, never a body. */

@@ -176,7 +176,9 @@ describe("accountsApi's actions on an account", () => {
     '$name fails with each of its own codes as the gateway answers it',
     async (action) => {
       for (const [status, code] of action.own) {
-        const { fetcher } = fakeFetch(rpcRefused(code, status))
+        // The entry says when to ask again with every rate-limited.
+        const data = code === 'rate-limited' ? { retryAfter: 900 } : undefined
+        const { fetcher } = fakeFetch(rpcRefused(code, status, data))
 
         expect((await action.run(api(fetcher).client))._unsafeUnwrapErr().code).toBe(code)
       }

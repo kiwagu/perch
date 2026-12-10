@@ -247,6 +247,52 @@ describe('accountsApi', () => {
     expect(failure.message).not.toMatch(/hunter2/)
   })
 
+  it('fails with failed, dropping no role, for a refusal whose statuses disagree', async () => {
+    const refusal = (status: number) => ({
+      json: { defined: true, code: 'not-operator', status, message: 'not-operator' },
+    })
+
+    for (const answer of [
+      // A failure of the front carrying a refusal's body.
+      respond(502, refusal(403)),
+      // A refusal whose body names another status than its code's.
+      respond(401, refusal(401)),
+    ]) {
+      const { client, dropped } = api(fakeFetch(answer).fetcher)
+
+      expect((await client.read(cara))._unsafeUnwrapErr().code).toBe('failed')
+      expect(dropped).toEqual([])
+    }
+  })
+
+  it('fails with failed for a wait that is no whole number of seconds from one', async () => {
+    for (const retryAfter of [0, 1.5, undefined]) {
+      const { fetcher } = fakeFetch(
+        respond(429, {
+          json: {
+            defined: true,
+            code: 'rate-limited',
+            status: 429,
+            message: 'rate-limited',
+            ...(retryAfter === undefined ? {} : { data: { retryAfter } }),
+          },
+        }),
+      )
+
+      expect((await api(fetcher).client.sendReset(cara))._unsafeUnwrapErr().code).toBe('failed')
+    }
+
+    const { fetcher } = fakeFetch(rpcRefused('rate-limited', 429, { retryAfter: 1 }))
+
+    expect((await api(fetcher).client.sendReset(cara))._unsafeUnwrapErr().code).toBe('rate-limited')
+  })
+
+  it("fails with failed for a page whose meta is not the entry's", async () => {
+    const { fetcher } = fakeFetch(respond(200, { json: { accounts: [], total: 0 }, meta: null }))
+
+    expect((await api(fetcher).client.list(search))._unsafeUnwrapErr().code).toBe('failed')
+  })
+
   it('asks nothing while the tab holds no credentials, and fails with failed', async () => {
     const { fetcher, sent } = fakeFetch(rpcOk({ accounts: [], total: 0 }))
     const { client, dropped } = api(fetcher, { credentials: () => undefined })
