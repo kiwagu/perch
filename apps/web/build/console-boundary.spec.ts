@@ -6,7 +6,13 @@ import {
   protectedModules,
   workerProblems,
 } from './boundary-graph'
-import { CONSOLE_RULES, consoleBoundary, consoleModulesOf } from './console-boundary'
+import {
+  CONSOLE_RULES,
+  consoleBoundary,
+  consoleModulesOf,
+  pageOf,
+  precachedOf,
+} from './console-boundary'
 
 /** Where the app's sources and packages are in the fixture graphs. */
 const SRC = '/app/apps/web/src'
@@ -412,5 +418,35 @@ describe('workerProblems', () => {
     expect(
       workerProblems([`${SRC}/worker/engine.ts`, SHARED, PORT, MODULE, CODES], CONSOLE_RULES),
     ).toEqual([])
+  })
+})
+
+describe('pageOf', () => {
+  it('names the files the page loads by their place in the build, its query and hash left out', () => {
+    const page = pageOf(
+      [
+        '<script type="module" crossorigin src="/assets/first-frame-a.js?v=1"></script>',
+        '<script type="module" src="./assets/rolldown-runtime-r.js#start"></script>',
+        '<link rel="modulepreload" href="/assets/console-k.js?v=1">',
+        "<link rel='preload' as='script' href='assets/settings-s.js'>",
+        '<link rel="stylesheet" href="/assets/first-frame-a.css">',
+        '<script src="https://cdn.example.test/elsewhere.js"></script>',
+      ].join('\n'),
+    )
+
+    expect(page).toEqual({
+      scripts: ['assets/first-frame-a.js', 'assets/rolldown-runtime-r.js'],
+      preloads: ['assets/console-k.js', 'assets/settings-s.js'],
+    })
+  })
+})
+
+describe('precachedOf', () => {
+  it("names the service worker's files by their place in the build", () => {
+    expect(
+      precachedOf(
+        'precacheAndRoute([{url:"assets/first-frame-a.js",revision:null},{url:"assets/b.js?v=2",revision:"1"}])',
+      ),
+    ).toEqual(['assets/first-frame-a.js', 'assets/b.js'])
   })
 })

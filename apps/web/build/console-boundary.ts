@@ -100,8 +100,27 @@ export interface CodeSplittingGroup {
   readonly test: (id: string) => boolean
 }
 
+/** Where the page is served, against which its addresses resolve. */
+const PAGE = new URL('https://page.invalid/')
+
+/**
+ * The file of the build `address` names from the page, as the bundle names it (its query and hash
+ * left out); none for another origin.
+ */
+function inBuild(address: string | undefined): string | undefined {
+  if (address === undefined) {
+    return undefined
+  }
+
+  const url = new URL(address, PAGE)
+
+  return url.origin === PAGE.origin
+    ? decodeURIComponent(url.pathname).replace(/^\//, '')
+    : undefined
+}
+
 /** The files a page loads as module scripts, and those its `modulepreload` and `preload` links name. */
-function pageOf(html: string): BuildGraph['page'] {
+export function pageOf(html: string): BuildGraph['page'] {
   const scripts: string[] = []
   const preloads: string[] = []
   const attribute = (attributes: string, name: string) =>
@@ -109,8 +128,6 @@ function pageOf(html: string): BuildGraph['page'] {
       .exec(attributes)
       ?.slice(1)
       .find((value) => value !== undefined)
-  const inBuild = (address: string | undefined) =>
-    address === undefined || /^[a-z]+:/i.test(address) ? undefined : address.replace(/^\.?\//, '')
 
   for (const [, tag = '', attributes = ''] of html.matchAll(/<(script|link)\b([^>]*)>/gi)) {
     if (tag.toLowerCase() === 'script') {
@@ -135,8 +152,12 @@ function pageOf(html: string): BuildGraph['page'] {
 }
 
 /** The files the service worker's precache manifest names. */
-const precachedOf = (worker: string) =>
-  [...worker.matchAll(/url:"([^"]+)"/g)].flatMap(([, url]) => (url === undefined ? [] : [url]))
+export const precachedOf = (worker: string): string[] =>
+  [...worker.matchAll(/url:"([^"]+)"/g)].flatMap(([, url]) => {
+    const file = url === undefined ? undefined : inBuild(url)
+
+    return file === undefined ? [] : [file]
+  })
 
 /**
  * The plugin that fills the console's chunk group from the graph, and, in a production build,
