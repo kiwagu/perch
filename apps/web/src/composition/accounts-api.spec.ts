@@ -247,7 +247,7 @@ describe('accountsApi', () => {
     expect(failure.message).not.toMatch(/hunter2/)
   })
 
-  it('fails with failed, dropping no role, for a refusal whose statuses disagree', async () => {
+  it("fails with failed, dropping no role, for a refusal not in the entry's exact form", async () => {
     const refusal = (status: number) => ({
       json: { defined: true, code: 'not-operator', status, message: 'not-operator' },
     })
@@ -265,10 +265,15 @@ describe('accountsApi', () => {
       }),
       // One with data its code never carries.
       respond(403, { json: { ...refusal(403).json, data: { reason: 'proxy' } } }),
+      // One with a key inside the refusal that the entry never writes.
+      respond(403, { json: { ...refusal(403).json, reason: 'proxy' } }),
     ]) {
       const { client, dropped } = api(fakeFetch(answer).fetcher)
+      const failure = (await client.read(cara))._unsafeUnwrapErr()
 
-      expect((await client.read(cara))._unsafeUnwrapErr().code).toBe('failed')
+      // Refused as no answer of the entry, before oRPC's link reads the body.
+      expect(failure.code).toBe('failed')
+      expect(failure.message).toMatch(/^the gateway answered \d{3}, not as its entry answers$/)
       expect(dropped).toEqual([])
     }
   })
@@ -293,6 +298,14 @@ describe('accountsApi', () => {
     const { fetcher } = fakeFetch(rpcRefused('rate-limited', 429, { retryAfter: 1 }))
 
     expect((await api(fetcher).client.sendReset(cara))._unsafeUnwrapErr().code).toBe('rate-limited')
+  })
+
+  it('fails with failed for a wait that comes with data the entry never writes', async () => {
+    const { fetcher } = fakeFetch(
+      rpcRefused('rate-limited', 429, { retryAfter: 900, reason: 'proxy' }),
+    )
+
+    expect((await api(fetcher).client.sendReset(cara))._unsafeUnwrapErr().code).toBe('failed')
   })
 
   it("fails with failed, naming it no answer of the entry, for a redirect's status", async () => {
