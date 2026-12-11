@@ -1,33 +1,22 @@
 import type { BrowserContext } from '@playwright/test'
 
 import { type Manifest, manifestSchema, settledProblems } from '@workspace/ui-contract'
-import { SETTLED_STATE, type SettledState, type SettledValue } from '@workspace/ui-contract/anchors'
-import { z } from '@workspace/zod'
+import {
+  SETTLED_STATE,
+  type SettledState,
+  settledStateSchema,
+} from '@workspace/ui-contract/anchors'
 
 /** Where every stand serves the manifest of the contract its app was built from. */
 const MANIFEST = '/ui-manifest/manifest.json'
 
-/** XState's state value as the app reports it: a state of the root, or one per region. */
-const valueSchema: z.ZodType<SettledValue> = z.lazy(() =>
-  z.union([z.string(), z.record(z.string(), valueSchema)]),
-)
-
-/** A report of the app, with what the check reads of each anchor of its page. */
-const settledSchema: z.ZodType<SettledState> = z.object({
-  screen: z.string(),
-  value: valueSchema,
-  page: z.object({
-    url: z.string(),
-    anchors: z.array(
-      z.object({
-        anchor: z.string(),
-        kind: z.string(),
-        code: z.string().exactOptional(),
-        visible: z.boolean(),
-      }),
-    ),
-  }),
-})
+/**
+ * A report of the app, parsed with the engine's own schema: every part the check reads, each
+ * anchor's state, `data-id`, `data-value`, an item's row facts and the item an anchor sits in, and
+ * the page's reader, kept as reported.
+ */
+export const settledReportOf = (reported: unknown): SettledState =>
+  settledStateSchema.parse(reported)
 
 /** The manifest the stand serves, read once per worker: one stand serves a whole run. */
 let served: Promise<Manifest> | undefined
@@ -79,7 +68,7 @@ export async function watchSettled(context: BrowserContext): Promise<SettledWatc
   // A report that does not parse, or a manifest that cannot be read, fails the test at its end
   // as a problem would, never the page, and never while the test runs on.
   const check = async (reported: unknown): Promise<readonly string[]> =>
-    settledProblems(await manifestOf(context), settledSchema.parse(reported))
+    settledProblems(await manifestOf(context), settledReportOf(reported))
 
   await context.exposeBinding(SETTLED_STATE, (_source, reported: unknown) => {
     checks.push(check(reported).catch(unchecked))

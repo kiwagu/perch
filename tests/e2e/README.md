@@ -283,8 +283,10 @@ context for a test (its documents' and scripts' headers, the CSP violations its 
 their workers report).
 `src/support/settled.ts`: `watchSettled`, which exposes `window.__perchSettledState` in every
 page of a browser context: the app's e2e build reports to it each state a screen's machine, or
-the frame's, settles in, with the page as `window.__perch.ui.anchors()` reads it then, and each
-report is held to the manifest the stand serves (`settledProblems` of `@workspace/ui-contract`).
+the frame's, settles in, with the page as `window.__perch.ui.anchors()` reads it then and the
+page's reader, and each report, parsed with the engine's own schema (`settledReportOf`, over
+`settledStateSchema`, so each item's row facts and the item each anchor sits in reach the check),
+is held to the manifest the stand serves (`settledProblems` of `@workspace/ui-contract`).
 Of the anchors a screen renders only where its flow lists them, one the state does not render
 is not visible, and one it renders is on the page and visible; a test fails at its end with
 every problem a state it passed through showed, though no line of the test asks for it.
