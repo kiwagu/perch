@@ -577,7 +577,7 @@ wireframe: |-
       - button "Edit"
       - button "Delete"
       - button "Publish"
-  - textbox "Write a note for everyone in the organisation"
+  - textbox "Write a note"
   - button "Add note"
   - heading "Members" [level=2]
   - list:
