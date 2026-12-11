@@ -244,7 +244,7 @@ code tells the user; when an action answers with it is the action's condition in
 | `account-gone` | `console.account.error`, `console.account.name.error`, `console.account.email.error`, `console.account.ban.error`, `console.account.sessions.error`, `console.account.two-factor.error`, `console.account.reset.error`, `console.account.verification.error`, `console.account.removal.error` | the account was removed meanwhile, or never existed, so there is nothing to show or to act on |
 | `email-taken` | `console.account.email.error` | the new email has an account already |
 | `last-admin` | `user.settings.deletion.error`, `user.delete-account.error`, `organisation.invite.error`, `console.account.removal.error` | the account is an organisation's only admin: another member must be made one first, or, to delete or remove it, the others must leave or be removed; the organisation page shows them |
-| `forbidden` | `organisation.notes.error`, `organisation.settings.error` | only the author of a note or an admin may change it; only an admin, the organisation's settings |
+| `forbidden` | `organisation.notes.error`, `organisation.settings.error` | only the author of a note may change it; only an admin, the organisation's settings |
 | `text-required` | `organisation.notes.error` | the note is empty |
 | `text-too-long` | `organisation.notes.error` | the note is longer than its value allows |
 | `no-notes` | `organisation.notes.empty-message` | the organisation has no notes yet |

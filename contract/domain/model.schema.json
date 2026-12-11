@@ -164,16 +164,16 @@
     },
     "note": {
       "type": "object",
-      "description": "A note shared by every member of the organisation.",
+      "description": "A note of a member, private to its author and the admins until the author publishes it to the organisation.",
       "x-perch": {
         "table": "note",
         "region": "tenant",
         "id": "nte",
         "owner": "author",
-        "read": { "roles": ["admin", "member"] },
+        "read": { "roles": ["admin"], "visibleBy": "visibility" },
         "can": {
-          "member": { "create": "any", "update": "own", "delete": "own" },
-          "admin": { "create": "any", "update": "any", "delete": "any" }
+          "member": { "create": "any" },
+          "admin": { "create": "any" }
         },
         "actions": {
           "createNote": {
@@ -189,6 +189,11 @@
           "deleteNote": {
             "description": "Deletes a note.",
             "params": { "id": "$id" },
+            "changes": []
+          },
+          "setNoteVisibility": {
+            "description": "Publishes the note to the organisation, or makes it private to its author again.",
+            "params": { "id": "$id", "visibility": "visibility" },
             "changes": []
           }
         }
@@ -211,6 +216,13 @@
           "maxLength": 500,
           "x-perch": { "crdt": "text" }
         },
+        "visibility": {
+          "type": "string",
+          "description": "Who reads the note besides its author and the admins: nobody while private, every member once published.",
+          "enum": ["private", "organisation"],
+          "default": "private",
+          "x-perch": { "crdt": "none" }
+        },
         "created_at": {
           "type": "string",
           "description": "When the note was written; the notes are listed oldest first.",
@@ -218,7 +230,7 @@
           "x-perch": { "readonly": true }
         }
       },
-      "required": ["id", "author", "text", "created_at"],
+      "required": ["id", "author", "text", "visibility", "created_at"],
       "additionalProperties": false
     }
   }

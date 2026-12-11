@@ -125,13 +125,16 @@ invariants:
     rule: "The server's row is the truth; a device's is the server's merged with its own pending, unrefused commands: per scalar field the greater stamp, per document the union of operations."
     system: true
   write-level:
-    rule: "A write needs the level its operation requires, as the entity's can grants it; a member never writes a row it cannot read."
+    rule: "A write needs the level its operation requires: a create, the role's grant in can; an update, a delete or a change of visibility, manage. A member never writes a row it cannot read."
     system: true
   unnamed-tables:
     rule: "No mechanism code names a table: the path and the rules of each come from the model."
     system: true
   harmless-replays:
     rule: "A replayed command never undoes a later write and never revives a deleted row."
+    system: true
+  private-rows-purged:
+    rule: "After an owner's membership ends, no private row of that owner is delivered, and the purge removes such rows before that identity can be admitted again."
     system: true
 actions:
   sign-up:

@@ -18,7 +18,7 @@ Where: [screen:organisation] on device A (user A, admin), [screen:organisation] 
 
 ### Steps
 1. On device B, sign up as user B, open the link of its [mail:sign-up] and open [screen:organisation]
-2. On device A, sign up as user A, open the link of its [mail:sign-up], create the organisation with [organisation.create.submit-button] and add the note by A with [organisation.notes.add-button]
+2. On device A, sign up as user A, open the link of its [mail:sign-up], create the organisation with [organisation.create.submit-button], add the note by A with [organisation.notes.add-button] and publish it with [organisation.notes.publish-button]
 3. On device A, invite user B with [organisation.invite.email-input] and [organisation.invite.submit-button]
 4. On device C, sign in as user B with [user.sign-in.email-input], [user.sign-in.password-input] and [user.sign-in.submit-button], open the link of [mail:organisations.invite] and click [organisation.invitation.accept-button]
 5. On device A, reload [screen:organisation], click [organisation.members.remove-button] on user B's [organisation.members.item] and confirm with [app-shell.confirmation.confirm-button]

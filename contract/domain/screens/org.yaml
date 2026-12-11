@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=../../schemas/screen.schema.json
 id: organisation
 title: Organisation
-description: "The organisations the account belongs to and the invitations to it: creating one, choosing the current one, its members and invitations for an admin, the notes every member shares."
+description: "The organisations the account belongs to and the invitations to it: creating one, choosing the current one, its members and invitations for an admin, its notes."
 flag: null
 bindings: [ { path: /org, guard: authenticated, roles: [ identity, member, admin ], history: push } ]
 entry: [ organisation.page.status, organisation.page.heading, organisation.notes.section, organisation.create.form ]
@@ -90,7 +90,7 @@ anchors:
     roles: [ member, admin ]
   organisation.notes.edit-button:
     kind: button
-    description: Opens the edit form of the note in its item; a member sees it on its own notes, an admin on every note.
+    description: Opens the edit form of the note in its item, on the member's own notes.
     roles: [ member, admin ]
     own: true
   organisation.notes.delete-button:
@@ -102,6 +102,33 @@ anchors:
         id: organisation.notes.item
     roles: [ member, admin ]
     own: true
+  organisation.notes.publish-button:
+    kind: button
+    description: Publishes the note to every member of the organisation.
+    binding:
+      action: note.setNoteVisibility
+      params:
+        id: organisation.notes.item
+        visibility: { value: organisation }
+    roles: [ member, admin ]
+    own: true
+    entry: { visibility: [ private ] }
+  organisation.notes.unpublish-button:
+    kind: button
+    description: Makes the note private to its author and the admins again.
+    binding:
+      action: note.setNoteVisibility
+      params:
+        id: organisation.notes.item
+        visibility: { value: private }
+    roles: [ member, admin ]
+    own: true
+    entry: { visibility: [ organisation ] }
+  organisation.notes.unpublished-badge:
+    kind: badge
+    description: Marks a note its author has not published.
+    roles: [ member, admin ]
+    entry: { visibility: [ private ] }
   organisation.notes.edit-textarea:
     kind: textarea
     description: The text of the note being edited.
@@ -339,6 +366,8 @@ flow:
                   target: editing
                   description: The edit field starts with the note's text.
                 organisation.notes.delete-button: deleting
+                organisation.notes.publish-button: publishing
+                organisation.notes.unpublish-button: unpublishing
             editing:
               meta: { renders: [ organisation.notes.edit-textarea, organisation.notes.save-button ] }
               on:
@@ -363,6 +392,24 @@ flow:
               invoke:
                 src: note.deleteNote
                 input: { id: organisation.notes.item }
+                onDone:
+                  target: idle
+                  actions:
+                    - clear: organisation.notes.error
+                onError: idle
+            publishing:
+              invoke:
+                src: note.setNoteVisibility
+                input: { id: organisation.notes.item, visibility: { value: organisation } }
+                onDone:
+                  target: idle
+                  actions:
+                    - clear: organisation.notes.error
+                onError: idle
+            unpublishing:
+              invoke:
+                src: note.setNoteVisibility
+                input: { id: organisation.notes.item, visibility: { value: private } }
                 onDone:
                   target: idle
                   actions:
@@ -526,8 +573,10 @@ wireframe: |-
     - listitem:
       - paragraph: /.+/
       - text: Yours
+      - text: Unpublished
       - button "Edit"
       - button "Delete"
+      - button "Publish"
   - textbox "Write a note for everyone in the organisation"
   - button "Add note"
   - heading "Members" [level=2]
