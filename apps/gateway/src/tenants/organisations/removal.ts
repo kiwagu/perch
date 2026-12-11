@@ -24,9 +24,9 @@ export interface OrganisationRemovalOptions {
 /**
  * The removal of a member by an admin. Once the directory's membership is gone the
  * organisation's region is taken from the identity's open connections, before anything else can
- * fail; then its member row leaves the organisation's database and its listeners hear its
- * memberships, the telling whatever the delete's outcome, and the delete's outcome answering: a
- * telling that fails is retold later and fails nothing. It happens at every removal, also of an
+ * fail; then its member row leaves the organisation's database. Its listeners hear its
+ * memberships after the organisation's turn (`tell`), the telling whatever the delete's outcome,
+ * and the delete's outcome answering: a telling that fails is retold later and fails nothing. It happens at every removal, also of an
  * identity that was no member: asking again after a failed delete revokes and tells again, and
  * completes the removal.
  */
@@ -43,8 +43,11 @@ export class OrganisationRemoval {
     this.#revoke = options.revoke
   }
 
-  /** Takes `identity` out of the organisation. */
-  remove(tenant: Tenant, identity: IdentityId): ResultAsync<void, DataError> {
+  /**
+   * Takes `identity` out of the organisation: answers the member row's delete, which the telling
+   * (`tell`), after the organisation's turn, answers in turn; a failure before it fails the removal.
+   */
+  remove(tenant: Tenant, identity: IdentityId): ResultAsync<Result<void, DataError>, DataError> {
     const { key } = tenant
 
     return writing(
@@ -65,23 +68,17 @@ export class OrganisationRemoval {
           ),
         ),
       )
-      .andThen(() => this.#leaveTenant(key, identity))
+      .andThen(() =>
+        // The delete's outcome is the answer's, once the listeners were told (`tell`).
+        ResultAsync.fromSafePromise(Promise.resolve(this.#members.remove(key, identity))),
+      )
   }
 
   /**
-   * The member row of `identity` leaves the organisation's database, then its listeners hear its
-   * memberships whatever the delete's outcome, and the delete's outcome answers: the telling
-   * never fails.
+   * The listeners of `identity` hear its memberships whatever `outcome` was, and `outcome`
+   * answers: the telling never fails.
    */
-  #leaveTenant(key: string, identity: IdentityId): ResultAsync<void, DataError> {
-    const run = async (): Promise<Result<void, DataError>> => {
-      const deleted = await this.#members.remove(key, identity)
-      const told = await this.#listeners.tell(identity)
-
-      // The telling never fails, so the delete's outcome is the answer.
-      return told.andThen(() => deleted)
-    }
-
-    return new ResultAsync(run())
+  tell(identity: IdentityId, outcome: Result<void, DataError>): ResultAsync<void, DataError> {
+    return this.#listeners.tell(identity).andThen(() => outcome)
   }
 }

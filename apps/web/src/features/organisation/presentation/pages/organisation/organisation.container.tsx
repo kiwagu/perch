@@ -103,11 +103,12 @@ export function OrganisationContainer() {
     return createOrganisationMachine({
       select: (next) => organisations.select(next),
       create: (input) => organisations.create(input),
-      addNote: (text) => {
-        const author = session.current()?.id
+      addNote: (text) =>
+        inOrganisation((key) => {
+          const author = session.current()?.id
 
-        return author === undefined ? errAsync(NOT_NOW) : notes.add({ author, text })
-      },
+          return author === undefined ? errAsync(NOT_NOW) : notes.add({ author, text, key })
+        }),
       editNote: (input) => notes.edit(input),
       deleteNote: (id) => notes.remove({ id }),
       invite: (email, role) =>

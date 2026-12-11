@@ -2,7 +2,7 @@ import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 import type { IdentityId, InvitationId } from '@workspace/ids'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { MembershipJoin, TenantRole } from '@workspace/replica/protocol'
 
 import type {
   InvitationMailer,
@@ -179,7 +179,7 @@ export class OrganisationInvitations {
   accept(input: {
     identity: IdentityId
     invitation: string
-  }): ResultAsync<Membership, OrganisationError> {
+  }): ResultAsync<MembershipJoin, OrganisationError> {
     return this.#answers.accept(input)
   }
 

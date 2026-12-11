@@ -19,4 +19,17 @@ export {
   type UpsertOutcome,
 } from './region-hub'
 export { type AcceptPlan, type DeletedRow, type ProjectedRow, RegionLog } from './region-log'
+export {
+  heldKey,
+  type RowAuthority,
+  RowHub,
+  type RowHubOptions,
+  type RowStore,
+  type RowSubscriber,
+  type RowWrite,
+  type StoredRow,
+  SurrealRowStore,
+  type TenantMember,
+  type TenantTurn,
+} from './row-hub'
 export { SERVER_PEER } from './server-peer'

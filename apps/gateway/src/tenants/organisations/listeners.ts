@@ -2,7 +2,7 @@ import { err, ok, type Result, ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipList } from '@workspace/replica/protocol'
 
 import type { OrganisationLookup } from '../organisation-lookup'
 
@@ -10,10 +10,7 @@ import { MembershipRetells, type RetellOptions } from './retells'
 import type { MembershipTurns } from './turns'
 
 /** Hears an identity's new memberships; the change it belongs to resolves once this settled. */
-export type MembershipListener = (
-  identity: IdentityId,
-  memberships: readonly Membership[],
-) => Promise<void>
+export type MembershipListener = (identity: IdentityId, list: MembershipList) => Promise<void>
 
 /**
  * Who hears that an identity's memberships changed, and the telling of them. A tell reads the
@@ -72,11 +69,11 @@ export class MembershipListeners {
    * failure or the first listener's (a synchronous throw counting as a rejection) answering.
    */
   #attempt(identity: IdentityId): ResultAsync<void, DataError> {
-    return this.#lookup.membershipsOf(identity).andThen((memberships) =>
+    return this.#lookup.membershipsOf(identity).andThen((list) =>
       ResultAsync.fromSafePromise(
         Promise.allSettled(
           [...this.#listeners].map((listener) =>
-            Promise.resolve().then(() => listener(identity, memberships)),
+            Promise.resolve().then(() => listener(identity, list)),
           ),
         ),
       ).andThen((settled) => {

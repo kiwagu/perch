@@ -8,6 +8,8 @@ interface Push {
   delivered: number
   acked: boolean
   headKey: string | undefined
+  /** A command's readers that have not received its row yet; none for a push into a region. */
+  readers?: Set<string>
 }
 
 interface Epoch {
@@ -29,11 +31,20 @@ export interface EpochResult {
   undelivered: number
 }
 
+const commandKey = (device: string, cid: string): string => `row|${device}#${cid}`
+
+const rowKey = (row: string, version: number): string => `row|${row}#${version}`
+
 /**
  * Latency samples in milliseconds: a push to its ack, and a push to each other device that
  * received its head. Every push belongs to the epoch that was current when it left, and its
  * ack and deliveries count there however late they come, so a step's numbers account for
  * every push of the step. A receipt that beats its ack waits for it.
+ *
+ * A command on the row path is booked the same way: its ack is the sender's `row-ack` by the
+ * command's id, and its deliveries are the receipts of its row at the version it writes, one
+ * per device that was expected to read it when it left; it is known by its row from the start,
+ * so a receipt before its ack counts as it comes.
  */
 export class LatencyBook {
   readonly #pushes = new Map<string, Push>()
@@ -87,6 +98,57 @@ export class LatencyBook {
     for (const receivedAt of this.#early.get(key) ?? []) this.#delivered(push, receivedAt)
 
     this.#early.delete(key)
+  }
+
+  /**
+   * `device` sent command `cid`, writing `row` at `version`, at `at`; `readers` are the other
+   * devices expected to receive it.
+   */
+  commanded(
+    device: string,
+    cid: string,
+    row: string,
+    version: number,
+    at: number,
+    readers: ReadonlySet<string>,
+  ): void {
+    const epoch = this.#epochs.get(this.#current)
+
+    if (!epoch) throw new Error('no epoch started')
+
+    const push: Push = {
+      epoch: this.#current,
+      region: row,
+      at,
+      expected: readers.size,
+      delivered: 0,
+      acked: false,
+      headKey: rowKey(row, version),
+      readers: new Set(readers),
+    }
+
+    this.#pushes.set(commandKey(device, cid), push)
+    this.#byHead.set(rowKey(row, version), push)
+    epoch.pushes.push(push)
+  }
+
+  /** `device`'s command `cid` was acknowledged at `at`. */
+  rowAcked(device: string, cid: string, at: number): void {
+    const id = commandKey(device, cid)
+    const push = this.#pushes.get(id)
+
+    if (push === undefined) return
+
+    push.acked = true
+    this.#epochs.get(push.epoch)?.ack.push(at - push.at)
+    this.#pushes.delete(id)
+  }
+
+  /** `device` received `row` at `version`: a delivery once for each reader its command expected. */
+  receivedRow(row: string, version: number, device: string, at: number): void {
+    const push = this.#byHead.get(rowKey(row, version))
+
+    if (push?.readers?.delete(device)) this.#delivered(push, at)
   }
 
   /** A device received `head` of `region`; a receipt before the head's ack waits for the ack. */

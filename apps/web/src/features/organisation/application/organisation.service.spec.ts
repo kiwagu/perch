@@ -29,16 +29,19 @@ import { OrganisationService, type OrganisationSession } from './organisation.se
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 const initech: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'initech', name: 'Initech' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_initech' },
 }
 
 const bea: MemberView = {
@@ -118,6 +121,7 @@ class FakeOrganisations implements OrganisationsPort {
     const created: Membership = {
       tenant: { id: tenantIdFactory.create(), key: input.key, name: input.name },
       role: CONTRACT_ROLES.admin,
+      generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_x' },
     }
 
     return this.#answer(created).map((membership) => {

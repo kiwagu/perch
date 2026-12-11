@@ -3,8 +3,11 @@
  * rest act for the signed-in device with its session token and its id (`X-Perch-Device`).
  */
 
+import type { ResultAsync } from 'neverthrow'
+
+import type { DataError } from '@workspace/data'
 import { idSchemas } from '@workspace/ids'
-import { membership, tenantRole } from '@workspace/replica/protocol'
+import { type MembershipJoin, membershipJoin, tenantRole } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
 
 import type { InvitationsPort } from '../platform/invitations.port'
@@ -32,7 +35,15 @@ const received = z.object({
  * (`link-invalid`, `link-expired`, `other-account`, `already-member`, `invitation-gone`,
  * `rate-limited`); any other answer but success names its status only.
  */
-export function invitationsApi(baseUrl: string, deps: BearerDeps): InvitationsPort {
+/**
+ * The invitations' routes as the `INVITATIONS` port has them, but for the accept, which answers
+ * the joined membership with the identity's whole list of them.
+ */
+export interface InvitationsApi extends Omit<InvitationsPort, 'accept'> {
+  accept(invitation: string): ResultAsync<MembershipJoin, DataError>
+}
+
+export function invitationsApi(baseUrl: string, deps: BearerDeps): InvitationsApi {
   const calls = bearerCalls(baseUrl, deps)
 
   return {
@@ -45,9 +56,7 @@ export function invitationsApi(baseUrl: string, deps: BearerDeps): InvitationsPo
         .json('/invitations', 'GET', z.object({ invitations: z.array(received) }))
         .map((answer) => answer.invitations),
     accept: (invitation) =>
-      calls
-        .json('/invitations/accept', 'POST', z.object({ membership }), { invitation })
-        .map((answer) => answer.membership),
+      calls.json('/invitations/accept', 'POST', membershipJoin, { invitation }),
     decline: (invitation) => calls.empty('/invitations/decline', 'POST', { invitation }),
   }
 }

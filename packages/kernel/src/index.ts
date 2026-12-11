@@ -15,6 +15,16 @@ export {
   TENANT_ROLES,
   type TenantRole,
 } from './ability'
+export {
+  type AccessRules,
+  atLeast,
+  LEVELS,
+  type Level,
+  levelOf,
+  type ReadRule,
+  VISIBILITIES,
+  type Visibility,
+} from './access-level'
 export { AggregateRoot } from './aggregate-root'
 export {
   type DomainEvent,

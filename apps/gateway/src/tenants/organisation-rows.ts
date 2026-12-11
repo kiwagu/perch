@@ -2,7 +2,13 @@ import { err, ok, type Result, ResultAsync } from 'neverthrow'
 
 import { type DataError, dataError, fromDriverValue } from '@workspace/data'
 import { type IdentityId, identityIdFactory } from '@workspace/ids'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type {
+  Membership,
+  MembershipGeneration,
+  MembershipJoin,
+  MembershipList,
+  TenantRole,
+} from '@workspace/replica/protocol'
 
 /** A member of an organisation as its members see it: the identity, its email and its role. */
 export interface Member {
@@ -37,12 +43,16 @@ export interface TenantRow {
   readonly created_by: unknown
 }
 
-/** A membership with its organisation's id, key and name, as `memberships-of` reads it. */
+/**
+ * A membership with its organisation's id, key and name and its own generation, as
+ * `memberships-of` reads it.
+ */
 export interface MembershipRow {
   readonly role: TenantRole
   readonly id: unknown
   readonly key: string
   readonly name: string
+  readonly generation: MembershipGeneration
 }
 
 export interface IdentityRow {
@@ -97,5 +107,64 @@ export function toTenant(row: TenantRow): Tenant {
 }
 
 export function toMembership(row: MembershipRow): Membership {
-  return { tenant: { id: keyOf(row.id), key: row.key, name: row.name }, role: row.role }
+  return {
+    tenant: { id: keyOf(row.id), key: row.key, name: row.name },
+    role: row.role,
+    generation: { at: row.generation.at, id: String(fromDriverValue(row.generation.id)) },
+  }
+}
+
+/** An identity's memberships with their revision, as a transaction of the directory returns them. */
+export interface MembershipListRow {
+  readonly memberships: readonly MembershipRow[]
+  readonly revision: number
+}
+
+/** Whether `value`, an answer of a transaction, is the memberships list it returns. */
+function isMembershipListRow(value: unknown): value is MembershipListRow {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray(Reflect.get(value, 'memberships')) &&
+    typeof Reflect.get(value, 'revision') === 'number'
+  )
+}
+
+export function toMembershipList(row: MembershipListRow): MembershipList {
+  return { memberships: row.memberships.map(toMembership), revision: row.revision }
+}
+
+/**
+ * The memberships list among `results`, the answers of a transaction of the directory whose
+ * RETURN is the one answer that is such a list. None among them fails as a read whose answer is
+ * not the one expected, `what` naming the change.
+ */
+export function committedList(
+  results: readonly unknown[],
+  what: string,
+): Result<MembershipList, DataError> {
+  const list = results.findLast(isMembershipListRow)
+
+  return list === undefined
+    ? err(dataError('data:QUERY_FAILED', `${what}, no list came`))
+    : ok(toMembershipList(list))
+}
+
+/**
+ * What `identity`, which just joined the organisation `key`, is answered from `list`: its
+ * membership there and the whole list. A list that does not name the organisation fails as a
+ * read whose answer is not the one expected.
+ */
+export function joinOf(
+  identity: IdentityId,
+  key: string,
+  list: MembershipList,
+): Result<MembershipJoin, DataError> {
+  const membership = list.memberships.find(({ tenant }) => tenant.key === key)
+
+  return membership
+    ? ok({ ...list, membership })
+    : err(
+        dataError('data:QUERY_FAILED', `${identity} joined ${key}, but its list does not name it`),
+      )
 }

@@ -200,6 +200,7 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
           sessions: root.sessions,
           devices: root.deviceSessions,
           hub: root.hub,
+          rows: root.rows,
           schema: root.schema,
           organisations: root.organisations,
           profiles: root.profiles,
@@ -212,6 +213,10 @@ export function startServer(root: GatewayRoot, options: ServerOptions): RunningS
         await socket.data.connection?.receive(
           typeof text === 'string' ? text : new TextDecoder().decode(text),
         )
+      },
+      // The socket sent what backpressure held: the row hub's frames go on.
+      drain(socket) {
+        socket.data.connection?.drained()
       },
       close(socket) {
         socket.data.connection?.closed()

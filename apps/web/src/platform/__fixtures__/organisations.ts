@@ -18,6 +18,7 @@ type AuthUser = NonNullable<ReturnType<SessionPort['current']>>
 export const membership = (key: string, name: string, role: TenantRole): Membership => ({
   tenant: { id: tenantIdFactory.create(), key, name },
   role,
+  generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${key}` },
 })
 
 /** A failure of something this test does not use. */

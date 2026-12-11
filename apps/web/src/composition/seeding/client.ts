@@ -47,7 +47,13 @@ import { syncTransport } from '../sync-transport'
 import { twoFactorApi } from '../two-factor-api'
 
 import { ensureAccount, readAccount } from './accounts'
-import { ensureInvited, ensureJoined, ensureOrganisation, readOrganisation } from './organisations'
+import {
+  ensureInvited,
+  ensureJoined,
+  ensureNote,
+  ensureOrganisation,
+  readOrganisation,
+} from './organisations'
 import { seedSession } from './session'
 import type {
   ClientOptions,
@@ -115,16 +121,17 @@ function seedClient(
   }
 
   const settle = (): ResultAsync<void, SeedError> => {
-    const sync = services.space()?.sync
+    const space = services.space()
 
-    if (!sync) {
+    if (!space?.sync) {
       return errAsync(
         dataError('data:SYNC_STOPPED', 'the seed client does not lead the sync of its identity'),
       )
     }
 
+    // The regions and the rows of every organisation: each sent and acknowledged.
     return reported(
-      ResultAsync.fromPromise(sync.settled(SETTLE_MS), (cause) =>
+      ResultAsync.fromPromise(space.settled(SETTLE_MS), (cause) =>
         dataError(
           'data:SYNC_STOPPED',
           `the gateway did not answer and acknowledge within ${SETTLE_MS / 1000} s`,
@@ -173,6 +180,13 @@ function seedClient(
     ensureOrganisation: (input) => ensureOrganisation(device, input),
     ensureInvited: (key, email) => ensureInvited(device, key, email),
     ensureJoined: (invitation) => ensureJoined(device, invitation),
+    ensureNote: (key, text) => {
+      const author = services.session.current()
+
+      return author === undefined
+        ? errAsync(dataError('data:AUTH_FAILED', 'nobody is signed in to write the note'))
+        : ensureNote(device, key, author.id, text)
+    },
     readOrganisation: (key, input) => readOrganisation(device, key, input),
     ensureAccount: (input) => ensureAccount(device, input),
     readAccount: (input) => readAccount(device, input),

@@ -43,7 +43,11 @@ export function holding(roles: readonly string[]): RouterSession {
   const membership: Membership | undefined =
     tenant === undefined
       ? undefined
-      : { tenant: { id: 'tnt_acme', key: 'acme', name: 'Acme' }, role: tenant }
+      : {
+          tenant: { id: 'tnt_acme', key: 'acme', name: 'Acme' },
+          role: tenant,
+          generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
+        }
   const platform: ReadonlySet<PlatformRole> = new Set(roles.filter(isPlatformRole))
 
   return {

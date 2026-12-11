@@ -1,13 +1,20 @@
 import type { DataError, LocalDb } from '@workspace/data'
+import type { TenantRole } from '@workspace/kernel'
 
 import type { Clock } from '../clock'
-import type { Membership } from '../protocol'
+import type { Membership, MembershipList } from '../protocol'
 import type { ReplicaSchema } from '../schema'
 import { RegionHub, singleDatabase } from '../server'
 import type { EndReason, SyncTransport } from '../sync'
 
 import { DeviceChannel } from './device-channel'
-import type { CompactionAnswer, Gateway, StubTransport } from './stub-state'
+import { StubRows } from './stub-rows'
+import {
+  type CompactionAnswer,
+  type Gateway,
+  membershipListOf,
+  type StubTransport,
+} from './stub-state'
 
 export type { CompactionAnswer, StubTransport }
 
@@ -23,6 +30,8 @@ export interface GatewayStubOptions {
    * batches are checked with the abilities of the membership's role. None by default.
    */
   readonly memberships?: readonly Membership[]
+  /** The most bytes of one row frame; the row path's own unless a test needs small frames. */
+  readonly rowFrameBytes?: number
 }
 
 /** The device a channel of the stub names itself with when the test names none. */
@@ -67,6 +76,25 @@ export interface GatewayStub {
    * the device connects again.
    */
   closeChannels(identity: string, device: string | undefined, code: number): void
+  /**
+   * From now on the devices of `identity` are welcomed with `list`, and each of them connected
+   * now is told it, as the gateway tells a change of memberships. The regions a device may name
+   * stay those of its first connection.
+   */
+  setMemberships(identity: string, list: MembershipList): void
+  /**
+   * The identity's role in organisation `key` changes, in the organisation's turn as the gateway
+   * does it: its row subscriptions there are fenced and reconciled, and its devices told the list.
+   */
+  changeRole(identity: string, key: string, role: TenantRole): Promise<void>
+  /** The identity leaves organisation `key`, the same way. */
+  removeMember(identity: string, key: string): Promise<void>
+  /** The next row ack the hub sends is lost on its way. */
+  dropNextRowAck(): void
+  /** The row hub restarts, and every device's connection with it. */
+  restartRowHub(): void
+  /** How many row parts crossed, both ways. */
+  rowParts(): number
   /** How many rejects the devices were sent. */
   rejections(): number
   /** The outcomes of the compactions the devices proposed, in order. */
@@ -92,11 +120,27 @@ export function gatewayStub(options: GatewayStubOptions): GatewayStub {
       ? {}
       : { compactionLogLimit: options.compactionLogLimit }),
   })
+  const lists = new Map<string, MembershipList>()
+  const rows = new StubRows({
+    local: options.local,
+    schema: options.schema,
+    clock: options.clock,
+    failures,
+    ...(options.rowFrameBytes === undefined ? {} : { frameBytes: options.rowFrameBytes }),
+    members: (key) =>
+      [...lists].flatMap(([identity, list]) =>
+        list.memberships
+          .filter(({ tenant }) => tenant.key === key)
+          .map(({ role, generation }) => ({ identity, role, generation })),
+      ),
+  })
   const gateway: Gateway = {
     hub,
+    rows,
     schema: options.schema,
     clock: options.clock,
     memberships: options.memberships ?? [],
+    lists,
     failures,
     compactions: [],
     rejections: 0,
@@ -109,6 +153,33 @@ export function gatewayStub(options: GatewayStubOptions): GatewayStub {
     failSignOut: undefined,
   }
   const channels: DeviceChannel[] = []
+  /** The identity's memberships are `list` now: its devices are told. */
+  const tell = (identity: string, list: MembershipList) => {
+    lists.set(identity, list)
+
+    for (const channel of channels) {
+      if (channel.belongsTo(identity, undefined)) {
+        channel.tellMemberships(list)
+      }
+    }
+  }
+  /** A membership change of `identity` in `key`, made in the organisation's turn, then told. */
+  const change = async (
+    identity: string,
+    key: string,
+    next: (memberships: readonly Membership[]) => Membership[],
+  ) => {
+    const before = membershipListOf(gateway, identity)
+    const list = { memberships: next(before.memberships), revision: before.revision + 1 }
+
+    await rows
+      .changeMembership(key, identity, () => lists.set(identity, list))
+      .match(
+        () => {},
+        (error) => failures.push(error),
+      )
+    tell(identity, list)
+  }
 
   return {
     hub,
@@ -167,6 +238,28 @@ export function gatewayStub(options: GatewayStubOptions): GatewayStub {
         }
       }
     },
+    setMemberships(identity, list) {
+      tell(identity, list)
+    },
+    changeRole: (identity, key, role) =>
+      change(identity, key, (memberships) =>
+        memberships.map((each) => (each.tenant.key === key ? { ...each, role } : each)),
+      ),
+    removeMember: (identity, key) =>
+      change(identity, key, (memberships) =>
+        memberships.filter(({ tenant }) => tenant.key !== key),
+      ),
+    dropNextRowAck() {
+      rows.dropNextAck()
+    },
+    restartRowHub() {
+      rows.restart()
+
+      for (const channel of channels) {
+        channel.closeWith(1012)
+      }
+    },
+    rowParts: () => rows.parts(),
     rejections: () => gateway.rejections,
     compactions: () => [...gateway.compactions],
     failures: () => [...gateway.failures],

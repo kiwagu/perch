@@ -21,19 +21,30 @@ describe('the tenant databases on this device', () => {
 
     expect(savedTenantDatabases(storage, ann.identity.id)).toEqual([])
 
-    saveTenantDatabases(storage, ann.identity.id, ['acme', 'globex'])
+    saveTenantDatabases(storage, ann.identity.id, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+      { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
     expect(TENANT_DATABASES_KEY).toBe('perch.session.tenant-databases')
     expect(JSON.parse(storage.get(TENANT_DATABASES_KEY) ?? 'null')).toEqual({
-      [ann.identity.id]: ['acme', 'globex'],
+      [ann.identity.id]: [
+        { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+        { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+      ],
     })
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme', 'globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual([
+      'acme',
+      'globex',
+    ])
   })
 
   it('reads none for another identity', () => {
     const storage = memoryStorage()
 
-    saveTenantDatabases(storage, ann.identity.id, ['acme'])
+    saveTenantDatabases(storage, ann.identity.id, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
     expect(savedTenantDatabases(storage, identityIdFactory.create())).toEqual([])
   })
@@ -41,30 +52,50 @@ describe('the tenant databases on this device', () => {
   it("keeps each identity's keys apart: saving or clearing one leaves the others as they are", () => {
     const storage = memoryStorage()
 
-    saveTenantDatabases(storage, ann.identity.id, ['acme'])
-    saveTenantDatabases(storage, bob, ['globex'])
+    saveTenantDatabases(storage, ann.identity.id, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
+    saveTenantDatabases(storage, bob, [
+      { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme'])
-    expect(savedTenantDatabases(storage, bob)).toEqual(['globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, bob).map(({ key }) => key)).toEqual(['globex'])
 
-    saveTenantDatabases(storage, bob, ['globex', 'initech'])
+    saveTenantDatabases(storage, bob, [
+      { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+      { key: 'initech', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme'])
-    expect(savedTenantDatabases(storage, bob)).toEqual(['globex', 'initech'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, bob).map(({ key }) => key)).toEqual(['globex', 'initech'])
 
     saveTenantDatabases(storage, ann.identity.id, [])
 
     expect(savedTenantDatabases(storage, ann.identity.id)).toEqual([])
     expect(JSON.parse(storage.get(TENANT_DATABASES_KEY) ?? 'null')).toEqual({
-      [bob]: ['globex', 'initech'],
+      [bob]: [
+        { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+        { key: 'initech', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+      ],
     })
   })
 
   it('reads none from a value that does not parse, and a save replaces it', () => {
     const storage = memoryStorage()
 
-    const notAKey = JSON.stringify({ [ann.identity.id]: ['acme', '../other'] })
-    const notAnIdentity = JSON.stringify({ [ann.identity.id]: ['acme'], x: ['globex'] })
+    const notAKey = JSON.stringify({
+      [ann.identity.id]: [
+        { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+        { key: '../other', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+      ],
+    })
+    const notAnIdentity = JSON.stringify({
+      [ann.identity.id]: [
+        { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+      ],
+      x: ['globex'],
+    })
     const oneIdentityOnly = JSON.stringify({ identity: ann.identity.id, keys: ['acme'] })
 
     for (const value of [
@@ -81,16 +112,24 @@ describe('the tenant databases on this device', () => {
       expect(savedTenantDatabases(storage, ann.identity.id)).toEqual([])
     }
 
-    saveTenantDatabases(storage, bob, ['globex'])
+    saveTenantDatabases(storage, bob, [
+      { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
 
-    expect(JSON.parse(storage.get(TENANT_DATABASES_KEY) ?? 'null')).toEqual({ [bob]: ['globex'] })
+    expect(JSON.parse(storage.get(TENANT_DATABASES_KEY) ?? 'null')).toEqual({
+      [bob]: [{ key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } }],
+    })
   })
 
   it('keeps no empty inventory', () => {
     const storage = memoryStorage()
 
-    saveTenantDatabases(storage, ann.identity.id, ['acme'])
-    saveTenantDatabases(storage, bob, ['globex'])
+    saveTenantDatabases(storage, ann.identity.id, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
+    saveTenantDatabases(storage, bob, [
+      { key: 'globex', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
     saveTenantDatabases(storage, ann.identity.id, [])
     saveTenantDatabases(storage, bob, [])
 
@@ -105,10 +144,12 @@ describe('the tenant databases on this device', () => {
     const storage = memoryStorage()
 
     signedIn(storage, ann)
-    saveTenantDatabases(storage, ann.identity.id, ['acme'])
+    saveTenantDatabases(storage, ann.identity.id, [
+      { key: 'acme', generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' } },
+    ])
     signedOut(storage)
 
     expect(savedSession(storage)).toBeUndefined()
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual(['acme'])
   })
 })

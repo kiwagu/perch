@@ -13,13 +13,13 @@ import { replicaSchema } from '@workspace/database/replica-schema'
 import {
   type IdentityId,
   identityIdFactory,
-  noteIdFactory,
   profileIdFactory,
   tenantIdFactory,
 } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { privateRegionId, RegionDoc, replaceRegionDoc } from '@workspace/replica'
-import type { ClientMessage, Membership } from '@workspace/replica/protocol'
+import type { ClientMessage, Membership, MembershipGeneration } from '@workspace/replica/protocol'
+import type { RowTransport } from '@workspace/replica/rows'
 import { leadership, lockName, type SyncTransport, syncHints } from '@workspace/replica/sync'
 import {
   FakeHintChannel,
@@ -32,7 +32,7 @@ import {
 } from '@workspace/replica/testing'
 
 import { profileCommands } from '../../features/user/presentation/pages/profile/profile.model.gen'
-import { createNote, organisationShape } from '../__fixtures__/note'
+import { createSettings, settingsIdOf, settingsShape } from '../__fixtures__/organisation-settings'
 import { createProfile, profileById } from '../__fixtures__/profile'
 import { QueryTracker } from '../__fixtures__/query-tracker'
 import type { TenantDatabaseInventory } from '../retained-tenant-databases'
@@ -46,12 +46,17 @@ const ann: AuthUser = { id: identityIdFactory.create(), email: 'ann@example.test
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
+
+/** Ann in Globex as its admin, for a write the gateway takes from an admin only. */
+const globexAsAdmin: Membership = { ...globex, role: CONTRACT_ROLES.admin }
 
 /** How long a test waits for the sync to settle; the manual clock never gets there on its own. */
 const SETTLE_MS = 60_000
@@ -167,6 +172,7 @@ function inventory(keys: readonly string[] = []): TenantDatabaseInventory & {
   save(memberships: readonly Membership[]): void
 } {
   const held = new Set(keys)
+  const generations = new Map<string, MembershipGeneration>()
   let saved: readonly Membership[] = []
 
   return {
@@ -176,10 +182,18 @@ function inventory(keys: readonly string[] = []): TenantDatabaseInventory & {
     },
     savedMemberships: () => saved,
     keys: () => [...held].sort(),
+    generationOf: (key) => (held.has(key) ? generations.get(key) : undefined),
     add: (added) => {
-      for (const key of added) {
-        held.add(key)
+      for (const { tenant, generation } of added) {
+        if (!held.has(tenant.key)) {
+          held.add(tenant.key)
+          generations.set(tenant.key, generation)
+        }
       }
+    },
+    record: (key, generation) => {
+      held.add(key)
+      generations.set(key, generation)
     },
     drop: (dropped) => {
       for (const key of dropped) {
@@ -193,8 +207,13 @@ function inventory(keys: readonly string[] = []): TenantDatabaseInventory & {
  * Passes everything through to `transport`, keeping what the device sent: what the transport
  * took, not a message it refused while the channel was not up yet.
  */
-function recording(transport: SyncTransport, sent: ClientMessage[]): SyncTransport {
+function recording(
+  transport: SyncTransport & RowTransport,
+  sent: ClientMessage[],
+): SyncTransport & RowTransport {
   return {
+    sendRow: (message) => transport.sendRow(message),
+    onRowMessage: (listener) => transport.onRowMessage(listener),
     start: () => transport.start(),
     stop: () => transport.stop(),
     reconnect: () => transport.reconnect(),
@@ -268,6 +287,7 @@ async function openTab(
         return transport
       },
       leadership: browser.locks ? leadership(browser.locks, lockName(ann.id)) : undefined,
+      locks: new FakeLocks(),
       hints: syncHints(new FakeHintChannel(browser.bus)),
       clock: gateway.clock,
       onState: (state) => states.push(state),
@@ -330,6 +350,7 @@ async function openSpace(
         return recording(transport, mine)
       },
       leadership: leadership(new FakeLocks(), lockName(ann.id)),
+      locks: new FakeLocks(),
       hints: syncHints(undefined),
       clock: gateway.clock,
       onState: () => {},
@@ -348,7 +369,11 @@ async function settled(space: IdentitySpace): Promise<void> {
   await (space.sync ?? expect.unreachable('the space leads')).settled(SETTLE_MS)
 }
 
-const aNote = (text: string) => ({ id: noteIdFactory.create(), author: ann.id, text })
+/**
+ * The settings row of the organisation `key` with a language: a write in that organisation's
+ * tenant region, which the gateway takes from an admin only.
+ */
+const settingsOf = (key: string, locale: 'en' | 'es') => ({ id: settingsIdOf(key), locale })
 
 /** The head of a region on the gateway: how many batches it accepted into it. */
 async function headOf(gateway: Gateway, region: string): Promise<number | undefined> {
@@ -454,6 +479,7 @@ describe('openIdentitySpace', () => {
         schema: replicaSchema,
         transport: () => gateway.stub.transport(ann.id),
         leadership: leadership(new FakeLocks(), lockName(ann.id)),
+        locks: new FakeLocks(),
         hints: syncHints(undefined),
         clock: gateway.clock,
         onState: () => {},
@@ -706,6 +732,7 @@ describe('openIdentitySpace', () => {
         schema: replicaSchema,
         transport: () => gateway.stub.transport(ann.id),
         leadership: leadership(new FakeLocks(), lockName(ann.id)),
+        locks: new FakeLocks(),
         hints: syncHints(undefined),
         clock: gateway.clock,
         onState: () => {},
@@ -727,7 +754,7 @@ describe('organisations in the identity space', () => {
   it('opens a database per membership and syncs its region alongside the private one', async () => {
     const gateway = await openGateway([acme])
     const { space, tenants, errors, sent } = await openSpace(gateway, { memberships: [acme] })
-    const written = aNote('Hello')
+    const written = settingsOf('acme', 'en')
 
     await settled(space)
 
@@ -736,16 +763,14 @@ describe('organisations in the identity space', () => {
     expect(space.currentTenant()).toBe('acme')
     expect(subscribed(sent.at(-1))).toEqual([`identity:${ann.id}`, 'tenant:acme'])
 
-    expect((await space.writePath.run(createNote, written)).isOk()).toBe(true)
+    expect((await space.writePath.run(createSettings, written)).isOk()).toBe(true)
     await settled(space)
 
-    expect((await space.runner.read(organisationShape, {}))._unsafeUnwrap()).toMatchObject([
-      { id: written.id, author: ann.id, text: 'Hello' },
-    ])
+    expect((await space.runner.read(settingsShape, {}))._unsafeUnwrap()).toEqual([written])
     expect(await headOf(gateway, 'tenant:acme')).toBe(1)
-    expect(
-      (await new ShapeRunner(gateway.server).read(organisationShape, {}))._unsafeUnwrap(),
-    ).toMatchObject([{ id: written.id, author: ann.id, text: 'Hello' }])
+    expect((await new ShapeRunner(gateway.server).read(settingsShape, {}))._unsafeUnwrap()).toEqual(
+      [written],
+    )
     expect(errors).toEqual([])
   })
 
@@ -754,14 +779,14 @@ describe('organisations in the identity space', () => {
   it.each([0, 20])(
     'setMemberships with a new organisation opens its database and the engine syncs it (the gateway %i ms late)',
     async (lateMs) => {
-      const gateway = await openGateway([acme, globex], lateMs)
+      const gateway = await openGateway([acme, globexAsAdmin], lateMs)
       const { space, tenants, errors, sent } = await openSpace(gateway, { memberships: [acme] })
 
       await settled(space)
 
       const before = space.sync
 
-      await space.setMemberships([acme, globex])
+      await space.setMemberships([acme, globexAsAdmin])
 
       expect(tenants.opened).toEqual(['acme', 'globex'])
       expect(space.tenants()).toEqual(['acme', 'globex'])
@@ -772,7 +797,9 @@ describe('organisations in the identity space', () => {
       space.selectTenant('globex')
 
       expect(space.currentTenant()).toBe('globex')
-      expect((await space.writePath.run(createNote, aNote('Hi Globex'))).isOk()).toBe(true)
+      expect((await space.writePath.run(createSettings, settingsOf('globex', 'en'))).isOk()).toBe(
+        true,
+      )
       await settled(space)
 
       expect(subscribed(sent.at(-1))).toEqual([
@@ -800,7 +827,7 @@ describe('organisations in the identity space', () => {
     await settled(space)
 
     expect(subscribed(sent.at(-1))).toEqual([`identity:${ann.id}`])
-    expect((await space.runner.read(organisationShape, {}))._unsafeUnwrapErr().message).toBe(
+    expect((await space.runner.read(settingsShape, {}))._unsafeUnwrapErr().message).toBe(
       'no organisation is selected',
     )
     expect(errors).toEqual([])
@@ -1028,7 +1055,7 @@ describe('organisations in the identity space', () => {
     const { space } = await openSpace(gateway, { memberships: [acme], online: false })
 
     expect((await space.unsent())._unsafeUnwrap()).toBe(false)
-    expect((await space.writePath.run(createNote, aNote('Offline'))).isOk()).toBe(true)
+    expect((await space.writePath.run(createSettings, settingsOf('acme', 'en'))).isOk()).toBe(true)
     expect((await space.unsent())._unsafeUnwrap()).toBe(true)
   })
 
@@ -1041,26 +1068,28 @@ describe('organisations in the identity space', () => {
     const trees: string[][] = []
     const reported: DataError[] = []
 
-    expect((await space.writePath.run(createNote, aNote('At Acme'))).isOk()).toBe(true)
+    expect((await space.writePath.run(createSettings, settingsOf('acme', 'en'))).isOk()).toBe(true)
     space.selectTenant('globex')
-    expect((await space.writePath.run(createNote, aNote('At Globex'))).isOk()).toBe(true)
+    expect((await space.writePath.run(createSettings, settingsOf('globex', 'es'))).isOk()).toBe(
+      true,
+    )
     space.selectTenant('acme')
 
     const stop = space.runner.watch(
-      organisationShape,
+      settingsShape,
       {},
-      (tree) => trees.push(tree.map(({ text }) => text)),
+      (tree) => trees.push(tree.map(({ locale }) => locale ?? 'none')),
       { onError: (error) => reported.push(error) },
     )
 
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Acme']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['en']))
 
     space.selectTenant('globex')
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Globex']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['es']))
 
     // Globex, current, is left: the watch moves to Acme before Globex's database goes.
     await space.setMemberships([acme])
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Acme']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['en']))
 
     await space.setMemberships([])
 
@@ -1076,9 +1105,9 @@ describe('organisations in the identity space', () => {
     const trees: string[][] = []
     const reported: DataError[] = []
     const stop = space.runner.watch(
-      organisationShape,
+      settingsShape,
       {},
-      (tree) => trees.push(tree.map(({ text }) => text)),
+      (tree) => trees.push(tree.map(({ locale }) => locale ?? 'none')),
       { onError: (error) => reported.push(error) },
     )
 
@@ -1088,8 +1117,8 @@ describe('organisations in the identity space', () => {
 
     expect(space.currentTenant()).toBe('acme')
     await vi.waitFor(() => expect(trees.at(-1)).toEqual([]))
-    expect((await space.writePath.run(createNote, aNote('First'))).isOk()).toBe(true)
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['First']))
+    expect((await space.writePath.run(createSettings, settingsOf('acme', 'en'))).isOk()).toBe(true)
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['en']))
     expect(reported).toHaveLength(1)
 
     stop()

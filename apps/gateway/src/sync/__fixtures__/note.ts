@@ -1,17 +1,13 @@
 /**
- * What a member's device pushes to an organisation's tenant region: notes written through the
- * replica's write path on a region document of the device's own (the author as the record
- * reference `member:<identity id>`) and exported as the update bytes a push carries.
+ * The commands a member's device writes notes with, as the modeling stage compiles them (the
+ * author as the record reference `member:<identity id>`); a device turns each into a command on
+ * the row path with the replica's own builder.
  */
 
-import type { ResultAsync } from 'neverthrow'
-
-import type { Command, DataError } from '@workspace/data'
-import type { RegionDoc } from '@workspace/replica'
+import type { Command } from '@workspace/data'
 
 import createNoteText from './create-note.surql'
 import deleteNoteText from './delete-note.surql'
-import { updateOf } from './profile'
 import updateNoteText from './update-note.surql'
 
 export interface NoteInput {
@@ -60,26 +56,5 @@ const deleteNote: Command<{ id: string }> = {
   ops: [{ op: 'delete', record: 'id' }],
 }
 
-/** Writes a note in the device's document of the tenant region; answers with the update to push. */
-export function noteCreate(
-  doc: RegionDoc,
-  note: NoteInput,
-): ResultAsync<Uint8Array<ArrayBuffer>, DataError> {
-  return updateOf(doc, createNote, note)
-}
-
-/** Rewrites the text of a note the device's document holds; answers with the update to push. */
-export function noteUpdate(
-  doc: RegionDoc,
-  note: { readonly id: string; readonly text: string },
-): ResultAsync<Uint8Array<ArrayBuffer>, DataError> {
-  return updateOf(doc, updateNote, note)
-}
-
-/** Removes a note the device's document holds; answers with the update to push. */
-export function noteDelete(
-  doc: RegionDoc,
-  note: { readonly id: string },
-): ResultAsync<Uint8Array<ArrayBuffer>, DataError> {
-  return updateOf(doc, deleteNote, note)
-}
+/** Create, rewrite the text of, and delete a note. */
+export const noteCommands = { create: createNote, update: updateNote, remove: deleteNote }

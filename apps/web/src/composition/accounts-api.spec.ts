@@ -22,12 +22,14 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [],
+  revision: 0,
 }
 
 const bob: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'bob@example.test' },
   token: 'token-bob',
   memberships: [],
+  revision: 0,
 }
 
 const cara = identityIdFactory.create()

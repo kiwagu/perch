@@ -26,7 +26,7 @@ import { manualClock } from '@workspace/replica/testing'
 import identityRow from '../../auth/__fixtures__/identity-row.surql'
 import { DIRECTORY, NAMESPACE } from '../../config'
 import { AccountDeparture } from '../account-departure'
-import { Organisations } from '../organisations'
+import { MembershipTurns, Organisations } from '../organisations'
 import { TenantDatabases } from '../tenant-databases'
 
 import directoryRows from './directory-rows.surql'
@@ -34,6 +34,7 @@ import { admitted, specInvitations } from './invitations'
 import memberRows from './member-rows.surql'
 import membershipRows from './membership-rows.surql'
 import namespaceInfo from './namespace-info.surql'
+import { noMembershipRows } from './no-rows'
 import noteRows from './note-rows.surql'
 import noteWrite from './note-write.surql'
 import { specRetell } from './retell'
@@ -124,10 +125,12 @@ export async function departureHarness() {
     revoke: async () => {},
     rerole: async () => {},
     hub,
+    turns: new MembershipTurns(),
+    rows: noMembershipRows,
     invitations: specInvitations(directory),
     retell: specRetell(),
   })
-  const departure = new AccountDeparture({ directory, databases, hub })
+  const departure = new AccountDeparture({ directory, databases, hub, rows: noMembershipRows })
 
   cleanups.push(() => organisations.close())
 
@@ -179,7 +182,8 @@ export async function departureHarness() {
 
     /** `creator` creates the organisation `key`, for a test to start from. */
     founded: async (creator: IdentityId, key: string) =>
-      (await organisations.create({ identity: creator, key, name: key }))._unsafeUnwrap(),
+      (await organisations.create({ identity: creator, key, name: key }))._unsafeUnwrap()
+        .membership,
 
     /** `actor` invites the identity that signs in with `email` into `key`, and it accepts. */
     invited: async (actor: IdentityId, key: string, email: string) => {

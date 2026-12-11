@@ -10,4 +10,5 @@ export {
   type SignedIn,
   signUp,
 } from './http'
+export { newRowId, rowCommandOf } from './rows'
 export { runSmoke } from './run'

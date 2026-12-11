@@ -3,10 +3,11 @@ import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 import { type DataError, type LocalDb, recordId, tenantDatabase } from '@workspace/data'
 import { type IdentityId, membershipIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
+import type { MembershipList } from '@workspace/replica/protocol'
 
 import type { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
-import { keyOf, type Tenant, takenIn, toTenant, writing } from '../organisation-rows'
+import { committedList, keyOf, type Tenant, takenIn, toTenant, writing } from '../organisation-rows'
 import tenantCreateStatement from '../surql/tenant-create.surql'
 import tenantDefineStatement from '../surql/tenant-define.surql'
 import tenantReadyStatement from '../surql/tenant-ready.surql'
@@ -40,11 +41,17 @@ export class OrganisationCreation {
   }
 
   /**
-   * The organisation `identity` creates under `key`, ready. A key taken by another organisation
-   * is refused, except one the same identity began to create and never finished, or created and
-   * is still the admin of: that creation is completed, under the name it was stored with.
+   * The organisation `identity` creates under `key`, ready, answered by the memberships of its
+   * creator as the transaction that made it ready left them, so nothing read after that commit can
+   * fail the creation. A key taken by another organisation is refused, except one the same
+   * identity began to create and never finished, or created and is still the admin of: that
+   * creation is completed, under the name it was stored with.
    */
-  create(identity: IdentityId, key: string, name: string): ResultAsync<Tenant, OrganisationError> {
+  create(
+    identity: IdentityId,
+    key: string,
+    name: string,
+  ): ResultAsync<MembershipList, OrganisationError> {
     return this.#register(identity, key, name).andThen((tenant) =>
       this.#provision(identity, tenant),
     )
@@ -101,8 +108,11 @@ export class OrganisationCreation {
     })
   }
 
-  /** Defines the organisation's database, adds its creator as admin there and marks it ready. */
-  #provision(identity: IdentityId, tenant: Tenant): ResultAsync<Tenant, DataError> {
+  /**
+   * Defines the organisation's database, adds its creator as admin there and marks it ready, in a
+   * transaction that answers the creator's memberships then.
+   */
+  #provision(identity: IdentityId, tenant: Tenant): ResultAsync<MembershipList, DataError> {
     const { key } = tenant
 
     return writing(
@@ -118,10 +128,10 @@ export class OrganisationCreation {
       })
       .andThen(() =>
         writing(
-          this.#directory.db.query(tenantReadyStatement, { id: tenant.id }).retry(),
+          this.#directory.db.query<unknown[]>(tenantReadyStatement, { id: tenant.id }).retry(),
           `could not mark ${key} ready`,
         ),
       )
-      .map(() => tenant)
+      .andThen((results) => committedList(results, `${identity} created ${key}`))
   }
 }
