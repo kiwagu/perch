@@ -9,6 +9,7 @@ import {
   kindOf,
   type RenderedAnchor,
   type RenderedPage,
+  ROW_ATTRIBUTE_PREFIX,
 } from '@workspace/ui-contract/anchors'
 
 export type { RenderedAnchor, RenderedPage }
@@ -32,11 +33,39 @@ function isVisible(element: Element): boolean {
   return true
 }
 
+/** An item's row facts, every `data-row-<field>` attribute by its field; none when it has none. */
+export function rowOf(element: Element): Readonly<Record<string, string>> | undefined {
+  const facts = element
+    .getAttributeNames()
+    .filter((name) => name.startsWith(ROW_ATTRIBUTE_PREFIX))
+    .map((name): [string, string] => [
+      name.slice(ROW_ATTRIBUTE_PREFIX.length),
+      element.getAttribute(name) ?? '',
+    ])
+
+  return facts.length === 0 ? undefined : Object.fromEntries(facts)
+}
+
+/** The item an element sits in: the nearest element around it, never itself, with an anchor and a `data-id`. */
+export function itemAround(element: Element): { anchor: string; id: string } | undefined {
+  const item =
+    element.parentElement?.closest(`[${ANCHOR_ATTRIBUTES.anchor}][${ANCHOR_ATTRIBUTES.id}]`) ?? null
+
+  return item === null
+    ? undefined
+    : {
+        anchor: item.getAttribute(ANCHOR_ATTRIBUTES.anchor) ?? '',
+        id: item.getAttribute(ANCHOR_ATTRIBUTES.id) ?? '',
+      }
+}
+
 function renderedAnchor(element: Element, anchor: string): RenderedAnchor {
   const state = element.getAttribute(ANCHOR_ATTRIBUTES.state)
   const code = element.getAttribute(ANCHOR_ATTRIBUTES.code)
   const dataId = element.getAttribute(ANCHOR_ATTRIBUTES.id)
   const dataValue = element.getAttribute(ANCHOR_ATTRIBUTES.value)
+  const row = rowOf(element)
+  const entry = itemAround(element)
 
   return {
     anchor,
@@ -45,6 +74,8 @@ function renderedAnchor(element: Element, anchor: string): RenderedAnchor {
     ...(code === null ? {} : { code }),
     ...(dataId === null ? {} : { dataId }),
     ...(dataValue === null ? {} : { dataValue }),
+    ...(row === undefined ? {} : { row }),
+    ...(entry === undefined ? {} : { entry }),
     visible: isVisible(element),
   }
 }

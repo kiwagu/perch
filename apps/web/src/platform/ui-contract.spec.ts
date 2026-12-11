@@ -40,6 +40,53 @@ describe('renderedAnchors', () => {
       renderedAnchors(document, window.location).anchors.map(({ visible }) => visible),
     ).toEqual([false, false])
   })
+  it('reports the row facts of an item and, on each anchor inside it, the item it sits in', () => {
+    document.body.innerHTML = `
+      <ul data-testid="x.y.list">
+        <li data-testid="x.y.item" data-id="nte_1" data-row-visibility="private" data-row-author="idn_a">
+          <button data-testid="x.y.publish-button"></button>
+        </li>
+      </ul>`
+
+    expect(renderedAnchors(document, window.location).anchors).toEqual([
+      { anchor: 'x.y.list', kind: 'list', visible: true },
+      {
+        anchor: 'x.y.item',
+        kind: 'item',
+        dataId: 'nte_1',
+        row: { visibility: 'private', author: 'idn_a' },
+        visible: true,
+      },
+      {
+        anchor: 'x.y.publish-button',
+        kind: 'button',
+        entry: { anchor: 'x.y.item', id: 'nte_1' },
+        visible: true,
+      },
+    ])
+  })
+  it('ties an anchor to the nearest item around it, never to itself or to an element with no anchor', () => {
+    document.body.innerHTML = `
+      <div data-testid="x.y.outer-item" data-id="o1">
+        <div data-testid="x.y.inner-item" data-id="i1">
+          <button data-testid="x.y.open-button"></button>
+        </div>
+      </div>
+      <div data-id="z"><span data-testid="x.z.badge"></span></div>`
+
+    const { anchors } = renderedAnchors(document, window.location)
+
+    expect(anchors.map(({ anchor, entry }) => ({ anchor, entry }))).toEqual([
+      { anchor: 'x.y.outer-item', entry: undefined },
+      { anchor: 'x.y.inner-item', entry: { anchor: 'x.y.outer-item', id: 'o1' } },
+      { anchor: 'x.y.open-button', entry: { anchor: 'x.y.inner-item', id: 'i1' } },
+      { anchor: 'x.z.badge', entry: undefined },
+    ])
+    expect(anchors.filter((one) => 'entry' in one).map(({ anchor }) => anchor)).toEqual([
+      'x.y.inner-item',
+      'x.y.open-button',
+    ])
+  })
 })
 
 describe('installUiHelper', () => {
