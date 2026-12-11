@@ -125,7 +125,7 @@ invariants:
     rule: "The server's row is the truth; a device's is the server's merged with its own pending, unrefused commands: per scalar field the greater stamp, per document the union of operations."
     system: true
   write-level:
-    rule: "A write needs the level its operation requires: a create, the role's grant in can; an update, a delete or a change of visibility, manage. A member never writes a row it cannot read."
+    rule: "On a table delivered by rows, a create needs the role's grant in can, and an update, a delete or a change of visibility needs manage. A member never writes a row it cannot read."
     system: true
   unnamed-tables:
     rule: "No mechanism code names a table: the path and the rules of each come from the model."
