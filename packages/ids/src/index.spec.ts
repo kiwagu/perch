@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   type AccountId,
   accountIdFactory,
+  boundIds,
   type IdentityId,
   type InvitationId,
   identityIdFactory,
   idSchemas,
   invitationIdFactory,
+  isBoundId,
   type JobId,
   jobIdFactory,
   type MembershipId,
@@ -71,6 +73,16 @@ describe('the entity id registry', () => {
     expect(registry.prefixes.job).toBe('job')
     expect(job).toMatch(/^job_[0-9a-z]{16}\.[0-9a-z]{10}$/)
     expect(registry.kindOf(job)).toBe('job')
+  })
+
+  it("mints a creator's stable note id from a fixed seed and time segment, bound to it", async () => {
+    const creator = identityIdFactory.create()
+    const first = await boundIds.note.stable(creator, 'seeded', '01m9d00000')
+
+    expect(await boundIds.note.stable(creator, 'seeded', '01m9d00000')).toEqual(first)
+    expect(first.id).toMatch(/^nte_.{16}\.01m9d00000$/)
+    expect(first.seed).toBe('seeded')
+    expect(await isBoundId(first.id, 'nte', creator, 'seeded')).toBe(true)
   })
 
   it('tells kinds apart', () => {

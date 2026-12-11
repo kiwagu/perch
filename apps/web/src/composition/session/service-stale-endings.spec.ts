@@ -41,6 +41,7 @@ const bobSignUp = { email: 'bob@example.test', password: 'Pass-word-2', name: 'B
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const worlds: TestWorld[] = []

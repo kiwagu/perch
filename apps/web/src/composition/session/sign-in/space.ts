@@ -91,6 +91,7 @@ function openSpaceWith(
     schema: options.schema,
     transport: () => options.transport(deps.transportContext(signedIn.session)),
     leadership: lead,
+    locks: options.locks,
     hints,
     clock: options.clock,
     onState: (state) => {

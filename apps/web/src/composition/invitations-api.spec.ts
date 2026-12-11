@@ -10,6 +10,7 @@ import { invitationsApi } from './invitations-api'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const signedIn = {
@@ -182,10 +183,11 @@ describe('invitationsApi', () => {
   describe('accept and decline', () => {
     it("accepts by the invitation's id and parses the membership", async () => {
       const id = invitationIdFactory.create()
-      const { fetcher, sent } = fakeFetch(respond(200, { membership: acme }))
+      const joined = { membership: acme, memberships: [acme], revision: 3 }
+      const { fetcher, sent } = fakeFetch(respond(200, joined))
       const api = invitationsApi('/backend', { ...signedIn, fetcher })
 
-      expect((await api.accept(id))._unsafeUnwrap()).toEqual(acme)
+      expect((await api.accept(id))._unsafeUnwrap()).toEqual(joined)
       expect(sent).toEqual([
         {
           url: '/backend/invitations/accept',

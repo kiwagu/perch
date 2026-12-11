@@ -32,6 +32,7 @@ const carol: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'carol@example.test' },
   token: 'token-carol',
   memberships: [],
+  revision: 0,
 }
 
 const worlds: TestWorld[] = []
@@ -74,7 +75,7 @@ describe('verifying an email', () => {
       listMemberships: (token, device) => {
         reads.push({ token, device })
 
-        return okAsync([])
+        return okAsync({ memberships: [], revision: 0 })
       },
     })
     const link = auth.linkFor(annSignUp.email)

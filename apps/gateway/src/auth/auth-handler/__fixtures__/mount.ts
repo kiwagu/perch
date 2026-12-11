@@ -23,10 +23,11 @@ import { linkToken, type Outbox } from '../../../mail/__fixtures__/outbox'
 import { ConnectionRegistry, type MembershipsListener } from '../../../sync/connections'
 import { specInvitations } from '../../../tenants/__fixtures__/invitations'
 import { invitedTo } from '../../../tenants/__fixtures__/invited-language'
+import { noMembershipRows } from '../../../tenants/__fixtures__/no-rows'
 import { specRetell } from '../../../tenants/__fixtures__/retell'
 import { AccountDeparture } from '../../../tenants/account-departure'
 import { InvitedLanguage } from '../../../tenants/invited-language'
-import { Organisations } from '../../../tenants/organisations'
+import { MembershipTurns, Organisations } from '../../../tenants/organisations'
 import { TenantDatabases } from '../../../tenants/tenant-databases'
 import {
   AUTH_SECRET,
@@ -341,10 +342,12 @@ function organisationsOver(directory: LocalDb, onError: (code: string) => void) 
     revoke: async () => {},
     rerole: async () => {},
     hub,
+    turns: new MembershipTurns(),
+    rows: noMembershipRows,
     invitations: specInvitations(directory),
     retell: specRetell(),
   })
-  const departure = new AccountDeparture({ directory, databases, hub })
+  const departure = new AccountDeparture({ directory, databases, hub, rows: noMembershipRows })
 
   return {
     organisations,

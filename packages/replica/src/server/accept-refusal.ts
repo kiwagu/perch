@@ -35,9 +35,14 @@ function breaksSchemaRule(cause: unknown): boolean {
 
 /**
  * The error a failed accept transaction of `region` stands for: a record of another region, a
- * peer another identity writes as, an identity that is gone, a schema rule, or a failure.
+ * peer another identity writes as, an identity that is gone, a schema rule, or a failure. `what`
+ * names the write in the message: a batch of the region unless the caller says otherwise.
  */
-export function acceptRefusal(region: string, cause: unknown): DataError {
+export function acceptRefusal(
+  region: string,
+  cause: unknown,
+  what = `a batch of ${region}`,
+): DataError {
   const gone = OWNER_REFUSAL.exec(messageOf(cause))?.[1]
 
   if (gone) {
@@ -69,6 +74,6 @@ export function acceptRefusal(region: string, cause: unknown): DataError {
   }
 
   return breaksSchemaRule(cause)
-    ? dataError('data:WRITE_REJECTED', `a batch of ${region} breaks a schema rule`, cause)
-    : dataError('data:WRITE_FAILED', `could not accept a batch of ${region}`, cause)
+    ? dataError('data:WRITE_REJECTED', `${what} breaks a schema rule`, cause)
+    : dataError('data:WRITE_FAILED', `could not accept ${what}`, cause)
 }

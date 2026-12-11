@@ -6,6 +6,7 @@ import { CONTRACT_ROLES } from '@workspace/kernel'
 import type {
   Inbox,
   Invited,
+  NoteRow,
   OrganisationView,
   SeedClient,
   StandOptions,
@@ -108,6 +109,11 @@ describe('runSeed', () => {
 })
 
 /** Ids the run never reads: it passes on the invitation an invite answers and nothing else. */
+/** The text of the note the catalog's acme is seeded with. */
+const ACME_NOTE = catalog.organisations.find(({ ref }) => ref === 'acme')?.note
+
+const seededNote = 'nte_0000000000000000.01m9d00000' as NoteRow['id']
+
 const someone = 'idn_0000000000000000.01m52pexcp' as AuthUser['id']
 const someOrganisation =
   'tnt_0000000000000000.01m52pexcp' as OrganisationView['membership']['tenant']['id']
@@ -138,6 +144,7 @@ function recordingClient(members: readonly string[] = []) {
       return okAsync({
         tenant: { id: someOrganisation, key: input.key, name: input.name },
         role: CONTRACT_ROLES.admin,
+        generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_created' },
       })
     },
     ensureInvited: (key, email) => {
@@ -155,12 +162,18 @@ function recordingClient(members: readonly string[] = []) {
 
       return okAsync<Invited>({ kind: 'invited', invitation })
     },
+    ensureNote: (key, text) => {
+      calls.push(`note "${text}" in ${key}`)
+
+      return okAsync(seededNote)
+    },
     ensureJoined: (invitation) => {
       calls.push(`join as ${invitedTo.get(invitation) ?? `nobody by ${invitation}`}`)
 
       return okAsync({
         tenant: { id: someOrganisation, key: 'joined', name: 'Joined' },
         role: CONTRACT_ROLES.member,
+        generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_joined' },
       })
     },
   }
@@ -176,11 +189,16 @@ describe('seedOrganisations', () => {
     expect(calls).toEqual([
       'sign in ann@example.test',
       'create acme',
+      `note "${ACME_NOTE}" in acme`,
       'invite beto@example.test to acme',
       'sign in beto@example.test',
       'join as beto@example.test',
     ])
-    expect(manifest['acme']).toMatchObject({ key: 'acme', name: 'Acme Corp' })
+    expect(manifest['acme']).toMatchObject({
+      key: 'acme',
+      name: 'Acme Corp',
+      note: seededNote,
+    })
   })
 
   it('joins nobody on a second run: the invite finds the members in the organisation already', async () => {
@@ -190,6 +208,7 @@ describe('seedOrganisations', () => {
     expect(calls).toEqual([
       'sign in ann@example.test',
       'create acme',
+      `note "${ACME_NOTE}" in acme`,
       'invite beto@example.test to acme',
     ])
   })
@@ -236,7 +255,11 @@ describe('seedOrganisations', () => {
     const outcome = await seedOrganisations(refusing, catalog, { kind: 'demo' })
 
     expect(outcome._unsafeUnwrapErr()).toMatchObject({ message: 'not-admin' })
-    expect(calls).toEqual(['sign in ann@example.test', 'create acme'])
+    expect(calls).toEqual([
+      'sign in ann@example.test',
+      'create acme',
+      `note "${ACME_NOTE}" in acme`,
+    ])
   })
 })
 

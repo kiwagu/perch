@@ -4,7 +4,8 @@ import type { AuthUser, DataError, LocalDb } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { PlatformRole } from '@workspace/kernel'
 import type { Clock, ReplicaSchema } from '@workspace/replica'
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipList } from '@workspace/replica/protocol'
+import type { RowTransport } from '@workspace/replica/rows'
 import type {
   DeviceCredentials,
   EndReason,
@@ -29,7 +30,7 @@ export interface TransportContext {
   /** The browser's own id (`perch.device.id`). */
   readonly device: string
   readonly credentials: () => DeviceCredentials | undefined
-  readonly onMemberships: (memberships: readonly Membership[]) => void
+  readonly onMemberships: (list: MembershipList) => void
   /** The account's platform roles, as each welcome carries them. */
   readonly onRoles: (roles: readonly PlatformRole[]) => void
   readonly onEnded: (reason: EndReason) => void
@@ -53,7 +54,7 @@ export interface SessionOptions {
   readonly listMemberships: (
     token: string,
     device: string,
-  ) => ResultAsync<readonly Membership[], DataError>
+  ) => ResultAsync<MembershipList, DataError>
   /** The label a sign-in or verification gives this browser, next to its own id: "Chrome on Linux". */
   readonly deviceLabel: string
   /** Whether the browser says it has a network: only then is a token left to sign out sent unasked. */
@@ -66,7 +67,7 @@ export interface SessionOptions {
   /** Deletes the database of one organisation of an identity while it is not open. */
   readonly deleteTenantLocal: (identity: IdentityId, key: string) => ResultAsync<void, DataError>
   readonly schema: ReplicaSchema
-  readonly transport: (context: TransportContext) => SyncTransport
+  readonly transport: (context: TransportContext) => SyncTransport & RowTransport
   /**
    * The browser's Web Locks: one makes one tab per browser the identity's sync leader, another
    * lets a sign-out wait for the writes every tab admitted. Undefined without Web Locks: such a

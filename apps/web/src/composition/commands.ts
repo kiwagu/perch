@@ -31,14 +31,18 @@ export interface CommandBusOptions {
 
 type RunCommand = Message<
   'command.run',
-  { readonly command: Command<unknown>; readonly params: unknown }
+  { readonly command: Command<unknown>; readonly params: unknown; readonly seed?: string }
 >
 
 const toBusError = (error: DataError): BusError => ({ code: error.code, message: error.message })
 
-/** Checks params against the schema the modeling stage generated for the command. */
+/**
+ * Checks params against the schema the modeling stage generated for the command; the rest of the
+ * payload (a create's seed) goes on as it came.
+ */
 const validateParams: Middleware = (message, _context, next) => {
-  const { command, params } = (message as RunCommand).payload
+  const { payload } = message as RunCommand
+  const { command, params } = payload
 
   if (!command.schema) {
     return next(message)
@@ -49,7 +53,7 @@ const validateParams: Middleware = (message, _context, next) => {
   ).andThen((outcome) =>
     outcome.issues
       ? errAsync({ code: 'bus:INVALID_PAYLOAD', issues: outcome.issues })
-      : next({ ...message, payload: { command, params: outcome.value } }),
+      : next({ ...message, payload: { ...payload, params: outcome.value } }),
   )
 }
 
@@ -97,6 +101,7 @@ export function createCommandBus(options: CommandBusOptions): CommandsPort {
         .run(payload.command, payload.params, {
           actorId: context.actorId,
           correlationId: context.correlationId,
+          ...(payload.seed === undefined ? {} : { seed: payload.seed }),
         })
         .mapErr(toBusError)
         .andThen(() =>
@@ -121,10 +126,17 @@ export function createCommandBus(options: CommandBusOptions): CommandsPort {
   ])
 
   return {
-    execute: (command, params) =>
+    execute: (command, params, execution = {}) =>
       bus
         .execute(
-          { type: 'command.run', payload: { command: command as Command<unknown>, params } },
+          {
+            type: 'command.run',
+            payload: {
+              command: command as Command<unknown>,
+              params,
+              ...(execution.seed === undefined ? {} : { seed: execution.seed }),
+            },
+          },
           {
             actorId: options.session.current()?.id ?? 'anonymous',
             deviceId: options.deviceId,

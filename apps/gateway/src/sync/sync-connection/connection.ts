@@ -6,11 +6,12 @@ import {
   clientMessage,
   decodeMessage,
   encodeMessage,
-  type Membership,
+  type MembershipList,
   type ServerMessage,
   serverMessage,
   type TenantRole,
 } from '@workspace/replica/protocol'
+import { decodeRowMessage, type RowClientMessage, rowClientMessage } from '@workspace/replica/rows'
 
 import type { ConnectionState } from './connected-device'
 import type { SocketLike, SyncConnectionDeps } from './deps'
@@ -21,6 +22,7 @@ import { answerFailed, type EndCode, REASON, SERVER_ERROR, SUPERSEDED } from './
 import { RegionChanges } from './region-changes'
 import { RegionSubscriptions } from './region-subscriptions'
 import { DeviceRequests } from './requests'
+import { DeviceRows } from './rows'
 
 /** The reason a socket closed by the registry with `code` is given: every code says its own. */
 function endReason(code: EndCode): string {
@@ -50,7 +52,9 @@ function endReason(code: EndCode): string {
  * socket, a hello that names no device among it; so do a region the device may not name and a
  * sign-out (`requests.ts`). A device signed out from another one is closed at once with
  * 4001, whatever it is doing. How a hello's session is read and checked against its device, and
- * how a device holds one live socket: `hello.ts`.
+ * how a device holds one live socket: `hello.ts`. A welcomed device's row messages are read
+ * before any other and go to the row hub, never through the regions it may name: the hub judges
+ * them in the organisation's turn (`rows.ts`).
  */
 export class SyncConnection {
   readonly #socket: SocketLike
@@ -59,6 +63,7 @@ export class SyncConnection {
   readonly #seen: DeviceSeen
   readonly #changes: RegionChanges
   readonly #requests: DeviceRequests
+  readonly #rows: DeviceRows
   readonly #hello: ConnectionHello
   #state: ConnectionState
   /** Settles once every message so far has been handled. */
@@ -93,6 +98,11 @@ export class SyncConnection {
       helloUnderWay: () => this.#state.kind === 'waiting',
     })
     this.#requests = new DeviceRequests(deps, { host, subscriptions: this.#subscriptions })
+    this.#rows = new DeviceRows(deps.rows, {
+      identity: () => (this.#state.kind === 'ready' ? this.#state.device.identity.id : ''),
+      send: (text) => this.#socket.send(text),
+      close: (reason) => this.#close(SERVER_ERROR, reason),
+    })
     this.#hello = new ConnectionHello(deps, {
       host,
       listener: this,
@@ -122,7 +132,7 @@ export class SyncConnection {
    * memberships. Resolves once they were sent, or the socket closed: right after the welcome
    * while the hello is under way. Never rejects.
    */
-  memberships(next: readonly Membership[]): Promise<void> {
+  memberships(next: MembershipList): Promise<void> {
     return this.#changes.memberships(next)
   }
 
@@ -167,7 +177,12 @@ export class SyncConnection {
     this.#close(SUPERSEDED, REASON.superseded)
   }
 
-  /** The socket closed: leaves every region, unregisters and ignores whatever comes later. */
+  /** The socket sent what it had queued: the row hub's next frame may go. */
+  drained(): void {
+    this.#rows.drain()
+  }
+
+  /** The socket closed: leaves every region and its rows, unregisters and ignores whatever comes later. */
   closed(): void {
     if (this.#state.kind === 'waiting') {
       this.#state.cancelHello()
@@ -177,6 +192,7 @@ export class SyncConnection {
     this.#unregister()
     this.#changes.closed()
     this.#subscriptions.leaveAll()
+    this.#rows.closed()
   }
 
   /** Runs `work` once the work before it is done; never rejects. */
@@ -201,6 +217,14 @@ export class SyncConnection {
   }
 
   async #dispatch(text: string): Promise<void> {
+    const row = decodeRowMessage(rowClientMessage, text)
+
+    if (row.isOk()) {
+      this.#dispatchRow(row.value)
+
+      return
+    }
+
     const decoded = decodeMessage(clientMessage, text)
 
     if (decoded.isErr()) {
@@ -228,6 +252,25 @@ export class SyncConnection {
     if (state.kind === 'ready') {
       this.#seen.talked(state.device)
       await this.#requests.serve(state.device, message)
+    }
+  }
+
+  /** A row message: once the device is welcomed, the row hub's; before, a broken protocol. */
+  #dispatchRow(message: RowClientMessage): void {
+    const state = this.#state
+
+    if (state.kind === 'waiting') {
+      this.#close(CLOSE.protocol, REASON.helloFirst)
+
+      return
+    }
+
+    if (state.kind === 'ready') {
+      this.#seen.talked(state.device)
+
+      if (!this.#rows.serve(message)) {
+        this.#close(CLOSE.protocol, REASON.malformed)
+      }
     }
   }
 

@@ -3,7 +3,7 @@ import { err, ok, type Result } from 'neverthrow'
 import { PLATFORM_ROLES, TENANT_ROLES } from '@workspace/kernel'
 import { z } from '@workspace/zod'
 
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 10
 
 /**
  * Close codes of the gateway: a message the protocol refuses, a session token it refuses, a
@@ -47,7 +47,7 @@ function fromBase64(text: string): Uint8Array<ArrayBuffer> {
 }
 
 /** Loro bytes travel as base64 text inside JSON messages. */
-const bytes = z.codec(z.base64(), z.instanceof(Uint8Array), {
+export const bytes = z.codec(z.base64(), z.instanceof(Uint8Array), {
   decode: fromBase64,
   encode: toBase64,
 })
@@ -79,11 +79,39 @@ export const compactionOutcome = z.enum(['accepted', 'stale', 'beyond-head', 've
 /** An identity's role in an organisation. */
 export const tenantRole = z.enum(TENANT_ROLES)
 
-/** An organisation an identity belongs to, and its role there, as the gateway tells a device. */
+/**
+ * Which membership of an identity in an organisation this is: the instant and the id the
+ * directory created it with. A device compares generations for equality only: another one means
+ * the membership ended and began again, and what the device kept of the earlier one goes.
+ */
+export const membershipGeneration = z.object({ at: z.string().min(1), id: z.string().min(1) })
+
+/** An organisation an identity belongs to, its role there and its membership's generation, as the gateway tells a device. */
 export const membership = z.object({
   tenant: z.object({ id: z.string(), key: z.string(), name: z.string() }),
   role: tenantRole,
+  generation: membershipGeneration,
 })
+
+/**
+ * The revision of an identity's memberships: the directory advances it with every change of them
+ * and reads it with every list, so a device applies a list only when its revision is greater than
+ * the last one it applied.
+ */
+export const membershipRevision = z.int().nonnegative()
+
+/** Every membership of an identity, with the revision read in the same transaction. */
+export const membershipList = z.object({
+  memberships: z.array(membership),
+  revision: membershipRevision,
+})
+
+/**
+ * What a device that joined an organisation (it created it, or accepted an invitation to it) is
+ * answered: the membership it joined with, and every membership of its identity with their
+ * revision, read once it joined.
+ */
+export const membershipJoin = membershipList.extend({ membership })
 
 const regionHead = z.object({ region, head })
 
@@ -116,12 +144,17 @@ export const serverMessage = z.discriminatedUnion('type', [
     /** The identity's private region and the region of each organisation it belongs to. */
     regions: z.array(regionHead),
     memberships: z.array(membership),
+    revision: membershipRevision,
     /** The account's platform roles (`operator`), read with its session at this hello. */
     roles: z.array(z.enum(PLATFORM_ROLES)),
     time: z.int(),
   }),
   /** The identity's memberships changed: the regions the device may name changed with them. */
-  z.object({ type: z.literal('memberships'), memberships: z.array(membership) }),
+  z.object({
+    type: z.literal('memberships'),
+    memberships: z.array(membership),
+    revision: membershipRevision,
+  }),
   z.object({ type: z.literal('updates'), region, bytes, head, snapshot: z.boolean() }),
   z.object({ type: z.literal('ack'), region, batch, head, compact: z.boolean() }),
   z.object({ type: z.literal('reject'), region, batch, reason: rejectReason, detail: z.string() }),
@@ -143,6 +176,17 @@ export type RejectReason = z.output<typeof rejectReason>
 export type CompactionOutcome = z.output<typeof compactionOutcome>
 
 export type Membership = z.output<typeof membership>
+
+export type MembershipGeneration = z.output<typeof membershipGeneration>
+
+/** Whether two generations name the same membership. */
+export function sameGeneration(a: MembershipGeneration, b: MembershipGeneration): boolean {
+  return a.at === b.at && a.id === b.id
+}
+
+export type MembershipList = z.output<typeof membershipList>
+
+export type MembershipJoin = z.output<typeof membershipJoin>
 
 export type TenantRole = z.output<typeof tenantRole>
 

@@ -72,5 +72,5 @@ export async function admitted(
 
   return (
     await organisations.invitations.accept({ identity: invitee.id, invitation: invitation.id })
-  )._unsafeUnwrap()
+  )._unsafeUnwrap().membership
 }

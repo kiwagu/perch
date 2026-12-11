@@ -3,7 +3,7 @@
 import type { DataError } from '@workspace/data'
 import type { Logger } from '@workspace/logger'
 import type { Clock, ReplicaSchema } from '@workspace/replica'
-import type { RegionHub } from '@workspace/replica/server'
+import type { RegionHub, RowHub } from '@workspace/replica/server'
 
 import type { AuthSessions } from '../../auth/auth-sessions'
 import type { DeviceSessions } from '../../auth/device-sessions'
@@ -30,6 +30,11 @@ export interface SyncConnectionDeps {
     RegionHub,
     'subscribe' | 'unsubscribe' | 'changeActor' | 'pull' | 'push' | 'heads' | 'compact'
   >
+  /**
+   * The row hub: it takes a welcomed device's subscribes and commands of rows and answers the
+   * device itself, and forgets the connection once it closed.
+   */
+  readonly rows: Pick<RowHub, 'subscribe' | 'command' | 'forget'>
   readonly organisations: Pick<Organisations, 'membershipsOf'>
   /**
    * Brings the profile's email in step with the account's once a device of the account said hello

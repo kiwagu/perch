@@ -25,12 +25,14 @@ import {
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const ann = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-1',
   memberships: [acme],
+  revision: 0,
 }
 
 /** Saves `device` as a new sign-in and answers its session. */

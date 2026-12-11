@@ -10,4 +10,4 @@
 
 export { openRegionSpace, type RegionSpace, type RegionSpaceOptions } from './region-space'
 export { openTenantSpace, type TenantSpace, type TenantSpaceOptions } from './tenant-region-space'
-export { TenantSpaces, type TenantSpacesOptions } from './tenant-spaces'
+export { type RowSpace, TenantSpaces, type TenantSpacesOptions } from './tenant-spaces'

@@ -8,11 +8,12 @@ import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership } from '@workspace/replica/protocol'
 
 import { OrganisationService } from '../features/organisation/application/organisation.service'
-import type { InvitationsPort, ReceivedInvitation } from '../platform/invitations.port'
+import type { ReceivedInvitation } from '../platform/invitations.port'
 
 import { openTestWorld, type TestWorld } from './__fixtures__/session'
 import { signedIn, signedInElsewhere } from './__fixtures__/signed-in'
 import { createInvitations } from './invitations'
+import type { InvitationsApi } from './invitations-api'
 import {
   type KeptDevice,
   type KeptSession,
@@ -33,16 +34,19 @@ const bob: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'bob@example.test' },
   token: 'token-bob',
   memberships: [],
+  revision: 0,
 }
 
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 const received: ReceivedInvitation = {
@@ -54,7 +58,7 @@ const received: ReceivedInvitation = {
 /** The gateway's invitation routes as they answer Ann, invited to Acme. */
 function answering() {
   const calls: Array<readonly unknown[]> = []
-  const api: InvitationsPort = {
+  const api: InvitationsApi = {
     read: (token) => {
       calls.push(['read', token])
 
@@ -68,7 +72,7 @@ function answering() {
     accept: (invitation) => {
       calls.push(['accept', invitation])
 
-      return okAsync(acme)
+      return okAsync({ membership: acme, memberships: [acme], revision: 1 })
     },
     decline: (invitation) => {
       calls.push(['decline', invitation])
@@ -116,44 +120,49 @@ describe('createInvitations', () => {
     expect(tenantsOpened()).toEqual(['acme'])
   })
 
-  it('accept adds the membership to the newest list any tab kept, not to an older one the space still shows', async () => {
+  it("accept keeps the answer's whole list in place of an older one any tab kept", async () => {
     const { session, storage, annSession } = await annSignedIn()
 
-    saveMemberships(storage, annSession, [globex])
+    saveMemberships(storage, annSession, { memberships: [globex], revision: 0 })
 
     const invitations = createInvitations(answering().api, session)
 
     expect((await invitations.accept(received.id)).isOk()).toBe(true)
-    expect(savedMemberships(storage, annSession)).toEqual([globex, acme])
+    expect(savedMemberships(storage, annSession)).toEqual([acme])
   })
 
-  it('accept takes in a change of memberships another tab kept while the gateway answered', async () => {
+  it('accept takes in a newer list another tab kept while the gateway answered, over its answer', async () => {
     const { session, storage, annSession } = await annSignedIn()
     let answer = (): void => {}
     const answered = new Promise<void>((resolve) => {
       answer = resolve
     })
-    const api: InvitationsPort = {
+    const api: InvitationsApi = {
       ...answering().api,
-      accept: () => ResultAsync.fromSafePromise(answered).map(() => acme),
+      accept: () =>
+        ResultAsync.fromSafePromise(answered).map(() => ({
+          membership: acme,
+          memberships: [acme],
+          revision: 1,
+        })),
     }
     const accepting = createInvitations(api, session).accept(received.id)
 
     storage.changeElsewhere(
       membershipsKeyOf(annSession.signIn),
-      JSON.stringify({ identity: ann.identity.id, memberships: [globex] }),
+      JSON.stringify({ identity: ann.identity.id, memberships: [globex], revision: 5 }),
     )
     answer()
 
     expect((await accepting).isOk()).toBe(true)
-    expect(savedMemberships(storage, annSession)).toEqual([globex, acme])
+    expect(savedMemberships(storage, annSession)).toEqual([globex])
     await vi.waitFor(() =>
       expect(
         session
           .memberships()
           .map(({ tenant }) => tenant.key)
           .sort(),
-      ).toEqual(['acme', 'globex']),
+      ).toEqual(['globex']),
     )
   })
 
@@ -163,9 +172,14 @@ describe('createInvitations', () => {
     const answered = new Promise<void>((resolve) => {
       answer = resolve
     })
-    const api: InvitationsPort = {
+    const api: InvitationsApi = {
       ...answering().api,
-      accept: () => ResultAsync.fromSafePromise(answered).map(() => acme),
+      accept: () =>
+        ResultAsync.fromSafePromise(answered).map(() => ({
+          membership: acme,
+          memberships: [acme],
+          revision: 1,
+        })),
     }
     const accepting = createInvitations(api, session).accept(received.id)
 
@@ -184,7 +198,7 @@ describe('createInvitations', () => {
 
   it('a refused accept adopts nothing and answers the refusal as it came', async () => {
     const { session, storage, annSession } = await annSignedIn()
-    const refusing: InvitationsPort = {
+    const refusing: InvitationsApi = {
       ...answering().api,
       accept: () => errAsync(dataError('data:WRITE_REJECTED', 'invitation-gone')),
     }
@@ -218,7 +232,7 @@ describe('createInvitations', () => {
   it('the service selects the accepted organisation once its adoption settled: its database is open, and it is the current one', async () => {
     const { session, storage, tenantsOpened, annSession } = await annSignedIn()
 
-    saveMemberships(storage, annSession, [globex])
+    saveMemberships(storage, annSession, { memberships: [globex], revision: 0 })
 
     const service = new OrganisationService(
       session,

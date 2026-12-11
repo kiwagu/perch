@@ -25,6 +25,7 @@ describe('readSchema', () => {
         'directory/invitation.surql',
         'directory/job.surql',
         'directory/membership.surql',
+        'directory/membership_revision.surql',
         'directory/passkey.surql',
         'directory/profile.surql',
         'directory/settings.surql',

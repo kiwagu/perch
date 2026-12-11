@@ -29,6 +29,7 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [],
+  revision: 0,
 }
 
 describe('createAppRoot binds ACCOUNTS', () => {

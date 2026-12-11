@@ -6,7 +6,6 @@ import { interceptQueries } from '@workspace/data/testing'
 import {
   type IdentityId,
   identityIdFactory,
-  noteIdFactory,
   profileIdFactory,
   tenantIdFactory,
 } from '@workspace/ids'
@@ -17,7 +16,7 @@ import { type FakeHintChannel, FakeLocks, interceptRegionResets } from '@workspa
 
 import { profileCommands } from '../../features/user/presentation/pages/profile/profile.model.gen'
 import { fakeGatewayAuth, verifiedElsewhere } from '../__fixtures__/gateway-auth'
-import { createNote, organisationShape } from '../__fixtures__/note'
+import { createSettings, settingsIdOf, settingsShape } from '../__fixtures__/organisation-settings'
 import { createProfile, profileById } from '../__fixtures__/profile'
 import {
   browserDatabases,
@@ -56,6 +55,7 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [],
+  revision: 0,
 }
 
 const annSignUp = { email: 'ann@example.test', password: 'Pass-word-1', name: 'Ann', locale: 'en' }
@@ -63,12 +63,17 @@ const annSignUp = { email: 'ann@example.test', password: 'Pass-word-1', name: 'A
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
+
+/** Ann in Globex as its admin, for a write the gateway takes from an admin only. */
+const globexAsAdmin: Membership = { ...globex, role: CONTRACT_ROLES.admin }
 
 /** Ann's token as a sign-out on device `device-1` left it to sign out. */
 const annLeft = { token: ann.token, device: 'device-1' }
@@ -389,11 +394,7 @@ describe('SessionService', () => {
 
     expect(
       (
-        await session.writePath.run(createNote, {
-          id: noteIdFactory.create(),
-          author: ann.identity.id,
-          text: 'not sent',
-        })
+        await session.writePath.run(createSettings, { id: settingsIdOf('acme'), locale: 'en' })
       ).isOk(),
     ).toBe(true)
 
@@ -1221,7 +1222,7 @@ describe('SessionService memberships', () => {
     expect(session.memberships()).toEqual([])
     expect(session.currentTenant()).toBeUndefined()
 
-    context?.onMemberships([acme])
+    context?.onMemberships({ memberships: [acme], revision: 1 })
 
     await vi.waitFor(() => expect(session.space()?.tenants()).toEqual(['acme']))
     expect(session.memberships()).toEqual([acme])
@@ -1233,7 +1234,10 @@ describe('SessionService memberships', () => {
   it("another tab's memberships change (storage event) updates the space", async () => {
     const { session, storage } = await bootSession({ saved: ann })
 
-    saveMemberships(elsewhere(storage), signInOf(storage, ann.identity.id), [acme])
+    saveMemberships(elsewhere(storage), signInOf(storage, ann.identity.id), {
+      memberships: [acme],
+      revision: 1,
+    })
 
     await vi.waitFor(() => expect(session.space()?.tenants()).toEqual(['acme']))
     expect(session.memberships()).toEqual([acme])
@@ -1284,7 +1288,7 @@ describe('SessionService memberships', () => {
       storage,
       online: false,
       auth: signingIn(ann),
-      listMemberships: () => okAsync([]),
+      listMemberships: () => okAsync({ memberships: [], revision: 0 }),
     })
     const { session, stub, tenantsDestroyed, tenantsDeleted, driveClock } = booted
 
@@ -1299,7 +1303,7 @@ describe('SessionService memberships', () => {
     await settle()
     expect(tenantsDestroyed()).toEqual([])
     expect(tenantsDeleted()).toEqual([])
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual(['acme'])
 
     expect(signedInUser((await session.signIn(annSignUp))._unsafeUnwrap())).toEqual(ann.identity)
     await vi.waitFor(() => expect(tenantsDeleted()).toEqual(['acme']))
@@ -1347,7 +1351,8 @@ describe('SessionService memberships', () => {
       storage,
       online: false,
       auth,
-      listMemberships: (token) => okAsync(memberships.get(token) ?? []),
+      listMemberships: (token) =>
+        okAsync({ memberships: [...(memberships.get(token) ?? [])], revision: 0 }),
     })
     const { session, stub, tenantsDestroyed, tenantsDeletedOf, driveClock } = booted
 
@@ -1360,13 +1365,13 @@ describe('SessionService memberships', () => {
     stub.endWith('unauthorized')
     await vi.waitFor(() => expect(session.notice()).toBe('resend-after-sign-in'))
     await settle()
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual(['acme'])
 
     // Bob signs in on the same browser and opens Globex: Ann's Acme stays counted.
     expect(signedInUser((await session.signIn(bobSignUp))._unsafeUnwrap())).toEqual(bob.identity)
     await vi.waitFor(() => expect(session.space()?.tenants()).toEqual(['globex']))
-    expect(savedTenantDatabases(storage, bob.identity.id)).toEqual(['globex'])
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, bob.identity.id).map(({ key }) => key)).toEqual(['globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual(['acme'])
 
     // Bob's token is refused with a change unsent too: his databases stay for his next sign-in,
     // and nobody is signed in on the browser, which lets Ann sign in (one account per browser).
@@ -1376,7 +1381,7 @@ describe('SessionService memberships', () => {
     stub.endWith('unauthorized')
     await vi.waitFor(() => expect(session.current()).toBeUndefined())
     await settle()
-    expect(savedTenantDatabases(storage, bob.identity.id)).toEqual(['globex'])
+    expect(savedTenantDatabases(storage, bob.identity.id).map(({ key }) => key)).toEqual(['globex'])
 
     // Ann is removed from Acme while she is signed out: her next sign-in reads it no more.
     memberships.set(ann.token, [])
@@ -1384,16 +1389,15 @@ describe('SessionService memberships', () => {
     await vi.waitFor(() => expect(tenantsDeletedOf(ann.identity.id)).toEqual(['acme']))
     expect(session.space()?.tenants()).toEqual([])
     expect(savedTenantDatabases(storage, ann.identity.id)).toEqual([])
-    expect(savedTenantDatabases(storage, bob.identity.id)).toEqual(['globex'])
+    expect(savedTenantDatabases(storage, bob.identity.id).map(({ key }) => key)).toEqual(['globex'])
 
     // Her later sign-out leaves nothing of her, and Bob's count as it was.
     expect((await driveClock(session.signOut()))._unsafeUnwrap()).toBe('signed-out')
     expect(tenantsDeletedOf(ann.identity.id)).toEqual(['acme'])
     expect(tenantsDeletedOf(bob.identity.id)).toEqual([])
     expect(tenantsDestroyed()).toEqual([])
-    expect(JSON.parse(storage.get(TENANT_DATABASES_KEY) ?? 'null')).toEqual({
-      [bob.identity.id]: ['globex'],
-    })
+    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual([])
+    expect(savedTenantDatabases(storage, bob.identity.id).map(({ key }) => key)).toEqual(['globex'])
   })
 
   it('a tab on an older list asks before its sign-out deletes the database of a membership another tab saved, opened and wrote into', async () => {
@@ -1417,17 +1421,13 @@ describe('SessionService memberships', () => {
 
     await vi.waitFor(() => expect(holding.state.waiting).toBe(1))
 
-    // Tab A hears Ann join Globex, opens its database and writes a note there, offline: unsent.
-    a.contexts()[0]?.onMemberships([acme, globex])
+    // Tab A hears Ann join Globex, opens its database and writes there, offline: unsent.
+    a.contexts()[0]?.onMemberships({ memberships: [acme, globex], revision: 2 })
     await vi.waitFor(() => expect(a.session.space()?.tenants()).toEqual(['acme', 'globex']))
     a.session.selectTenant('globex')
     expect(
       (
-        await a.session.writePath.run(createNote, {
-          id: noteIdFactory.create(),
-          author: ann.identity.id,
-          text: 'At Globex, unsent',
-        })
+        await a.session.writePath.run(createSettings, { id: settingsIdOf('globex'), locale: 'es' })
       ).isOk(),
     ).toBe(true)
 
@@ -1441,7 +1441,10 @@ describe('SessionService memberships', () => {
     expect(b.tenantsDeleted()).toEqual([])
     expect(b.tenantsDestroyed()).toEqual([])
     expect(a.tenantsDestroyed()).toEqual([])
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme', 'globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual([
+      'acme',
+      'globex',
+    ])
     await expect(b.session.close()).resolves.toBeUndefined()
   })
 
@@ -1468,9 +1471,12 @@ describe('SessionService memberships', () => {
 
     // Meanwhile the leading tab A hears Ann join Globex: it saves the memberships, then counts
     // Globex's database and opens it.
-    a.contexts()[0]?.onMemberships([acme, globex])
+    a.contexts()[0]?.onMemberships({ memberships: [acme, globex], revision: 3 })
     await vi.waitFor(() => expect(a.session.space()?.tenants()).toEqual(['acme', 'globex']))
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme', 'globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual([
+      'acme',
+      'globex',
+    ])
 
     // B opens on its older list, yet leaves Globex's database, which A holds open, alone.
     holding.release()
@@ -1479,7 +1485,10 @@ describe('SessionService memberships', () => {
     await settle()
     expect(b.tenantsDeleted()).toEqual([])
     expect(a.tenantsDeleted()).toEqual([])
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme', 'globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual([
+      'acme',
+      'globex',
+    ])
     await expect(b.session.close()).resolves.toBeUndefined()
   })
 
@@ -1496,11 +1505,14 @@ describe('SessionService memberships', () => {
 
     // Globex's database does not open: it is no open space, yet the device may hold it. Both open
     // at once, and globex's refusal comes before acme's database is open.
-    contexts()[0]?.onMemberships([acme, globex])
+    contexts()[0]?.onMemberships({ memberships: [acme, globex], revision: 4 })
     await vi.waitFor(() => expect(failures.map(({ code }) => code)).toEqual(['data:OPEN_FAILED']))
     failures.splice(0)
     await vi.waitFor(() => expect(session.space()?.tenants()).toEqual(['acme']))
-    expect(savedTenantDatabases(storage, ann.identity.id)).toEqual(['acme', 'globex'])
+    expect(savedTenantDatabases(storage, ann.identity.id).map(({ key }) => key)).toEqual([
+      'acme',
+      'globex',
+    ])
 
     // Globex's changes, if it holds any, cannot be read: the sign-out asks and deletes nothing.
     expect((await driveClock(session.signOut()))._unsafeUnwrap()).toBe('needs-confirmation')
@@ -1581,27 +1593,23 @@ describe('SessionService memberships', () => {
   })
 
   it("a watch through the session's runner follows the organisation selected", async () => {
-    const { session } = await bootSession({ saved: annIn([acme, globex]) })
+    const { session } = await bootSession({ saved: annIn([acme, globexAsAdmin]) })
     const trees: string[][] = []
-    const write = (text: string) =>
-      session.writePath.run(createNote, {
-        id: noteIdFactory.create(),
-        author: ann.identity.id,
-        text,
-      })
+    const write = (key: string, locale: 'en' | 'es') =>
+      session.writePath.run(createSettings, { id: settingsIdOf(key), locale })
 
-    expect((await write('At Acme')).isOk()).toBe(true)
+    expect((await write('acme', 'en')).isOk()).toBe(true)
     session.selectTenant('globex')
-    expect((await write('At Globex')).isOk()).toBe(true)
+    expect((await write('globex', 'es')).isOk()).toBe(true)
     session.selectTenant('acme')
 
-    const stop = session.runner.watch(organisationShape, {}, (tree) =>
-      trees.push(tree.map(({ text }) => text)),
+    const stop = session.runner.watch(settingsShape, {}, (tree) =>
+      trees.push(tree.map(({ locale }) => locale ?? 'none')),
     )
 
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Acme']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['en']))
     session.selectTenant('globex')
-    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['At Globex']))
+    await vi.waitFor(() => expect(trees.at(-1)).toEqual(['es']))
     stop()
   })
 })

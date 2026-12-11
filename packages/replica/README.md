@@ -70,7 +70,7 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   a tenant region; `privateRegionId(identity)`; `identityRegions(identity, memberships)`, the
   identity's private region and the region of each of its organisations.
 - `@workspace/replica/protocol`: the client-to-gateway sync contract as Zod schemas
-  (`clientMessage`, `serverMessage`, `PROTOCOL_VERSION` (9), `CLOSE`, `MAX_PUSH_UPDATES`,
+  (`clientMessage`, `serverMessage`, `PROTOCOL_VERSION` (10), `CLOSE`, `MAX_PUSH_UPDATES`,
   `rejectReason`, whose `foreign-peer` names a batch under a Loro peer another identity
   writes as, `compactionOutcome`) with `encodeMessage` / `decodeMessage`, which carry
   Loro bytes as base64 and return a `Result` with a `ProtocolError` for refused text; a
@@ -93,6 +93,26 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   and devices share: `membership` (an organisation's `id`, `key` and `name` with the
   identity's role there) and `tenantRole` (`member` or `admin`), with their types `Membership`
   and `TenantRole`.
+- `@workspace/replica/rows`: the row path, by which a table with a read rule reaches each
+  device as the rows its member may read. The messages in unions of their own beside the
+  region path's (`rowClientMessage`: `rows-subscribe`, `row-command`, `row-part`;
+  `rowServerMessage`: `rows`, `row-ack`, `row-refused`, `row-part`; `encodeRowMessage`,
+  `decodeRowMessage`), each carrying its region, the membership's generation and the
+  subscription; `ROW_FRAME_BYTES`, `ROW_INVENTORY_LIMIT_BYTES`, `ROW_UNIT_STALL_MS`;
+  `splitParts` and `PartAssembly` for a message larger than a frame; `stamp`, `stampOrder`
+  (the counter, then the peer as an unsigned 64-bit number; any stamp beats none) and
+  `nextStamp`; `fieldText`, the root text of a text field's own document. The device's three
+  parts behind `RowLocalStore` (the view, the base, the outbox; each change one transaction
+  under one lock per database, `rowWriteLockName`), over a tenant database by `LocalRowStore`;
+  `mergeView` (the base with the pending commands on top: per field the greater stamp, per text
+  field every operation); `toRowCommand`, a compiled command as a row command (stamped sets, a
+  text field's document update, a create's seed); `RowWritePath`, the write path of any tab,
+  and `tabPeers`, a tab's peers for its stamps and its documents. `createRowSync`, the leading
+  tab's row sync of one organisation over a `RowChannel` (`RowTransport`'s `sendRow` and
+  `onRowMessage`, which `WebSocketTransport` implements beside `SyncTransport`): it subscribes on
+  every channel up with the base as its inventory, applies each unit whole after checking its
+  generation and subscription, sends the outbox one command in flight per row once complete, and
+  reports dropped commands through `onRefused`.
 - `@workspace/replica/server`: `RegionLog.load(local, region)` resolves to the log and the
   region's document built from its snapshot and later rows; `accept(plan, writer)` writes an
   `AcceptPlan` (its `ProjectedRow` upserts, `DeletedRow` deletes, update bytes and version)
@@ -338,6 +358,10 @@ an inverse commit, and runs passes on a cadence that follows the tab and the cha
   `FakeHintChannel` like a `BroadcastChannel` (synchronous), for the tabs of a browser.
   `interceptRegionResets(local, before)` wraps a device database so each region reset first
   goes through `before`, which may throw (the reset fails) or wait (the reset is held).
+  The gateway stub also carries the row path: a real `RowHub` over its database, judged by the
+  memberships `setMemberships` gave each identity; its transports implement `RowTransport`; and
+  `changeRole`, `removeMember` (each in the organisation's turn, fencing and reconciling the
+  identity's subscriptions), `dropNextRowAck`, `restartRowHub` and `rowParts`.
 - `Clock` (`now()`, `schedule(ms, run)` returning a cancel function) and `systemClock`.
 - `COMPACTION_LOG_LIMIT` (200): how many log rows past a region's snapshot make the server ask a
   pushing device for a compaction, and a device's leading tab compact its local log.

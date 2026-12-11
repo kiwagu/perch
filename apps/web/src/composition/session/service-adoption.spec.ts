@@ -34,23 +34,30 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [],
+  revision: 0,
 }
 
 const bob: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'bob@example.test' },
   token: 'token-bob',
   memberships: [],
+  revision: 0,
 }
 
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
+
+/** The gateway's answer to Ann joining Acme: her whole list, at revision 1. */
+const joinedAcme = { memberships: [acme], revision: 1 }
 
 const worlds: TestWorld[] = []
 
@@ -160,7 +167,7 @@ describe('the adopter of a membership the gateway answers', () => {
     const lists = followed(replacement)
     const writes = membershipWrites(storage)
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(writes()).toBe(0)
     expect(lists()).toEqual([])
@@ -182,7 +189,7 @@ describe('the adopter of a membership the gateway answers', () => {
     })
     expect(session.current()?.id).toBe(ann.identity.id)
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     // The gateway tells the membership over the later sign-in's channel; nothing is written here.
     expect(savedMemberships(storage, again)).toEqual([])
@@ -214,7 +221,7 @@ describe('the adopter of a membership the gateway answers', () => {
     const lists = followed(later)
     const writes = membershipWrites(storage)
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(writes()).toBe(0)
     expect(lists()).toEqual([])
@@ -237,7 +244,7 @@ describe('the adopter of a membership the gateway answers', () => {
     // The follow opened a space, and the restore closed it and opened its own.
     expect(opened()).toEqual([ann.identity.id, ann.identity.id])
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(savedMemberships(storage, saved)).toEqual([acme])
     expect(session.memberships()).toEqual([acme])
@@ -270,7 +277,7 @@ describe('the adopter of a membership the gateway answers', () => {
     const lists = followed(replacement)
     const writes = membershipWrites(storage)
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(writes()).toBe(0)
     expect(lists()).toEqual([])
@@ -291,7 +298,7 @@ describe('the adopter of a membership the gateway answers', () => {
     const adopt = session.membershipAdopter()
 
     expect((await restoring)._unsafeUnwrapErr().code).toBe('data:OPEN_FAILED')
-    expect(await settledWithin(adopt(acme))).toBe('settled')
+    expect(await settledWithin(adopt(joinedAcme))).toBe('settled')
     expect(savedMemberships(storage, saved)).toEqual([])
     expect(session.space()).toBeUndefined()
   })
@@ -308,7 +315,7 @@ describe('the adopter of a membership the gateway answers', () => {
     const lists = followed(space)
     const writes = membershipWrites(storage)
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(writes()).toBe(0)
     expect(lists()).toEqual([])
@@ -327,7 +334,7 @@ describe('the adopter of a membership the gateway answers', () => {
     const lists = followed(space)
     const writes = membershipWrites(storage)
 
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(writes()).toBe(0)
     expect(lists()).toEqual([])
@@ -341,24 +348,25 @@ describe('the adopter of a membership the gateway answers', () => {
     const writes = membershipWrites(storage)
 
     await session.close()
-    await adopt(acme)
+    await adopt(joinedAcme)
 
     expect(writes()).toBe(0)
     expect(savedMemberships(storage, saved)).toEqual([])
   })
 
-  it('writes nothing when the saved list names the organisation, also with another role saved by another tab whose event is not handled yet', async () => {
+  it('writes nothing when the saved list is not older than the answer, also one another tab saved whose event is not handled yet', async () => {
     const { session, storage, saved, space } = await signedIn()
     const adopt = session.membershipAdopter()
     const asMember: Membership = { ...acme, role: CONTRACT_ROLES.member }
 
-    // Another tab kept a list naming Acme with another role; its storage event is not handled yet.
-    saveMemberships(storage, saved, [asMember])
+    // Another tab kept a later list naming Acme with another role; its storage event is not
+    // handled yet.
+    saveMemberships(storage, saved, { memberships: [asMember], revision: 4 })
 
     const lists = followed(space)
     const writes = membershipWrites(storage)
 
-    await adopt(acme)
+    await adopt({ memberships: [acme], revision: 3 })
 
     expect(writes()).toBe(0)
     expect(savedMemberships(storage, saved)).toEqual([asMember])
@@ -376,15 +384,15 @@ describe('the adopter of a membership the gateway answers', () => {
     expect(session.memberships()).toEqual([asMember])
   })
 
-  it('appends the membership to a saved list without it', async () => {
+  it("keeps the answer's whole list in place of an older saved one", async () => {
     const { session, storage, saved } = await signedIn()
     const adopt = session.membershipAdopter()
 
-    saveMemberships(storage, saved, [globex])
+    saveMemberships(storage, saved, { memberships: [globex], revision: 5 })
 
-    await adopt(acme)
+    await adopt({ memberships: [acme, globex], revision: 6 })
 
-    expect(savedMemberships(storage, saved)).toEqual([globex, acme])
+    expect(savedMemberships(storage, saved)).toEqual([acme, globex])
     expect(
       session
         .memberships()
@@ -413,7 +421,7 @@ describe('the adopter of a membership the gateway answers', () => {
       return follow(next)
     })
 
-    const adopting = adopt(acme)
+    const adopting = adopt(joinedAcme)
 
     // Both happened before the adopter returned: before its promise could yield at all.
     expect(order).toEqual(['write', 'follow'])
@@ -424,7 +432,7 @@ describe('the adopter of a membership the gateway answers', () => {
     expect(order).toEqual(['write', 'follow', 'yield'])
   })
 
-  it('a newer list dropping the organisation before the answer leaves it appended, and the next list removes it', async () => {
+  it('a newer list dropping the organisation before the answer leaves the answer unadopted, and a later list applies', async () => {
     const { session, storage, saved, contexts } = await signedIn({ ...ann, memberships: [acme] })
     const adopt = session.membershipAdopter()
     const channel = contexts()[0] ?? expect.unreachable("the channel of Ann's space")
@@ -432,18 +440,19 @@ describe('the adopter of a membership the gateway answers', () => {
     expect(session.memberships()).toEqual([acme])
 
     // The gateway's list without Acme (a removal right after the request) comes before the answer.
-    channel.onMemberships([])
+    channel.onMemberships({ memberships: [], revision: 2 })
     await vi.waitFor(() => expect(session.memberships()).toEqual([]))
     expect(savedMemberships(storage, saved)).toEqual([])
 
-    await adopt(acme)
+    // The answer was read before that removal: it is older news.
+    await adopt(joinedAcme)
 
+    expect(savedMemberships(storage, saved)).toEqual([])
+    expect(session.memberships()).toEqual([])
+
+    channel.onMemberships({ memberships: [acme], revision: 3 })
+    await vi.waitFor(() => expect(session.memberships()).toEqual([acme]))
     expect(savedMemberships(storage, saved)).toEqual([acme])
-    expect(session.memberships()).toEqual([acme])
-
-    channel.onMemberships([])
-    await vi.waitFor(() => expect(session.memberships()).toEqual([]))
-    expect(savedMemberships(storage, saved)).toEqual([])
   })
 
   it('resolves once this tab followed the list it read or wrote, not later lists, and not hanging on an organisation database that fails to open', async () => {
@@ -461,12 +470,12 @@ describe('the adopter of a membership the gateway answers', () => {
       return lists.length === 1 ? follow(next) : new Promise<void>(() => {})
     })
 
-    const adopting = adopt(acme)
+    const adopting = adopt(joinedAcme)
 
     // Another tab kept a later list meanwhile.
     storage.changeElsewhere(
       membershipsKeyOf(saved.signIn),
-      JSON.stringify({ identity: ann.identity.id, memberships: [acme, globex] }),
+      JSON.stringify({ identity: ann.identity.id, memberships: [acme, globex], revision: 2 }),
     )
 
     expect(await settledWithin(adopting)).toBe('settled')
@@ -485,18 +494,18 @@ describe('the adopter of a membership the gateway answers', () => {
     const writes = membershipWrites(storage)
 
     // Acme's list was adopted here.
-    await adoptAcme(acme)
+    await adoptAcme(joinedAcme)
     expect(writes()).toBe(1)
 
-    await adoptAcmeAgain(acme)
+    await adoptAcmeAgain(joinedAcme)
     expect(writes()).toBe(1)
 
     // Globex's list came over the channel.
-    channel.onMemberships([acme, globex])
+    channel.onMemberships({ memberships: [acme, globex], revision: 2 })
     await vi.waitFor(() => expect(session.memberships()).toEqual([acme, globex]))
     expect(writes()).toBe(2)
 
-    await adoptGlobex(globex)
+    await adoptGlobex({ memberships: [acme, globex], revision: 2 })
     expect(writes()).toBe(2)
     expect(savedMemberships(storage, saved)).toEqual([acme, globex])
   })

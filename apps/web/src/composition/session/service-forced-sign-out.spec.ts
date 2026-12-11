@@ -21,6 +21,7 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [],
+  revision: 0,
 }
 
 /** Ann again, signed in by another tab of the browser with a new session. */
@@ -30,6 +31,7 @@ const bob: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'bob@example.test' },
   token: 'token-bob',
   memberships: [],
+  revision: 0,
 }
 
 const worlds: TestWorld[] = []

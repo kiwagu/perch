@@ -13,6 +13,7 @@ import {
   noteUpdate,
   replicaSchema,
 } from '../__fixtures__/note'
+import { memoGoneFromRegion, memoInRegion, memoSchema } from '../__fixtures__/row-memo'
 import type { ReplicaSchema } from '../schema'
 import { invert } from '../sync'
 
@@ -820,6 +821,63 @@ describe('a tenant region', () => {
     expect(validated.isErr() && validated.error).toEqual({
       reason: 'foreign-owner',
       detail: `note/${id}.author`,
+    })
+  })
+
+  it('refuses a record of a table delivered by rows, as a table outside the region', () => {
+    const device = new LoroDoc()
+    const validated = validateBatch({
+      doc: new LoroDoc(),
+      region,
+      actor: ann,
+      ability: member(ann),
+      schema: memoSchema,
+      updates: [memoInRegion(device, { id: 'mmo_1', author: ann, body: 'hi' })],
+    })
+
+    expect(validated.isErr() && validated.error).toEqual({
+      reason: 'foreign-table',
+      detail: 'memo/mmo_1',
+    })
+  })
+
+  it('refuses a record of a table delivered by rows that the batch adds and deletes again', () => {
+    const device = new LoroDoc()
+    const validated = validateBatch({
+      doc: new LoroDoc(),
+      region,
+      actor: ann,
+      ability: member(ann),
+      schema: memoSchema,
+      updates: [
+        memoInRegion(device, { id: 'mmo_1', author: ann, body: 'gone again' }),
+        memoGoneFromRegion(device, 'mmo_1'),
+      ],
+    })
+
+    expect(validated.isErr() && validated.error).toEqual({
+      reason: 'foreign-table',
+      detail: 'memo/mmo_1',
+    })
+  })
+
+  it('refuses a record of a table delivered by rows added and deleted again in a batch of another region', () => {
+    const device = new LoroDoc()
+    const validated = validateBatch({
+      doc: new LoroDoc(),
+      region: { kind: 'private', id: `identity:${ann}` },
+      actor: ann,
+      ability: member(ann),
+      schema: memoSchema,
+      updates: [
+        memoInRegion(device, { id: 'mmo_1', author: ann, body: 'gone again' }),
+        memoGoneFromRegion(device, 'mmo_1'),
+      ],
+    })
+
+    expect(validated.isErr() && validated.error).toEqual({
+      reason: 'foreign-table',
+      detail: 'memo/mmo_1',
     })
   })
 

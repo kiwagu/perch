@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { identityIdFactory, noteIdFactory, tenantIdFactory } from '@workspace/ids'
+import { identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership } from '@workspace/replica/protocol'
 
-import { createNote, type NoteRow, organisationShape } from '../__fixtures__/note'
+import {
+  createSettings,
+  type SettingsRow,
+  settingsIdOf,
+  settingsShape,
+} from '../__fixtures__/organisation-settings'
 import { openTestWorld, type TestWorld } from '../__fixtures__/session'
 import { signedIn } from '../__fixtures__/signed-in'
 import { type KeptDevice, memoryStorage } from '../storage'
@@ -18,17 +23,20 @@ import { type KeptDevice, memoryStorage } from '../storage'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [acme, globex],
+  revision: 0,
 }
 
 const worlds: TestWorld[] = []
@@ -52,14 +60,14 @@ async function annsSession() {
   return world
 }
 
-const aNote = (text: string) => ({ id: noteIdFactory.create(), author: ann.identity.id, text })
+/** The settings row of the organisation `key` with a language: a write in its tenant region. */
+const settingsOf = (key: string, locale: 'en' | 'es') => ({ id: settingsIdOf(key), locale })
 
-/** The texts of the notes the organisation `key`'s database holds on this device. */
-async function notesOf(world: TestWorld, key: string): Promise<readonly string[]> {
+/** The settings rows the organisation `key`'s database holds on this device, by id. */
+async function settingsIn(world: TestWorld, key: string): Promise<readonly SettingsRow[]> {
   const view = world.session.space()?.tenant(key) ?? expect.unreachable(`${key} open`)
-  const rows = (await view.runner.read(organisationShape, {}))._unsafeUnwrap() as NoteRow[]
 
-  return rows.map((row) => row.text)
+  return (await view.runner.read(settingsShape, {}))._unsafeUnwrap()
 }
 
 describe('tenantWritePath', () => {
@@ -68,21 +76,27 @@ describe('tenantWritePath', () => {
 
     expect(world.session.currentTenant()?.tenant.key).toBe('acme')
     expect(
-      (await world.session.tenantWritePath('globex').run(createNote, aNote('to globex'))).isOk(),
+      (
+        await world.session
+          .tenantWritePath('globex')
+          .run(createSettings, settingsOf('globex', 'es'))
+      ).isOk(),
     ).toBe(true)
     expect(await world.session.space()?.flush()).toBeDefined()
 
-    expect(await notesOf(world, 'globex')).toEqual(['to globex'])
-    expect(await notesOf(world, 'acme')).toEqual([])
+    expect(await settingsIn(world, 'globex')).toEqual([settingsOf('globex', 'es')])
+    expect(await settingsIn(world, 'acme')).toEqual([])
   })
 
   it('refuses an organisation whose database is not open, writing nothing', async () => {
     const world = await annsSession()
 
-    const written = await world.session.tenantWritePath('initech').run(createNote, aNote('lost'))
+    const written = await world.session
+      .tenantWritePath('initech')
+      .run(createSettings, settingsOf('initech', 'en'))
 
     expect(written._unsafeUnwrapErr().code).toBe('data:WRITE_REJECTED')
-    expect(await notesOf(world, 'acme')).toEqual([])
+    expect(await settingsIn(world, 'acme')).toEqual([])
   })
 
   it("refuses when the caller's condition no longer holds once the write is admitted", async () => {
@@ -90,9 +104,9 @@ describe('tenantWritePath', () => {
 
     const written = await world.session
       .tenantWritePath('globex', () => false)
-      .run(createNote, aNote('not admitted'))
+      .run(createSettings, settingsOf('globex', 'en'))
 
     expect(written._unsafeUnwrapErr().code).toBe('data:WRITE_REJECTED')
-    expect(await notesOf(world, 'globex')).toEqual([])
+    expect(await settingsIn(world, 'globex')).toEqual([])
   })
 })

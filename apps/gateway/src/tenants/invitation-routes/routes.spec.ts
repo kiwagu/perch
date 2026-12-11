@@ -11,7 +11,9 @@ import { z } from '@workspace/zod'
 import { DIRECTORY, NAMESPACE } from '../../config'
 import { RequestLimits } from '../../limits/request-limits'
 import { ADDRESS_LINK_ATTEMPTS } from '../../limits/windows'
+import { anyRevision, bareOf } from '../__fixtures__/bare-memberships'
 import { specInvitations } from '../__fixtures__/invitations'
+import { noMembershipRows } from '../__fixtures__/no-rows'
 import {
   ADDRESS,
   answer,
@@ -23,7 +25,7 @@ import {
   routeOptions,
 } from '../__fixtures__/organisation-routes'
 import { organisationsRetelling, specRetell } from '../__fixtures__/retell'
-import { Organisations } from '../organisations'
+import { MembershipTurns, Organisations } from '../organisations'
 import invitationAcceptStatement from '../surql/invitation-accept.surql'
 import membershipAddStatement from '../surql/membership-add.surql'
 
@@ -296,7 +298,10 @@ describe('invitationRoutes', () => {
         (await ask('POST', '/invitations/accept', { as: bob, body: { invitation: token } })).status,
       ).toBe(200)
       expect(await ask('GET', '/organisations', { as: bob })).toMatchObject({
-        body: { memberships: [{ tenant: { key: 'acme' }, role: CONTRACT_ROLES.member }] },
+        body: {
+          memberships: [{ tenant: { key: 'acme' }, role: CONTRACT_ROLES.member }],
+          revision: anyRevision,
+        },
       })
     })
 
@@ -312,7 +317,7 @@ describe('invitationRoutes', () => {
 
       expect(await ask('GET', '/organisations', { as: cat })).toEqual({
         status: 200,
-        body: { memberships: [] },
+        body: { memberships: [], revision: anyRevision },
       })
       expect(await ask('GET', '/invitations', { as: bob })).toMatchObject({
         body: { invitations: [{ id }] },
@@ -324,7 +329,7 @@ describe('invitationRoutes', () => {
       const { id } = await invite('bob@example.test')
       const acme = (await root.organisations.membershipsOf(ann.identity.id))
         ._unsafeUnwrap()
-        .find((each) => each.tenant.key === 'acme')
+        .memberships.find((each) => each.tenant.key === 'acme')
 
       // Bob became a member another way after the invitation was made.
       await root.local.db.query(membershipAddStatement, {
@@ -445,7 +450,7 @@ describe('invitationRoutes', () => {
       })
       expect(await ask('GET', '/organisations', { as: bob })).toEqual({
         status: 200,
-        body: { memberships: [] },
+        body: { memberships: [], revision: anyRevision },
       })
       expect(await ask('POST', '/invitations/read', { body: { token: byId.token } })).toEqual(
         refusal(404, 'link-invalid'),
@@ -588,6 +593,8 @@ describe('invitationRoutes', () => {
           revoke: (identity, region) => root.connections.revoke(identity, region),
           rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
           hub: root.hub,
+          turns: new MembershipTurns(),
+          rows: noMembershipRows,
           invitations: specInvitations(directory),
           retell: specRetell(),
         }),
@@ -628,7 +635,7 @@ describe('invitationRoutes', () => {
       expect(heard).toEqual([
         [
           bob.identity.id,
-          (await root.organisations.membershipsOf(bob.identity.id))._unsafeUnwrap(),
+          bareOf((await root.organisations.membershipsOf(bob.identity.id))._unsafeUnwrap()),
         ],
       ])
       expect(heard[0]?.[1]).toEqual([expect.objectContaining({ role: CONTRACT_ROLES.member })])

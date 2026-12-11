@@ -10,18 +10,20 @@ import { organisationsApi } from './organisations-api'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 describe('organisationsApi', () => {
   it('sends the bearer token and the device, and parses a created membership (201)', async () => {
-    const { fetcher, sent } = fakeFetch(respond(201, { membership: acme }))
+    const joined = { membership: acme, memberships: [acme], revision: 2 }
+    const { fetcher, sent } = fakeFetch(respond(201, joined))
     const api = organisationsApi('/backend', {
       token: () => 'token-1',
       device: () => 'device-1',
       fetcher,
     })
 
-    expect((await api.create({ key: 'acme', name: 'Acme' }))._unsafeUnwrap()).toEqual(acme)
+    expect((await api.create({ key: 'acme', name: 'Acme' }))._unsafeUnwrap()).toEqual(joined)
     expect(sent).toEqual([
       {
         url: '/backend/organisations',
@@ -36,7 +38,7 @@ describe('organisationsApi', () => {
   it('on 401 gives up with data:AUTH_FAILED without a second request: the token is dead', async () => {
     const { fetcher, sent } = fakeFetch(
       respond(401, { code: 'unauthorized' }),
-      respond(200, { memberships: [acme] }),
+      respond(200, { memberships: [acme], revision: 1 }),
     )
     const api = organisationsApi('/backend', {
       token: () => 'token-1',
@@ -51,7 +53,7 @@ describe('organisationsApi', () => {
   })
 
   it('without a token asks nothing and fails with data:AUTH_FAILED', async () => {
-    const { fetcher, sent } = fakeFetch(respond(200, { memberships: [] }))
+    const { fetcher, sent } = fakeFetch(respond(200, { memberships: [], revision: 0 }))
     const api = organisationsApi('/backend', {
       token: () => undefined,
       device: () => 'device-1',

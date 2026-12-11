@@ -97,7 +97,7 @@ export function invitationRoutes(
 
     return (
       await organisations.invitations.accept({ identity, invitation: body.data.invitation })
-    ).match((membership) => Response.json({ membership }), callerErrorResponse)
+    ).match((joined) => Response.json(joined), callerErrorResponse)
   }
 
   const decline: Handler = async (identity, request) => {

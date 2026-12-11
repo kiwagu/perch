@@ -1,36 +1,53 @@
 /** The simulated devices of a load run: opening each one, its writes, and its retirement. */
 
-import { noteIdFactory } from '@workspace/ids'
+import { replicaSchema } from '@workspace/database/replica-schema'
 import { RegionDoc } from '@workspace/replica'
+import type { MembershipGeneration, ServerMessage } from '@workspace/replica/protocol'
+import { tabPeers } from '@workspace/replica/rows'
 
-import { noteCreate } from '../../../src/sync/__fixtures__/note'
-import type { SignedIn } from '../../smoke'
+import { noteCommands } from '../../../src/sync/__fixtures__/note'
+import { newRowId, rowCommandOf, type SignedIn } from '../../smoke'
 import { LoadDevice } from '../load-device'
 import type { Step } from '../metrics'
+import { RowInventory } from '../row-inventory'
 
 import { organise, signUp } from './accounts'
 import { inParallel } from './pacing'
-import { awaitSnapshot, simHandlers } from './sim-handlers'
+import { awaitOpen, cameFor, simHandlers } from './sim-handlers'
 import { fail, type Run, type Sim } from './state'
+import { subscribeRows } from './subscribe-rows'
 
-const SNAPSHOT_TIMEOUT_MS = 30_000
+const OPEN_TIMEOUT_MS = 30_000
 const HANDSHAKE_TIMEOUT_MS = 30_000
+
+/** The version the server gives a row it creates: a note's first receipt is at it. */
+const CREATED_VERSION = 1
 
 /** The address of the sync socket of the gateway of `run`. */
 export function syncUrl(run: Run): string {
   return `${run.base.replace(/^http/, 'ws')}/sync`
 }
 
+/** The generation of the membership a welcome names for `region`; none when it names none. */
+export function generationIn(
+  welcome: Extract<ServerMessage, { readonly type: 'welcome' }>,
+  region: string,
+): MembershipGeneration | undefined {
+  return welcome.memberships.find(({ tenant }) => `tenant:${tenant.key}` === region)?.generation
+}
+
 /**
- * Opens the device of an account, subscribes it to its region and waits for the snapshot.
- * A device whose open fails, whose snapshot fails to import or does not come within 30 s, or
- * that hears an error or a close before it is counted as an error and dropped: `undefined`.
+ * Opens the device of an account, subscribes it to its region and to its rows, and waits for
+ * the snapshot and the rows' `complete`. A device whose open fails, whose snapshot fails to
+ * import, that is not open within 30 s (`openTimeoutMs`), or that hears an error or a close
+ * before it is open, is counted as an error and dropped: `undefined`.
  */
-async function openSim(
+export async function openSim(
   run: Run,
   account: SignedIn,
   region: string,
   n: number,
+  openTimeoutMs = OPEN_TIMEOUT_MS,
 ): Promise<Sim | undefined> {
   const sim: Sim = {
     label: `dev${n}`,
@@ -38,17 +55,22 @@ async function openSim(
     region,
     doc: RegionDoc.inMemory('tenant', region),
     device: undefined,
+    generation: undefined,
+    inventory: new RowInventory(),
+    peers: tabPeers(),
+    rows: undefined,
+    rowComplete: false,
     imports: Promise.resolve(),
     writer: false,
     retired: false,
     batch: 0,
     timer: undefined,
   }
-  const { opening, waiting } = awaitSnapshot()
+  const { opening, waiting } = awaitOpen()
   let timeout: ReturnType<typeof setTimeout> | undefined
 
   try {
-    const { device } = await LoadDevice.open(
+    const { device, welcome } = await LoadDevice.open(
       syncUrl(run),
       account.token,
       simHandlers(run, sim, opening),
@@ -56,12 +78,24 @@ async function openSim(
     )
 
     timeout = setTimeout(
-      () => opening.reject(new Error(`no snapshot within ${SNAPSHOT_TIMEOUT_MS / 1000} s`)),
-      SNAPSHOT_TIMEOUT_MS,
+      () =>
+        opening.reject(
+          new Error(`its snapshot and its rows did not come within ${openTimeoutMs / 1000} s`),
+        ),
+      openTimeoutMs,
     )
 
     sim.device = device
+    sim.generation =
+      generationIn(welcome, region) ?? fail(`welcomed with no membership of ${region}`)
     device.subscribe(region)
+    subscribeRows(sim, device, sim.generation)
+      .rowsComplete()
+      .then(
+        () => cameFor(opening, 'rowsComplete'),
+        (cause: unknown) =>
+          opening.reject(cause instanceof Error ? cause : new Error(String(cause))),
+      )
     await waiting
     run.live.set(region, (run.live.get(region) ?? 0) + 1)
 
@@ -80,22 +114,51 @@ async function openSim(
   }
 }
 
-/** Appends one note to the sim's region and pushes it. */
-async function write(run: Run, sim: Sim): Promise<void> {
-  if (sim.retired) return
+/** The labels of the devices of `sim`'s organisation, `sim` aside, that are open and caught up. */
+function readersOf(run: Run, sim: Sim): Set<string> {
+  return new Set(
+    run.sims
+      .filter(
+        (other) =>
+          other !== sim && other.region === sim.region && !other.retired && other.rowComplete,
+      )
+      .map(({ label }) => label),
+  )
+}
 
-  const created = await noteCreate(sim.doc, {
-    id: noteIdFactory.create(),
-    author: sim.account.identity.id,
-    text: `note ${sim.batch + 1} from ${sim.label} at ${new Date().toISOString()}`,
-  })
+/**
+ * Writes one note into the sim's organisation, as a row command, once its rows are caught up. The
+ * check is made again once the note's id came: the device may have closed, or subscribed its rows
+ * again meanwhile, and a command goes only under a current subscription that completed.
+ */
+export async function write(run: Run, sim: Sim): Promise<void> {
+  if (sim.retired || sim.rows === undefined || !sim.rowComplete) return
 
-  created.match(
-    (update) => {
-      const others = Math.max(0, (run.live.get(sim.region) ?? 1) - 1)
+  const author = sim.account.identity.id
+  const { id, seed } = await newRowId(replicaSchema, 'note', author)
+  const rows = sim.rows
 
-      run.book.pushed(sim.label, ++sim.batch, sim.region, performance.now(), others)
-      sim.device?.push(sim.region, sim.batch, update)
+  if (sim.retired || rows === undefined || !sim.rowComplete) return
+
+  const text = `note ${sim.batch + 1} from ${sim.label} at ${new Date().toISOString()}`
+
+  rowCommandOf(
+    replicaSchema,
+    noteCommands.create,
+    { id, author, text },
+    { peers: sim.peers, seed },
+  ).match(
+    (entry) => {
+      sim.batch++
+      run.book.commanded(
+        sim.label,
+        entry.cid,
+        `note:${id}`,
+        CREATED_VERSION,
+        performance.now(),
+        readersOf(run, sim),
+      )
+      sim.device?.rowCommand(rows, entry)
     },
     (error) => {
       run.counters.errors++
