@@ -106,9 +106,9 @@ export class SessionElsewhere {
     const isOpen = () => this.#host.open()?.signIn.signIn === session.signIn
 
     return sessionTransportContext(session, this.#host.options.storage, {
-      memberships: (memberships) => {
+      memberships: (list) => {
         if (isOpen()) {
-          void this.#organisations.apply(memberships)
+          void this.#organisations.apply(list)
         }
       },
       // Kept for the identity whose space is open here, as its memberships are; the roles judge

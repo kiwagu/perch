@@ -7,6 +7,7 @@
  */
 
 import type { Clock } from '@workspace/replica'
+import type { RowTransport } from '@workspace/replica/rows'
 import {
   type DeviceNetwork,
   type SocketLike,
@@ -29,7 +30,7 @@ export interface SyncTransportOptions {
 /** The transport of each identity's channel, over the gateway's WebSocket. */
 export function syncTransport(
   options: SyncTransportOptions,
-): (context: TransportContext) => SyncTransport {
+): (context: TransportContext) => SyncTransport & RowTransport {
   return (context) =>
     new WebSocketTransport({
       ...options,

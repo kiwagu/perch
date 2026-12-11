@@ -16,12 +16,13 @@ import {
   sampleCpu,
 } from '../metrics'
 
+import { cameBack, notBack, notCaughtUp } from './catch-up'
 import { liveSims } from './devices'
 import { startGateway, stopGateway } from './gateway'
 import { outage, restartDeadline } from './outage'
 import { pause } from './pacing'
 import { reconnectSim } from './sim-reconnect'
-import { fail, type Restart, type Run, resetCounters } from './state'
+import { fail, type Restart, type Run, resetCounters, type Sim } from './state'
 
 const RESTART_POLL_MS = 100
 
@@ -32,8 +33,29 @@ async function untilBack(restart: Restart, signal: AbortSignal): Promise<void> {
   while (waiting() && !signal.aborted) await pause(RESTART_POLL_MS, signal)
 }
 
+/**
+ * Waits until every device in `back` is caught up with its rows (`notCaughtUp`), or until
+ * `signal` aborts, the deadline; a device ended meanwhile is not waited for, and still counts.
+ */
+async function untilCaughtUp(
+  restart: Restart,
+  back: ReadonlySet<Sim>,
+  signal: AbortSignal,
+): Promise<void> {
+  const behind = (): boolean =>
+    [...back].some(
+      (sim) =>
+        restart.devices.get(sim) !== 'ended' &&
+        notCaughtUp(new Set([sim]), restart.devices, rowCompleteOf) > 0,
+    )
+
+  while (behind() && !signal.aborted) await pause(RESTART_POLL_MS, signal)
+}
+
+const rowCompleteOf = (sim: Sim): boolean => sim.rowComplete
+
 /** How many devices of the step stand as `standing`. */
-function count(restart: Restart, standing: 'waiting' | 'ended'): number {
+function count(restart: Restart, standing: 'ended'): number {
   return [...restart.devices.values()].filter((value) => value === standing).length
 }
 
@@ -45,7 +67,9 @@ function count(restart: Restart, standing: 'waiting' | 'ended'): number {
  * when there is none), and a timer at it aborts the loops: an open still waiting for its welcome
  * is cancelled and its socket closed, and a welcome after the deadline does not count. A new
  * gateway that does not start throws. The restart stays marked on the run: what the devices
- * receive after it no longer feeds the latency book.
+ * receive after it no longer feeds the latency book. Once the welcomes are in and measured, the
+ * step waits on, within the same deadline, for each device that came back to catch up with its
+ * rows, and counts those that did not.
  */
 export async function runRestart(run: Run): Promise<RestartReport | undefined> {
   const old = run.gateway ?? fail('no gateway to restart')
@@ -72,6 +96,7 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
     deadlineAt: Number.POSITIVE_INFINITY,
     failedHellos: 0,
     lastWelcomeAt: undefined,
+    welcomed: new Set(),
     onClose: (sim, code) => {
       if (restart.devices.has(sim) && !abort.signal.aborted) {
         loops.push(reconnectSim(run, restart, sim, code, abort.signal))
@@ -108,8 +133,8 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
 
     await untilBack(restart, abort.signal)
 
-    const gatewayRssMiB = procStats(gateway.pid).rssMiB
-    const report = restartReport({
+    // Taken at the welcomes, as before the rows: the rows' catch-up stays out of these.
+    const measure = {
       devices: devices.length,
       stoppedAt,
       healthyAt,
@@ -117,9 +142,20 @@ export async function runRestart(run: Run): Promise<RestartReport | undefined> {
       failedHellos: restart.failedHellos,
       gatewayCpu: sampled.gateway?.() ?? [],
       surrealCpu: stopSurrealSamples?.() ?? [],
-      gatewayRssMiB,
-      notBack: count(restart, 'waiting'),
+      gatewayRssMiB: procStats(gateway.pid).rssMiB,
+      notBack: notBack(restart.devices, restart.welcomed),
       ended: count(restart, 'ended'),
+    }
+
+    // The devices that came back by the welcomes: each counts until it is caught up, even when
+    // its socket closes again or it is ended, before the measure or during the catch-up.
+    const back = cameBack(restart.welcomed)
+
+    await untilCaughtUp(restart, back, abort.signal)
+
+    const report = restartReport({
+      ...measure,
+      notCaughtUp: notCaughtUp(back, restart.devices, rowCompleteOf),
     })
 
     console.log('')

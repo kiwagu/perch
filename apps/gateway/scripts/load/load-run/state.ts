@@ -2,23 +2,41 @@
 
 import type { Mailbox } from '@workspace/mailbox'
 import type { RegionDoc } from '@workspace/replica'
+import type { MembershipGeneration } from '@workspace/replica/protocol'
+import type { RowPeers } from '@workspace/replica/rows'
 
 import type { SignedIn } from '../../smoke'
+import type { RowSubscription } from '../device-rows'
 import type { LoadDevice } from '../load-device'
 import type { LatencyBook, LoadArgs } from '../metrics'
+import type { RowInventory } from '../row-inventory'
 
-/** One simulated device: its socket, its copy of the organisation's region and its batches. */
+/**
+ * One simulated device: its socket, its copy of the organisation's region, the organisation's
+ * rows it holds and its writes.
+ */
 export interface Sim {
   readonly label: string
   readonly account: SignedIn
   readonly region: string
   readonly doc: RegionDoc
   device: LoadDevice | undefined
+  /** The generation of its membership of the organisation, from its latest welcome. */
+  generation: MembershipGeneration | undefined
+  /** What it holds of the organisation's rows, kept across its reconnects. */
+  readonly inventory: RowInventory
+  /** The peers it writes rows under. */
+  readonly peers: RowPeers
+  /** Its current socket's subscription to the organisation's rows. */
+  rows: RowSubscription | undefined
+  /** Whether `rows` completed: from then on the device writes, and its receipts are deliveries. */
+  rowComplete: boolean
   /** Imports of received updates, one after the other. */
   imports: Promise<void>
   writer: boolean
   /** A device whose socket closed: no longer written with, counted or delivered to. */
   retired: boolean
+  /** The notes it wrote. */
   batch: number
   timer: ReturnType<typeof setTimeout> | undefined
 }
@@ -39,6 +57,8 @@ export interface Restart {
   failedHellos: number
   /** `performance.now()` of the latest welcome after the restart; `undefined` before the first. */
   lastWelcomeAt: number | undefined
+  /** The devices a welcome came to after the restart, whatever their socket stands as since. */
+  readonly welcomed: Set<Sim>
   /** A device's socket closed with `code`: its reconnect loop starts, or the close ends it. */
   readonly onClose: (sim: Sim, code: number) => void
 }

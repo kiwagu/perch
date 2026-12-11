@@ -1,21 +1,23 @@
 /**
  * The session's side of the signed-in identity's organisations on this device: the memberships
- * are read after the sign-in, then come from the leading tab's channel and from the other tabs
- * through the storage; they are kept in the storage, handed to the identity's space and told to
- * the subscribers, with the organisation chosen on this browser. A membership the gateway
- * answered this tab (`adopt`) joins the saved list when it does not name the organisation yet,
- * never in place of an entry a list wrote. It keeps the inventory of the organisation databases
- * the device holds for the identity.
+ * are read after the sign-in, then come from the leading tab's channel, from the gateway's answer
+ * to a join this tab asked for (`adopt`) and from the other tabs through the storage; they are
+ * kept in the storage, handed to the identity's space and told to the subscribers, with the
+ * organisation chosen on this browser. Every list carries the revision the gateway read it at: a
+ * list is taken only when its revision is greater than the one saved, so a list read before a
+ * change never replaces one read after it, whichever path brought either. It keeps the inventory
+ * of the organisation databases the device holds for the identity, each with its generation.
  */
 
 import type { IdentityId } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
+import type { Membership, MembershipList } from '@workspace/replica/protocol'
 
 import type { IdentitySpace, TenantDatabaseInventory } from '../identity-space'
 import {
   type KeptSession,
   type KeyValueStorage,
   type SignInOwner,
+  savedMembershipList,
   savedMemberships,
   savedSession,
   savedTenant,
@@ -23,6 +25,7 @@ import {
   saveMemberships,
   saveTenant,
   saveTenantDatabases,
+  type TenantDatabaseEntry,
 } from '../storage'
 
 /** The space of the identity signed in on this tab, and the sign-in it is of. */
@@ -108,78 +111,85 @@ export class SessionOrganisations {
   databases(identity: IdentityId): TenantDatabaseInventory {
     const storage = this.#options.storage
     const kept = () => savedTenantDatabases(storage, identity)
+    const save = (entries: readonly TenantDatabaseEntry[]) =>
+      saveTenantDatabases(
+        storage,
+        identity,
+        [...entries].sort((a, b) => a.key.localeCompare(b.key)),
+      )
 
     return {
-      keys: kept,
+      keys: () => kept().map(({ key }) => key),
+      generationOf: (key) => kept().find((entry) => entry.key === key)?.generation,
       savedMemberships: () => {
         const current = savedSession(storage)
 
         return current?.identity === identity ? savedMemberships(storage, current) : []
       },
-      add: (keys) => {
+      add: (memberships) => {
         const before = kept()
-        const after = [...new Set([...before, ...keys])].sort()
+        const counted = new Set(before.map(({ key }) => key))
+        const coming = memberships
+          .filter(({ tenant }) => !counted.has(tenant.key))
+          .map(({ tenant, generation }) => ({ key: tenant.key, generation }))
 
-        if (after.length > before.length) {
-          saveTenantDatabases(storage, identity, after)
+        if (coming.length > 0) {
+          save([...before, ...coming])
         }
+      },
+      record: (key, generation) => {
+        const others = kept().filter((entry) => entry.key !== key)
+
+        save([...others, { key, generation }])
       },
       drop: (keys) => {
         const before = kept()
-        const after = before.filter((key) => !keys.includes(key))
+        const after = before.filter(({ key }) => !keys.includes(key))
 
         if (after.length < before.length) {
-          saveTenantDatabases(storage, identity, after)
+          save(after)
         }
       },
     }
   }
 
   /**
-   * The signed-in identity's memberships changed (the gateway said so over the channel): they
-   * are kept for the other tabs under the open space's sign-in, before the space counts and
-   * opens or deletes databases to match; resolves once it has. Nothing changes once another tab
-   * ended that sign-in or saved another one.
+   * The signed-in identity's memberships changed (the gateway said so over the channel): the
+   * list is taken as `adopt` takes it, into the open space.
    */
-  apply(next: readonly Membership[]): Promise<void> {
+  apply(next: MembershipList): Promise<void> {
     const open = this.#options.open()
 
-    if (!open || !this.#stillSignedIn(open)) {
-      return Promise.resolve()
-    }
-
-    saveMemberships(this.#options.storage, open.signIn, next)
-
-    return this.#follow(open.space, next)
+    return open ? this.adopt(open, next) : Promise.resolve()
   }
 
   /**
-   * A membership the gateway answered this tab (an organisation created, an invitation accepted)
-   * joins the memberships saved for the sign-in of `open`, the newest list any tab kept (which
-   * this tab's space may not have followed yet), unless that list names the organisation already:
-   * its entry came from a list heard after the gateway's tell, or the next list sets it right, so
-   * nothing is written in its place. The check that the sign-in is still the saved one, the
-   * read, the write and the start of the follow happen in one step, with no await between them:
-   * the follow keeps its place among this tab's writes and the storage events handled after it.
-   * Resolves once the space followed the list read or written, waiting for no later list; nothing
-   * changes once another tab ended that sign-in or saved another one.
+   * Takes a list of memberships the gateway answered (over the channel, or to a join this tab
+   * asked for: an organisation created, an invitation accepted) into the sign-in of `open`. A
+   * list whose revision is greater than the one saved for the sign-in, the newest any tab kept
+   * (which this tab's space may not have followed yet), is kept for the other tabs, and the
+   * space follows it; any other is older news, and the space follows the list saved instead.
+   * The revision is kept whatever the list names, an empty one included. The check that the
+   * sign-in is still the saved one, the read, the write and the start of the follow happen in
+   * one step, with no await between them: the follow keeps its place among this tab's writes and
+   * the storage events handled after it. Resolves once the space followed the list read or
+   * written, waiting for no later list; nothing changes once another tab ended that sign-in or
+   * saved another one.
    */
-  adopt(open: OpenIdentity, joined: Membership): Promise<void> {
+  adopt(open: OpenIdentity, list: MembershipList): Promise<void> {
     if (!this.#stillSignedIn(open)) {
       return Promise.resolve()
     }
 
-    const saved = savedMemberships(this.#options.storage, open.signIn)
+    const saved = savedMembershipList(this.#options.storage, open.signIn)
 
-    if (saved.some(({ tenant }) => tenant.key === joined.tenant.key)) {
-      return this.#follow(open.space, saved)
+    if (saved !== undefined && saved.revision >= list.revision) {
+      return this.#follow(open.space, saved.memberships)
     }
 
-    const next = [...saved, joined]
+    saveMemberships(this.#options.storage, open.signIn, list)
 
-    saveMemberships(this.#options.storage, open.signIn, next)
-
-    return this.#follow(open.space, next)
+    return this.#follow(open.space, list.memberships)
   }
 
   /** Another tab kept new memberships of the sign-in this tab shows: its space follows them. */

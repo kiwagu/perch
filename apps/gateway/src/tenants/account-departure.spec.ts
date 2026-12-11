@@ -6,6 +6,7 @@ import { membershipIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { manualClock } from '@workspace/replica/testing'
 
+import { bare } from './__fixtures__/bare-memberships'
 import { closeDepartures, departureHarness } from './__fixtures__/departures'
 import identityForget from './__fixtures__/identity-forget.surql'
 import invitationRows from './__fixtures__/invitation-rows.surql'
@@ -46,7 +47,9 @@ describe('AccountDeparture', () => {
     expect(await definitionOf('t1')).toBeUndefined()
     expect(await tenantRowOf('t1')).toEqual([])
     expect(await rolesIn(ann, 't1')).toEqual([])
-    expect(await organisations.membershipsOf(ann)).toEqual(ok([]))
+    expect((await organisations.membershipsOf(ann)).map(({ memberships }) => memberships)).toEqual(
+      ok([]),
+    )
 
     // The cached connection went with the database: the next one is opened anew.
     expect(opened).toEqual(['t1'])
@@ -124,7 +127,9 @@ describe('AccountDeparture', () => {
     expect(await organisations.leaveAll(ann)).toEqual(ok(undefined))
     expect(await rolesIn(ann, 't3')).toEqual([])
     expect(await rolesIn(bob, 't3')).toEqual([CONTRACT_ROLES.admin])
-    expect(await organisations.membershipsOf(bob)).toEqual(ok([t3]))
+    expect((await organisations.membershipsOf(bob)).map(({ memberships }) => memberships)).toEqual(
+      ok([t3]),
+    )
     expect(await membersIn('t3')).toEqual([{ identity: bob, role: CONTRACT_ROLES.admin }])
     expect(await notesIn('t3')).toEqual([{ author: ann, text: 'written by ann' }])
     expect(await definitionOf('t3')).toMatch(/^DEFINE DATABASE t_t3 STRICT\b/)
@@ -519,7 +524,9 @@ describe('AccountDeparture beside other changes of the same organisation', () =>
     expect(
       (await directory.db.query<[Array<{ key: string; email: string }>]>(invitationRows))[0],
     ).toEqual([])
-    expect(await organisations.membershipsOf(bob)).toEqual(ok([]))
+    expect((await organisations.membershipsOf(bob)).map(({ memberships }) => memberships)).toEqual(
+      ok([]),
+    )
   })
 
   it("a departure asked while an invitation's acceptance is under way is refused once it made the admin the last one", async () => {
@@ -547,7 +554,7 @@ describe('AccountDeparture beside other changes of the same organisation', () =>
     await vi.waitFor(() => expect(sentCount(departingMembershipsStatement)).toBe(reads + 1))
     held.release()
 
-    expect((await accepting)._unsafeUnwrap()).toEqual({
+    expect(bare((await accepting)._unsafeUnwrap().membership)).toEqual({
       tenant: t1.tenant,
       role: CONTRACT_ROLES.member,
     })

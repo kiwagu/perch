@@ -131,6 +131,33 @@ describe('emitModel', () => {
 })
 
 describe('emitReplicaSchema', () => {
+  it('names the read rule and the row columns of a table delivered by rows, and keeps those columns out of its fields', () => {
+    const text = emitReplicaSchema({
+      tables: {
+        memo: {
+          region: 'tenant',
+          idPrefix: 'mmo',
+          crdt: { body: 'text' },
+          asserts: {},
+          indexes: {},
+          read: { roles: [CONTRACT_ROLES.admin, CONTRACT_ROLES.member] },
+          abilities: { owner: 'author', can: { [CONTRACT_ROLES.member]: { create: 'any' } } },
+          fields: {
+            author: { kind: 'record', tables: ['member'] },
+            body: { kind: 'scalar', name: 'string' },
+            row_version: { kind: 'scalar', name: 'int' },
+            row_stamps: { kind: 'option', inner: { kind: 'object', fields: {} } },
+            body_doc: { kind: 'option', inner: { kind: 'scalar', name: 'bytes' } },
+          },
+        },
+      },
+    })
+
+    expect(text).toContain(
+      "  memo: { region: 'tenant', fields: { author: { kind: 'record', table: 'member' }, body: { kind: 'text' } }, read: { roles: ['admin', 'member'] }, rows: { idPrefix: 'mmo', version: 'row_version', stamps: 'row_stamps', documents: { body: 'body_doc' } }, owner: 'author', can: { member: { create: 'any' } } },",
+    )
+  })
+
   it('lists every field of replicated tables with its kind', () => {
     expect(emitReplicaSchema(schema)).toMatchSnapshot()
   })

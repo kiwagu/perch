@@ -3,7 +3,7 @@ import { err, errAsync, ok, okAsync, Result, type ResultAsync } from 'neverthrow
 import { type DataError, dataError, type LocalDb, recordId } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import { type Membership, type TenantRole, tenantRole } from '@workspace/replica/protocol'
+import { type MembershipList, type TenantRole, tenantRole } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
 
 import { type OrganisationError, refused } from './organisation-refusal'
@@ -11,12 +11,12 @@ import {
   type IdentityRow,
   identityIdOf,
   keyOf,
-  type MembershipRow,
+  type MembershipListRow,
   reading,
   type Tenant,
   type TenantMembership,
   type TenantRow,
-  toMembership,
+  toMembershipList,
   toTenant,
 } from './organisation-rows'
 import identitiesByIdStatement from './surql/identities-by-id.surql'
@@ -59,14 +59,19 @@ export class OrganisationLookup {
     this.#directory = directory
   }
 
-  /** The ready organisations `identity` belongs to, with its role in each, by key. */
-  membershipsOf(identity: IdentityId): ResultAsync<readonly Membership[], DataError> {
+  /**
+   * The ready organisations `identity` belongs to, with its role in each and its membership's
+   * generation, by key, and the revision of its memberships read in the same transaction.
+   */
+  membershipsOf(identity: IdentityId): ResultAsync<MembershipList, DataError> {
     return reading(
-      this.#directory.db.query<[MembershipRow[]]>(membershipsOfStatement, {
-        identity: recordId('identity', identity),
-      }),
+      // The transaction answers its BEGIN and its two LETs before the list it returns.
+      this.#directory.db.query<[unknown, unknown, unknown, MembershipListRow]>(
+        membershipsOfStatement,
+        { identity: recordId('identity', identity) },
+      ),
       `could not read the memberships of ${identity}`,
-    ).map(([rows]) => rows.map(toMembership))
+    ).map(([, , , list]) => toMembershipList(list))
   }
 
   /** The directory's row of the organisation with `key`, if there is one. */
@@ -86,7 +91,7 @@ export class OrganisationLookup {
 
   /** `actor`'s role in the organisation; an identity that does not belong to it is refused. */
   memberOf(actor: IdentityId, tenant: Tenant): ResultAsync<TenantRole, OrganisationError> {
-    return this.membershipsOf(actor).andThen((memberships) => {
+    return this.membershipsOf(actor).andThen(({ memberships }) => {
       const membership = memberships.find((each) => each.tenant.id === tenant.id)
 
       return membership ? okAsync(membership.role) : errAsync(refused('not-a-member'))

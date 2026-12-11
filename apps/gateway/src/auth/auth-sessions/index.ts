@@ -6,6 +6,7 @@ export {
   type SignInJudgment,
   type SignOutEnding,
   toEndedDevices,
+  toMarkedSessions,
   type VerifiedAdmission,
 } from './endings'
 export type { SessionCaller, SessionRead } from './read'

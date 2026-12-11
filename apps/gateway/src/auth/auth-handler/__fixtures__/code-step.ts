@@ -193,7 +193,7 @@ export function settingsOf(mounted: Mounted) {
   const devices = deviceRoutes(
     mounted.sessions,
     new DeviceSessions({ directory: mounted.local, clock: mounted.clock }),
-    { close: () => Promise.resolve() },
+    { close: () => Promise.resolve(), mark: () => 0, closeEnded: () => Promise.resolve() },
     { onFailure: () => undefined, clock: mounted.clock },
   )
   let sent = 0

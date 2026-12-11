@@ -1,6 +1,7 @@
 import { match } from 'ts-pattern'
 
-import type { ClientMessage, ServerMessage } from '../protocol'
+import type { ClientMessage, MembershipList, ServerMessage } from '../protocol'
+import type { RowClientMessage, RowServerMessage } from '../rows'
 import { type ChannelState, type EndReason, endingOf } from '../sync'
 
 import { compact, probe, pull, push, subscribe } from './stub-hub-requests'
@@ -34,6 +35,7 @@ export class DeviceChannel implements StubTransport {
   readonly #messageListeners = new Set<(message: ServerMessage) => void>()
   readonly #channelListeners = new Set<(state: ChannelState) => void>()
   readonly #endedListeners = new Set<(reason: EndReason) => void>()
+  readonly #rowListeners = new Set<(message: RowServerMessage) => void>()
   #started = false
   #offline = false
   #ended = false
@@ -137,6 +139,25 @@ export class DeviceChannel implements StubTransport {
     return true
   }
 
+  /** Hands a row message to the stub's row hub, when the device is welcomed. */
+  sendRow(message: RowClientMessage): boolean {
+    const connection = this.#connection
+
+    if (!connection?.up) {
+      return false
+    }
+
+    this.#gateway.rows.receive(connection.rows, message)
+
+    return true
+  }
+
+  onRowMessage(listener: (message: RowServerMessage) => void): () => void {
+    this.#rowListeners.add(listener)
+
+    return () => this.#rowListeners.delete(listener)
+  }
+
   onMessage(listener: (message: ServerMessage) => void): () => void {
     this.#messageListeners.add(listener)
 
@@ -160,11 +181,15 @@ export class DeviceChannel implements StubTransport {
       return
     }
 
+    const id = crypto.randomUUID()
     const connection: Connection = {
-      subscriber: {
-        id: crypto.randomUUID(),
-        send: (message) => this.#deliver(connection, message),
-      },
+      subscriber: { id, send: (message) => this.#deliver(connection, message) },
+      rows: this.#gateway.rows.subscriber(
+        id,
+        this.#identity,
+        (message) => this.#deliverRow(connection, message),
+        () => this.reconnect(),
+      ),
       up: false,
       asked: 0,
       signedOut: false,
@@ -193,6 +218,19 @@ export class DeviceChannel implements StubTransport {
 
     for (const listener of this.#channelListeners) {
       listener('up')
+    }
+  }
+
+  /** The identity's memberships changed: a device welcomed and still connected is told them. */
+  tellMemberships(list: MembershipList): void {
+    const connection = this.#connection
+
+    if (connection?.up) {
+      connection.subscriber.send({
+        type: 'memberships',
+        ...list,
+        memberships: [...list.memberships],
+      })
     }
   }
 
@@ -259,6 +297,8 @@ export class DeviceChannel implements StubTransport {
 
   /** The hub forgets the connection in every region the device may name. */
   #leave(connection: Connection): void {
+    this.#gateway.rows.forget(connection.subscriber.id)
+
     for (const region of this.#regions.keys()) {
       this.#gateway.hub.unsubscribe(region, connection.subscriber.id)
     }
@@ -292,6 +332,17 @@ export class DeviceChannel implements StubTransport {
 
     for (const listener of this.#messageListeners) {
       listener(received)
+    }
+  }
+
+  /** Hands a row message the row hub sends to the device, unless its connection is gone. */
+  #deliverRow(connection: Connection, message: RowServerMessage): void {
+    if (this.#connection !== connection) {
+      return
+    }
+
+    for (const listener of this.#rowListeners) {
+      listener(message)
     }
   }
 }

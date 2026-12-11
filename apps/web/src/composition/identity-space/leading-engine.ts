@@ -1,5 +1,11 @@
-import type { DataError } from '@workspace/data'
+import { type DataError, tenantRegionId } from '@workspace/data'
 import type { Clock, RegionDoc } from '@workspace/replica'
+import {
+  createRowSync,
+  type RowSync,
+  type RowSyncRefusal,
+  type RowTransport,
+} from '@workspace/replica/rows'
 import {
   type ChannelState,
   createSyncEngine,
@@ -8,6 +14,8 @@ import {
   type SyncHints,
   type SyncTransport,
 } from '@workspace/replica/sync'
+
+import type { RowSpace } from '../tenant-space'
 
 export type Visibility = 'visible' | 'hidden'
 
@@ -23,17 +31,26 @@ export const FOLLOWING: SyncState = { leader: false, channel: 'down' }
 export interface LeadingEngineOptions {
   /** The region documents an engine syncs, read each time one starts. */
   readonly regions: () => readonly RegionDoc[]
-  /** Builds the channel to the gateway for each new engine. */
-  readonly transport: () => SyncTransport
+  /** The rows of each open organisation: each gets a row sync of its own over the same channel. */
+  readonly rowSpaces: () => readonly RowSpace[]
+  /** Builds the channel to the gateway for each new engine; the row syncs share it. */
+  readonly transport: () => SyncTransport & RowTransport
   readonly clock: Clock
   /** Who inverse commits of rejected batches are written as: the identity. */
   readonly actor: string
   readonly hints: SyncHints
   readonly replaceRegion: SyncEngineOptions['replaceRegion']
   readonly onState: (state: SyncState) => void
+  /** The rows of organisation `key`, or their outbox, changed on this tab's row sync. */
+  readonly onRowsChanged: (key: string) => void
+  /** Commands of rows of organisation `key` the device dropped: refused, or overtaken by the gateway. */
+  readonly onRowsRefused: (key: string, refusal: RowSyncRefusal) => void
   /** Hears what the current engine reports; what a stopped one reports is dropped. */
   readonly onError: (error: DataError) => void
 }
+
+/** How long a sign-out waits for the rows' outboxes to drain over a channel that is up. */
+const ROWS_DRAIN_MS = 10_000
 
 /**
  * The sync engine of a tab while it leads the identity's sync: a new engine over a new channel
@@ -45,6 +62,8 @@ export interface LeadingEngineOptions {
 export class LeadingEngine {
   readonly #options: LeadingEngineOptions
   #engine: SyncEngine | undefined
+  /** The row sync of each open organisation, while this tab leads. */
+  #rows: readonly RowSync[] = []
   #visibility: Visibility = 'visible'
   #stopped = false
 
@@ -64,9 +83,10 @@ export class LeadingEngine {
     }
 
     const options = this.#options
+    const transport = options.transport()
     const engine = createSyncEngine({
       regions: options.regions(),
-      transport: options.transport(),
+      transport,
       clock: options.clock,
       actor: options.actor,
       onState: ({ channel }) => {
@@ -83,10 +103,57 @@ export class LeadingEngine {
       },
     })
 
+    const rows = options.rowSpaces().map((space) =>
+      createRowSync({
+        region: tenantRegionId(space.key),
+        generation: space.generation,
+        local: space.rows,
+        transport,
+        onRefused: (refusal) => {
+          if (this.#engine === engine) {
+            options.onRowsRefused(space.key, refusal)
+          }
+        },
+        onChanged: () => options.onRowsChanged(space.key),
+      }),
+    )
+
     this.#engine = engine
+    this.#rows = rows
     engine.visibility(this.#visibility)
     options.onState({ leader: true, channel: 'down' })
     engine.start()
+
+    for (const sync of rows) {
+      sync.start()
+    }
+  }
+
+  /** Rows wait in an outbox: each row sync sends what it may. */
+  drainRows(): void {
+    for (const sync of this.#rows) {
+      sync.drain()
+    }
+  }
+
+  /**
+   * Resolves once the regions settled (`SyncEngine.settled`) and every row sync holds a complete
+   * subscription with nothing unsent; rejects after `timeoutMs`, or when this tab does not lead.
+   */
+  async settled(timeoutMs: number): Promise<void> {
+    const engine = this.#engine
+
+    if (!engine) {
+      throw new Error('this tab does not lead the sync')
+    }
+
+    await engine.settled(timeoutMs)
+
+    const rows = await Promise.all(this.#rows.map((sync) => sync.settled(timeoutMs)))
+
+    if (!rows.every(Boolean)) {
+      throw new Error(`the rows did not settle within ${timeoutMs} ms`)
+    }
   }
 
   /** The regions changed: a leading tab replaces its engine with a new one over a new channel; a follower has none. */
@@ -99,6 +166,7 @@ export class LeadingEngine {
 
     this.#engine = undefined
     engine.stop()
+    this.#stopRows()
     this.lead()
   }
 
@@ -108,6 +176,7 @@ export class LeadingEngine {
 
     this.#engine = undefined
     engine?.stop()
+    this.#stopRows()
     this.#options.onState(FOLLOWING)
   }
 
@@ -122,9 +191,23 @@ export class LeadingEngine {
     }
   }
 
-  /** Has the engine sign the device out (`SyncEngine.signOut`); `offline` while this tab does not lead. */
-  signOut(network: { readonly online: boolean }): Promise<'signed-out' | 'offline'> {
-    return this.#engine?.signOut(network) ?? Promise.resolve('offline')
+  /**
+   * Has the engine sign the device out (`SyncEngine.signOut`), once the rows' outboxes drained
+   * within `ROWS_DRAIN_MS` over a channel that is up: rows left unsent answer `offline` and stay
+   * on the device. `offline` while this tab does not lead.
+   */
+  async signOut(network: { readonly online: boolean }): Promise<'signed-out' | 'offline'> {
+    const engine = this.#engine
+
+    if (!engine) {
+      return 'offline'
+    }
+
+    const drained = await Promise.all(
+      this.#rows.map((sync) => sync.settled(network.online ? ROWS_DRAIN_MS : 0)),
+    )
+
+    return drained.every(Boolean) ? engine.signOut(network) : 'offline'
   }
 
   /** After a sign-out that asked the gateway in vain, which stopped its channel: a new engine replaces it. */
@@ -141,5 +224,14 @@ export class LeadingEngine {
     this.#stopped = true
     this.#engine = undefined
     engine?.stop()
+    this.#stopRows()
+  }
+
+  #stopRows(): void {
+    for (const sync of this.#rows) {
+      sync.stop()
+    }
+
+    this.#rows = []
   }
 }

@@ -8,6 +8,7 @@ import { type ParamDecl, pascalCase as pascal, surqlExportName } from '@workspac
 
 import type { CommandFile, ShapeFile } from './collect'
 import { idTypeOf, renderFieldType } from './infer-types'
+import { rowColumnNames, rowColumnsOf } from './row-columns'
 import type { SchemaModel } from './schema-structure'
 import { type FieldType, parseTypeString } from './type-string'
 
@@ -230,7 +231,9 @@ export function emitModel(bundle: ComponentBundle, schema: SchemaModel): Generat
  * each of its fields: the replica's write path and projector read the kinds, and a write of
  * the server's own names only the fields listed. A field annotated `-- @readonly` carries
  * `readonly: true`: a device sets it only when it creates the record, and the gateway refuses a
- * batch that changes it.
+ * batch that changes it. A table delivered by rows (`-- @read`) also carries its read rule and
+ * where it keeps its version, its stamps and its texts' documents, and those columns are none of
+ * its fields.
  */
 export function emitReplicaSchema(schema: SchemaModel): string {
   const tables = Object.entries(schema.tables)
@@ -238,8 +241,15 @@ export function emitReplicaSchema(schema: SchemaModel): string {
     .sort(([left], [right]) => (left < right ? -1 : 1))
     .map(([name, table]) => {
       const fields: Record<string, object> = {}
+      const rows =
+        table.read && table.idPrefix ? rowColumnsOf(table.idPrefix, table.crdt) : undefined
+      const rowColumns = rows ? rowColumnNames(rows) : new Set<string>()
 
       for (const [field, type] of Object.entries(table.fields)) {
+        if (rowColumns.has(field)) {
+          continue
+        }
+
         const inner = type.kind === 'option' ? type.inner : type
         const crdt = table.crdt?.[field]
 
@@ -262,6 +272,7 @@ export function emitReplicaSchema(schema: SchemaModel): string {
         region: table.region,
         fields,
         ...(table.serverOwned ? { serverOwned: table.serverOwned } : {}),
+        ...(table.read && rows ? { read: table.read, rows } : {}),
         ...table.abilities,
       })},`
     })

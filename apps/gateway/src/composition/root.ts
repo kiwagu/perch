@@ -16,7 +16,7 @@ import { readSchema } from '@workspace/data/schema-files'
 import { replicaSchema } from '@workspace/database/replica-schema'
 import { createLogger } from '@workspace/logger'
 import type { Clock, ReplicaSchema } from '@workspace/replica'
-import { RegionHub } from '@workspace/replica/server'
+import { RegionHub, type RowHub } from '@workspace/replica/server'
 
 import { AccountDeletions, EmailChanges, ResetLinks } from '../auth/account-links'
 import { AccountMails } from '../auth/account-mails'
@@ -47,10 +47,13 @@ import { ConnectionRegistry } from '../sync/connections'
 import { AccountDeparture } from '../tenants/account-departure'
 import { InvitationMails, invitationLink, PendingInvitations } from '../tenants/invitations'
 import { InvitedLanguage } from '../tenants/invited-language'
+import { MembershipRows } from '../tenants/membership-rows'
 import { organisationLocale } from '../tenants/organisation-locale'
-import { Organisations } from '../tenants/organisations'
+import { MembershipRowAuthority, MembershipTurns, Organisations } from '../tenants/organisations'
 import { regionDatabases } from '../tenants/region-databases'
 import { TenantDatabases } from '../tenants/tenant-databases'
+
+import { rowHubOf } from './row-hub'
 
 export interface GatewayRoot {
   /**
@@ -115,6 +118,12 @@ export interface GatewayRoot {
    * organisation's database.
    */
   readonly hub: RegionHub
+  /**
+   * The row hub: it delivers each device of an organisation's member the rows of the tables read
+   * by rows that the member may read, and judges the device's commands, in the organisation's
+   * turn of memberships.
+   */
+  readonly rows: RowHub
   /** Which tables replicate, and who may write what in them. */
   readonly schema: ReplicaSchema
   /**
@@ -169,6 +178,15 @@ export interface GatewayRootOptions {
    */
   readonly publicUrl: string
   readonly clock: Clock
+  /** The schema of the organisations' databases and of what replicates; the generated one by default. */
+  readonly schema?: GatewaySchema
+}
+
+/** What an organisation's database is defined by, and which of its tables replicate and how. */
+export interface GatewaySchema {
+  /** The SurrealQL that defines an organisation's database. */
+  readonly tenant: string
+  readonly replica: ReplicaSchema
 }
 
 export function createGatewayRoot(
@@ -182,7 +200,7 @@ export function createGatewayRoot(
   const credentials = options.credentials
     ? { credentials: { ...options.credentials, namespace: NAMESPACE } }
     : {}
-  const tenantSchema = readSchema('tenant')
+  const schema = options.schema ?? { tenant: readSchema('tenant'), replica: replicaSchema }
 
   return openLocalDb({
     engines: options.engines,
@@ -199,7 +217,7 @@ export function createGatewayRoot(
           url: options.url,
           namespace: NAMESPACE,
           database: tenantDatabase(key),
-          schema: tenantSchema,
+          schema: schema.tenant,
           ...credentials,
         }),
       clock: options.clock,
@@ -207,10 +225,22 @@ export function createGatewayRoot(
     })
     const hub = new RegionHub({
       databases: regionDatabases(local, databases),
-      schema: replicaSchema,
+      schema: schema.replica,
       clock: options.clock,
       onError: (error) => hubLog.error({ code: error.code }, error.message),
     })
+    // The order of the changes of memberships, which the row hub's steps take their turns in too.
+    const turns = new MembershipTurns()
+    const rowAuthority = new MembershipRowAuthority({ directory: local, turns })
+    const rows = rowHubOf({
+      directory: local,
+      databases,
+      authority: rowAuthority,
+      schema: schema.replica,
+      clock: options.clock,
+    })
+    // The row hub's steps a change of memberships takes, reading the organisation it holds.
+    const membershipRows = new MembershipRows(rows, (tenantId) => rowAuthority.readsOf(tenantId))
     // The code and the gateway's own message, never the cause: a socket's text may hold anything.
     const connections = new ConnectionRegistry({
       onFailure: (error) => connectionsLog.error({ code: error.code }, error.message),
@@ -235,6 +265,8 @@ export function createGatewayRoot(
       revoke: (identity, region) => connections.revoke(identity, region),
       rerole: (identity, region, role) => connections.rerole(identity, region, role),
       hub,
+      turns,
+      rows: membershipRows,
       invitations: {
         pending: new PendingInvitations({
           directory: local,
@@ -249,7 +281,12 @@ export function createGatewayRoot(
 
     organisations.onChange((identity, memberships) => connections.tell(identity, memberships))
 
-    const departure = new AccountDeparture({ directory: local, databases, hub })
+    const departure = new AccountDeparture({
+      directory: local,
+      databases,
+      hub,
+      rows: membershipRows,
+    })
 
     // One account's work, one turn at a time: the auth mount's, the profile's email's and the
     // operators' console's.
@@ -313,7 +350,8 @@ export function createGatewayRoot(
       organisations,
       databases,
       hub,
-      schema: replicaSchema,
+      rows,
+      schema: schema.replica,
       connections,
       local,
       limits: new RequestLimits({ clock: options.clock }),
@@ -333,6 +371,7 @@ export function createGatewayRoot(
         // closes.
         await organisations.close()
         await mailQueue.drained()
+        rows.close()
         await hub.close()
         await databases.close()
         await local.close()

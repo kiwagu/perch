@@ -37,6 +37,7 @@ const bob = {
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const worlds: TestWorld[] = []
@@ -163,7 +164,7 @@ describe("the start's open of the saved identity's space", () => {
     const restoring = session.restore()
     // The adopter is taken before the request, while the space opens; the answer comes before it is open.
     const adopt = session.membershipAdopter()
-    const adopted = adopt(acme)
+    const adopted = adopt({ memberships: [acme], revision: 1 })
 
     open()
 

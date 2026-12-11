@@ -8,14 +8,24 @@ import {
   decodeMessage,
   encodeMessage,
   type Membership,
+  type MembershipList,
   PROTOCOL_VERSION,
   type ServerMessage,
   serverMessage,
 } from '../../protocol'
+import {
+  decodeRowMessage,
+  encodeRowMessage,
+  type RowClientMessage,
+  type RowServerMessage,
+  rowClientMessage,
+  rowServerMessage,
+} from '../../rows'
 import { manualClock } from '../../testing'
 
 import type { DeviceCredentials } from './port'
-import { type DeviceNetwork, WebSocketTransport } from './web-socket'
+import type { DeviceNetwork } from './socket-options'
+import { WebSocketTransport } from './web-socket'
 
 /** A socket the test opens, feeds and closes by hand; it keeps what the transport sent. */
 class FakeSocket extends EventTarget {
@@ -26,8 +36,17 @@ class FakeSocket extends EventTarget {
     super()
   }
 
+  /** Every text sent, a row message's included. */
+  readonly texts: string[] = []
+
   send(text: string): void {
-    this.sent.push(decodeMessage(clientMessage, text)._unsafeUnwrap())
+    this.texts.push(text)
+
+    const decoded = decodeMessage(clientMessage, text)
+
+    if (decoded.isOk()) {
+      this.sent.push(decoded.value)
+    }
   }
 
   close(code?: number): void {
@@ -58,12 +77,14 @@ const welcome: ServerMessage = {
   identity: 'idn_a',
   regions: [],
   memberships: [],
+  revision: 0,
   roles: [],
   time: 0,
 }
 
 const acme: Membership = {
   tenant: { id: 'tnt_a', key: 'acme', name: 'Acme' },
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_a' },
   role: CONTRACT_ROLES.member,
 }
 
@@ -99,7 +120,7 @@ function harness(
   const sockets: FakeSocket[] = []
   const events: string[] = []
   const received: ServerMessage[] = []
-  const memberships: Array<readonly Membership[]> = []
+  const memberships: MembershipList[] = []
   const transport = new WebSocketTransport({
     url: 'wss://gateway.example.test/sync',
     credentials,
@@ -210,6 +231,45 @@ describe('WebSocket transport', () => {
     expect(socket().sent).toEqual([
       { type: 'hello', protocol: PROTOCOL_VERSION, token: 'other-token', device: 'device-1' },
     ])
+  })
+
+  it('sends a row message once welcomed, and hands a received one to the row listeners alone', () => {
+    const { transport, socket, received } = harness(noDraw)
+    const rows: RowServerMessage[] = []
+    const subscribe: RowClientMessage = {
+      type: 'rows-subscribe',
+      region: 'tenant:acme',
+      generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_a' },
+      sub: 'sub-1',
+      inventory: [],
+    }
+    const ack: RowServerMessage = {
+      type: 'row-ack',
+      region: 'tenant:acme',
+      generation: subscribe.generation,
+      sub: 'sub-1',
+      cid: 'cmd-1',
+      outcome: 'written',
+    }
+
+    transport.onRowMessage((message) => rows.push(message))
+    transport.start()
+    socket().open()
+
+    expect(transport.sendRow(subscribe)).toBe(false)
+
+    socket().receive(welcome)
+
+    expect(transport.sendRow(subscribe)).toBe(true)
+    expect(decodeRowMessage(rowClientMessage, socket().texts.at(-1) ?? '')._unsafeUnwrap()).toEqual(
+      subscribe,
+    )
+
+    socket().receiveText(encodeRowMessage(rowServerMessage, ack))
+
+    expect(rows).toEqual([ack])
+    expect(received).toEqual([welcome])
+    expect(socket().closedWith).toBeUndefined()
   })
 
   it('reports up only after welcome', () => {
@@ -554,15 +614,18 @@ describe('WebSocket transport', () => {
 
   it("hands the welcome's memberships and a later memberships message to onMemberships", () => {
     const { transport, socket, memberships, received } = harness(noDraw)
-    const update: ServerMessage = { type: 'memberships', memberships: [] }
+    const update: ServerMessage = { type: 'memberships', memberships: [], revision: 2 }
 
     transport.start()
     socket().open()
-    socket().receive({ ...welcome, memberships: [acme] })
+    socket().receive({ ...welcome, memberships: [acme], revision: 1 })
     socket().receive(update)
 
-    expect(memberships).toEqual([[acme], []])
-    expect(received).toEqual([{ ...welcome, memberships: [acme] }, update])
+    expect(memberships).toEqual([
+      { memberships: [acme], revision: 1 },
+      { memberships: [], revision: 2 },
+    ])
+    expect(received).toEqual([{ ...welcome, memberships: [acme], revision: 1 }, update])
   })
 
   it("hands the welcome's roles to onRoles beside its memberships, before any listener hears the welcome", () => {
@@ -571,7 +634,7 @@ describe('WebSocket transport', () => {
     const transport = new WebSocketTransport({
       url: 'wss://gateway.example.test/sync',
       credentials: () => keys,
-      onMemberships: (list) => heard.push(`memberships: ${list.length}`),
+      onMemberships: (list) => heard.push(`memberships: ${list.memberships.length}`),
       onRoles: (roles) => heard.push(`roles: ${roles.join(',')}`),
       onEnded: () => {},
       clock: manualClock(),
@@ -593,7 +656,7 @@ describe('WebSocket transport', () => {
     socket.open()
     socket.receive({ ...welcome, memberships: [acme], roles: [CONTRACT_ROLES.operator] })
     // A memberships message changes no roles: only a welcome carries them.
-    socket.receive({ type: 'memberships', memberships: [] })
+    socket.receive({ type: 'memberships', memberships: [], revision: 1 })
 
     expect(heard).toEqual([
       'memberships: 1',

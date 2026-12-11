@@ -16,6 +16,7 @@ import {
   type Close,
   heldQueries,
   isAdmission,
+  liveSession,
   mountedOnRealAuth,
   PASSWORD,
   postTo,
@@ -277,6 +278,12 @@ async function consoleOver(mounted: Mounted) {
 
         return mounted.registry.close(identity, device, code)
       },
+      mark: () => mounted.registry.mark(),
+      closeEnded: (identity, mark, sessions, code) => {
+        closes.push([identity, sessions, code])
+
+        return mounted.registry.closeEnded(identity, mark, sessions, code)
+      },
     },
     turns: mounted.turns,
     onFailure: (error) => failures.push(error),
@@ -353,7 +360,12 @@ describe("the ban's boundary, against a sign-in held at its admission", () => {
 
     const answer = await signingIn
     const { token } = z.object({ token: z.string().min(1) }).parse(await answer?.json())
-    const phone = welcomed(mounted.registry, ann.identity, 'phone')
+    const phone = welcomed(
+      mounted.registry,
+      ann.identity,
+      'phone',
+      await liveSession(mounted.sessions, token),
+    )
 
     expect(answer?.status).toBe(200)
     expect((await mounted.sessions.read(token)).kind).toBe('session')

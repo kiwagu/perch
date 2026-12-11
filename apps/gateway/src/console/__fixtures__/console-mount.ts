@@ -116,7 +116,7 @@ export async function consoleOnMount(options: ConsoleMountOptions = {}) {
     limits: deps.limits,
     departure: deps.departure,
     teardown: teardown?.(deps.teardown) ?? deps.teardown,
-    connections: connections?.(deps.connections) ?? deps.connections,
+    connections: connections?.(mounted.connections) ?? mounted.connections,
     turns: deps.accounts,
     onFailure: (error) => consoleFailures.push(error),
   })

@@ -14,6 +14,9 @@ import { DELETE_GRACE_MS, SpaceDeletion } from './space-deletion'
 const ann = { id: identityIdFactory.create(), email: 'ann@example.test' }
 const bob = { id: identityIdFactory.create(), email: 'bob@example.test' }
 
+/** The generation the counted databases of these tests hold. */
+const generation = { at: '2026-12-09T10:00:00Z', id: 'mbr_kept' }
+
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /** The sign-in an ended session came after, on a browser where nobody signed in yet. */
@@ -49,7 +52,17 @@ function harness(
   const counted = new Map<IdentityId, string[]>()
   const inventory = (identity: IdentityId): TenantDatabaseInventory => ({
     keys: () => counted.get(identity) ?? [],
-    add: (keys) => counted.set(identity, [...(counted.get(identity) ?? []), ...keys]),
+    generationOf: () => undefined,
+    add: (memberships) =>
+      counted.set(identity, [
+        ...(counted.get(identity) ?? []),
+        ...memberships.map(({ tenant }) => tenant.key),
+      ]),
+    record: (key) => {
+      if (!(counted.get(identity) ?? []).includes(key)) {
+        counted.set(identity, [...(counted.get(identity) ?? []), key])
+      }
+    },
     drop: (keys) =>
       counted.set(
         identity,
@@ -170,7 +183,9 @@ describe('SpaceDeletion', () => {
       deleteTenantLocal: () => okAsync(undefined),
       inventory: () => ({
         keys: () => [],
+        generationOf: () => undefined,
         add: () => {},
+        record: () => {},
         drop: () => {},
         savedMemberships: () => [],
       }),
@@ -244,7 +259,7 @@ describe('SpaceDeletion', () => {
   it('keeps listed an identity whose space destroyed itself but left an organisation database counted', async () => {
     const { storage, deletion, inventory } = harness()
 
-    inventory(ann.id).add(['acme'])
+    inventory(ann.id).record('acme', generation)
 
     const answer = await deletion.destroy(spaceOf(ann, Promise.resolve()), ENDED)
 
@@ -295,7 +310,8 @@ describe('SpaceDeletion', () => {
 
     addLeftoverIdentity(storage, ann.id)
     addLeftoverIdentity(storage, bob.id)
-    inventory(ann.id).add(['acme', 'globex'])
+    inventory(ann.id).record('acme', generation)
+    inventory(ann.id).record('globex', generation)
     signedIn(storage, { identity: bob, token: 't' })
 
     await deletion.deleteLeftovers()

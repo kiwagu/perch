@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DataError, dataError } from '@workspace/data'
 import { tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import type { Membership } from '@workspace/replica/protocol'
+import type { Membership, MembershipList } from '@workspace/replica/protocol'
 
 import { fakeGatewayAuth, verifiedElsewhere } from '../__fixtures__/gateway-auth'
 import { fakeFetch, respond } from '../__fixtures__/gateway-fetch'
@@ -34,6 +34,7 @@ const annSignUp = { email: 'ann@example.test', password: 'Pass-word-1', name: 'A
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 /**
@@ -286,7 +287,7 @@ describe('a sign-in whose memberships cannot be read', () => {
 
     expect((await verifiedElsewhere(auth, annSignUp)).isOk()).toBe(true)
 
-    const { fetcher, sent } = fakeFetch(respond(200, { memberships: [acme] }))
+    const { fetcher, sent } = fakeFetch(respond(200, { memberships: [acme], revision: 1 }))
     const tab = await world({
       storage,
       auth,
@@ -481,13 +482,13 @@ describe('a sign-in whose space does not open', () => {
 
 describe('a sign-in that throws while it holds its token', () => {
   /** A memberships read that throws once, its text carrying the token, then answers none. */
-  function brokenOnce(broken: () => ResultAsync<readonly Membership[], DataError>) {
+  function brokenOnce(broken: () => ResultAsync<MembershipList, DataError>) {
     let calls = 0
 
     return () => {
       calls += 1
 
-      return calls === 1 ? broken() : okAsync<readonly Membership[]>([])
+      return calls === 1 ? broken() : okAsync<MembershipList>({ memberships: [], revision: 0 })
     }
   }
 
@@ -519,7 +520,7 @@ describe('a sign-in that throws while it holds its token', () => {
     [
       'a read whose promise rejects',
       () =>
-        new ResultAsync<readonly Membership[], DataError>(
+        new ResultAsync<MembershipList, DataError>(
           Promise.reject(new Error(`the read broke with ${ISSUED}`)),
         ),
     ],

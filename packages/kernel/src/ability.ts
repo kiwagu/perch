@@ -2,8 +2,9 @@
  * What a member of an organisation may do to the shared records of its region. The rules are
  * data declared next to each table (`-- @owner`, `-- @can` in the schema, emitted by the
  * modeling stage into the replica schema) and this one function reads them: the browser asks
- * it before a command, the gateway before importing a batch. Reading is not an ability:
- * whoever holds the region reads all of it.
+ * it before a command, the gateway before importing a batch. Reading is not an ability: whoever
+ * holds a region reads all of it, and who reads a row of a table delivered by rows is the
+ * member's level on it (`access-level.ts`).
  */
 
 import { CONTRACT_ROLES } from './contract-terms.gen'

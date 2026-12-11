@@ -26,6 +26,7 @@ const SIGN_INS_KEY = 'perch.session.sign-ins'
 const membership = (key: string): Membership => ({
   tenant: { id: tenantIdFactory.create(), key, name: key },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${key}` },
 })
 
 const ann = {
@@ -62,7 +63,10 @@ describe('the saved session, written by tabs that hear each other late', () => {
 
     const bobSession = signedIn(signingIn, bob)
 
-    saveMemberships(stale, annSession, [membership('ann-co'), membership('ann-new')])
+    saveMemberships(stale, annSession, {
+      memberships: [membership('ann-co'), membership('ann-new')],
+      revision: 1,
+    })
     browser.deliver()
 
     expect(savedMemberships(signingIn, bobSession)).toEqual(bob.memberships)
@@ -231,7 +235,11 @@ describe("a sign-in's save that broke before the pointer", () => {
       signedInKeyOf(signIn),
       JSON.stringify({ identity: ann.identity.id, email: ann.identity.email, token: ann.token }),
     )
-    saveMemberships(storage, { signIn, identity: ann.identity.id }, ann.memberships)
+    saveMemberships(
+      storage,
+      { signIn, identity: ann.identity.id },
+      { memberships: [...ann.memberships], revision: 0 },
+    )
     forgetSignIn(storage, signIn)
 
     expect(storage.get(signedInKeyOf(signIn))).toBeUndefined()

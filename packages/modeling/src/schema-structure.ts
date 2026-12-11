@@ -8,6 +8,7 @@ import type { TableAbilities } from '@workspace/kernel'
 
 import { annotatedReadRule, type ReadRule } from './read-rule'
 import { annotatedReadonlyFields } from './readonly-fields'
+import { rowColumnsOf, rowColumnsProblems } from './row-columns'
 import { type ParamInfo, schemaParams } from './schema-params'
 import { annotatedServerOwned, type ServerOwnedTable } from './server-owned-table'
 import { parseAbilities } from './table-abilities'
@@ -269,6 +270,11 @@ export function parseStructure(info: StructureInfo, schemaText: string): SchemaR
       problems,
     )
     const defaults = fieldDefaults(rawFields)
+    const rows = read && idPrefix ? rowColumnsOf(idPrefix, crdt) : undefined
+
+    if (rows) {
+      problems.push(...rowColumnsProblems(name, rows, rawFields))
+    }
 
     tables[name] = {
       fields: buildFields(rawFields),

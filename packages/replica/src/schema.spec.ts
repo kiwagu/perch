@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { fieldOf, type ReplicaSchema, serverOwnedOf, tablesOf } from './schema'
+import { memoSchema } from './__fixtures__/row-memo'
+import {
+  fieldOf,
+  isRowTable,
+  type ReplicaSchema,
+  rowTablesOf,
+  serverOwnedOf,
+  tablesOf,
+} from './schema'
 
 const schema: ReplicaSchema = {
   profile: {
@@ -11,6 +19,16 @@ const schema: ReplicaSchema = {
 }
 
 describe('replica schema', () => {
+  it('tells the tables delivered by rows from the region tables of a region', () => {
+    expect(tablesOf(memoSchema, 'tenant')).toEqual(['organisation_settings'])
+    expect(rowTablesOf(memoSchema, 'tenant')).toEqual(['memo'])
+    expect(tablesOf(memoSchema, 'private')).toEqual(['profile'])
+    expect(rowTablesOf(memoSchema, 'private')).toEqual([])
+    expect(isRowTable(memoSchema, 'memo')).toBe(true)
+    expect(isRowTable(memoSchema, 'profile')).toBe(false)
+    expect(isRowTable(memoSchema, 'constructor')).toBe(false)
+  })
+
   it('finds a field of a replicated table', () => {
     expect(fieldOf(schema, 'profile', 'identity')).toEqual({ kind: 'record', table: 'identity' })
     expect(fieldOf(schema, 'profile', 'name')).toEqual({ kind: 'plain' })

@@ -30,7 +30,7 @@ export function membershipHandlers(
 
   const list: Handler = async (identity) =>
     (await organisations.membershipsOf(identity)).match(
-      (memberships) => Response.json({ memberships }),
+      (list) => Response.json(list),
       errorResponse,
     )
 
@@ -56,7 +56,7 @@ export function membershipHandlers(
 
     // The identity goes last: it is the one whose session the token holds, whatever the body holds.
     return (await organisations.create({ ...organisation.value, identity })).match(
-      (membership) => Response.json({ membership }, { status: 201 }),
+      (joined) => Response.json(joined, { status: 201 }),
       callerErrorAnswer(options.onFailure),
     )
   }

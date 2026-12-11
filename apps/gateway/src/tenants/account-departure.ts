@@ -15,6 +15,7 @@ import { tenantRole } from '@workspace/replica/protocol'
 import type { RegionHub } from '@workspace/replica/server'
 import { z } from '@workspace/zod'
 
+import type { MembershipRows } from './membership-rows'
 import { reading, writing } from './organisation-rows'
 import departingMembershipsStatement from './surql/departing-memberships.surql'
 import membershipRemoveStatement from './surql/membership-remove.surql'
@@ -79,6 +80,11 @@ export interface AccountDepartureOptions {
   readonly databases: Pick<TenantDatabases, 'acquire' | 'evict'>
   /** The region hub, which lets go of the region of an organisation that goes whole. */
   readonly hub: Pick<RegionHub, 'retire'>
+  /**
+   * The row hub's steps: the identity's row subscriptions to an organisation it leaves are fenced
+   * and brought in step in the organisation's turn, and those to one that goes whole retired.
+   */
+  readonly rows: MembershipRows
 }
 
 /**
@@ -98,8 +104,10 @@ export class AccountDeparture {
   readonly #members: TenantMembers
   readonly #databases: Pick<TenantDatabases, 'evict'>
   readonly #hub: Pick<RegionHub, 'retire'>
+  readonly #rows: MembershipRows
 
   constructor(options: AccountDepartureOptions) {
+    this.#rows = options.rows
     this.#directory = options.directory
     this.#members = new TenantMembers(options.databases)
     this.#databases = options.databases
@@ -182,6 +190,8 @@ export class AccountDeparture {
    * Then its database, its memberships and its directory row go, and the cached connection.
    */
   #removeTenant(row: DepartingMembership): ResultAsync<void, DataError> {
+    this.#rows.retire(row.key)
+
     return this.#hub
       .retire(tenantRegionId(row.key))
       .andThen(() =>
@@ -203,16 +213,18 @@ export class AccountDeparture {
    * membership is what a run again finds, so it goes last.
    */
   #leaveTenant(identity: IdentityId, row: DepartingMembership): ResultAsync<void, DataError> {
-    return this.#members.remove(row.key, identity).andThen(() =>
-      writing(
-        this.#directory.db
-          .query(membershipRemoveStatement, {
-            identity: recordId('identity', identity),
-            tenant: recordId('tenant', row.tenant),
-          })
-          .retry(),
-        `could not remove the membership of ${identity} in ${row.key}`,
-      ).map(() => undefined),
+    return this.#rows.around({ id: row.tenant, key: row.key }, identity, () =>
+      this.#members.remove(row.key, identity).andThen(() =>
+        writing(
+          this.#directory.db
+            .query(membershipRemoveStatement, {
+              identity: recordId('identity', identity),
+              tenant: recordId('tenant', row.tenant),
+            })
+            .retry(),
+          `could not remove the membership of ${identity} in ${row.key}`,
+        ).map(() => undefined),
+      ),
     )
   }
 }

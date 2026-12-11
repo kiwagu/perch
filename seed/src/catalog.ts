@@ -32,6 +32,8 @@ const OrganisationPreset = z.strictObject({
   admin: z.string(),
   /** The account refs the administrator invites. */
   members: z.array(z.string()),
+  /** The text of the note the administrator writes into it, once, before inviting anyone. */
+  note: z.string().trim().min(1).max(CONTRACT_VALUES['note.text'].maxLength).optional(),
 })
 
 const Catalog = z.strictObject({
@@ -56,7 +58,16 @@ export const catalog: Catalog = {
     },
     { ref: 'beto', name: 'Beto Ejemplo', bio: 'Cuenta de ejemplo de la semilla.', locale: 'es' },
   ],
-  organisations: [{ ref: 'acme', key: 'acme', name: 'Acme Corp', admin: 'ann', members: ['beto'] }],
+  organisations: [
+    {
+      ref: 'acme',
+      key: 'acme',
+      name: 'Acme Corp',
+      admin: 'ann',
+      members: ['beto'],
+      note: 'Welcome to Acme Corp.',
+    },
+  ],
 }
 
 /** `demo`: the same address every run. `fresh`: a new address for each run id. */

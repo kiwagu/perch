@@ -1,19 +1,22 @@
 /**
- * The adoption of a membership the gateway answers this tab (an organisation created, an
- * invitation accepted) into the space that asked for it. The adopter is taken before the request
+ * The adoption of the list of memberships the gateway answers this tab with (an organisation
+ * created, an invitation accepted) into the space that asked for it. The adopter is taken before the request
  * and bound to the space open then, or to the space the start's open produces, or to nothing;
  * at the answer it adopts nothing when that space is no longer the open one, is signing out or
  * is closing: the gateway tells the membership over the channel to whichever space is open then.
  */
 
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipList } from '@workspace/replica/protocol'
 
 import type { OpenSpace } from './open-space'
 import type { SessionOrganisations } from './organisations'
 import type { SessionState } from './state'
 
-/** Adopts `joined`, the gateway's answer, into the space the adopter was taken for; resolves once that space followed its list. */
-export type MembershipAdopter = (joined: Membership) => Promise<void>
+/**
+ * Adopts `list`, the gateway's answer, into the space the adopter was taken for, as
+ * `SessionOrganisations.adopt` takes a list; resolves once that space followed its list.
+ */
+export type MembershipAdopter = (list: MembershipList) => Promise<void>
 
 export interface MembershipAdoptionOptions {
   readonly host: SessionState
@@ -39,13 +42,13 @@ export class MembershipAdoption {
     const open = host.open()
 
     if (open) {
-      return (joined) => this.#into(open, joined)
+      return (list) => this.#into(open, list)
     }
 
     const opening = host.opening()
 
     if (opening) {
-      return (joined) =>
+      return (list) =>
         opening.settled.then(() => {
           const produced = opening.produced()
 
@@ -53,7 +56,7 @@ export class MembershipAdoption {
           // another account in meanwhile, whose space it opened instead. Nothing was asked in
           // that account's name.
           return produced && produced.space.identity.id === opening.user.id
-            ? this.#into(produced, joined)
+            ? this.#into(produced, list)
             : undefined
         })
     }
@@ -61,14 +64,14 @@ export class MembershipAdoption {
     return () => Promise.resolve()
   }
 
-  /** Adopts `joined` into `open` while it is still the session's space, live and not signing out. */
-  #into(open: OpenSpace, joined: Membership): Promise<void> {
+  /** Adopts `list` into `open` while it is still the session's space, live and not signing out. */
+  #into(open: OpenSpace, list: MembershipList): Promise<void> {
     const { host, organisations, signingOut } = this.#options
 
     if (host.open() !== open || host.isClosed() || !open.status.live || signingOut(open)) {
       return Promise.resolve()
     }
 
-    return organisations.adopt(open, joined)
+    return organisations.adopt(open, list)
   }
 }

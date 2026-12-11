@@ -8,7 +8,12 @@
  */
 
 import { idSchemas } from '@workspace/ids'
-import { type Membership, membership } from '@workspace/replica/protocol'
+import {
+  type Membership,
+  type MembershipList,
+  membership,
+  membershipRevision,
+} from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
 
 import type { KeyValueStorage } from './key-value'
@@ -34,41 +39,59 @@ const tenantKeyOf = (signIn: SignInId): string => `${TENANT_KEY_PREFIX}${signIn}
 const savedMembershipsSchema = z.object({
   identity: idSchemas.identity.schema,
   memberships: z.array(membership),
+  revision: membershipRevision,
 })
 
-/** Keeps the organisations the identity of `owner` belongs to, as the gateway last told this device. */
+/**
+ * Keeps the organisations the identity of `owner` belongs to, as the gateway last told this
+ * device, with the revision of that list.
+ */
 export function saveMemberships(
   storage: KeyValueStorage,
   owner: SignInOwner,
-  memberships: readonly Membership[],
+  list: MembershipList,
 ): void {
   storage.set(
     membershipsKeyOf(owner.signIn),
-    JSON.stringify({ identity: owner.identity, memberships }),
+    JSON.stringify({
+      identity: owner.identity,
+      memberships: list.memberships,
+      revision: list.revision,
+    }),
   )
 }
 
 /**
- * The memberships kept for the sign-in of `owner`; none when they were kept for another identity
- * or do not parse.
+ * The list of memberships kept for the sign-in of `owner`, with its revision; none when none is
+ * kept, or it was kept for another identity, or it does not parse.
  */
-export function savedMemberships(
+export function savedMembershipList(
   storage: KeyValueStorage,
   owner: SignInOwner,
-): readonly Membership[] {
+): MembershipList | undefined {
   const text = storage.get(membershipsKeyOf(owner.signIn))
 
   if (text === undefined) {
-    return []
+    return undefined
   }
 
   try {
     const parsed = savedMembershipsSchema.safeParse(JSON.parse(text))
 
-    return parsed.success && parsed.data.identity === owner.identity ? parsed.data.memberships : []
+    return parsed.success && parsed.data.identity === owner.identity
+      ? { memberships: parsed.data.memberships, revision: parsed.data.revision }
+      : undefined
   } catch {
-    return []
+    return undefined
   }
+}
+
+/** The memberships kept for the sign-in of `owner`; none when `savedMembershipList` has none. */
+export function savedMemberships(
+  storage: KeyValueStorage,
+  owner: SignInOwner,
+): readonly Membership[] {
+  return savedMembershipList(storage, owner)?.memberships ?? []
 }
 
 /** Keeps the key of the organisation chosen on this browser during sign-in `signIn`. */

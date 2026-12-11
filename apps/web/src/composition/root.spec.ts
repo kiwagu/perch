@@ -91,8 +91,9 @@ describe('createAppRoot', () => {
     const acme: Membership = {
       tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
       role: CONTRACT_ROLES.member,
+      generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_x' },
     }
-    const gateway = fakeFetch(respond(200, { membership: acme }))
+    const gateway = fakeFetch(respond(200, { membership: acme, memberships: [acme], revision: 1 }))
 
     signedIn(storage, ann)
 
@@ -195,7 +196,7 @@ describe('createAppRoot', () => {
     let deps: BearerDeps | undefined
     let devicesDeps: BearerDeps | undefined
     // The verification reads the memberships through the organisation route.
-    const organisationsFetch = fakeFetch(respond(200, { memberships: [] }))
+    const organisationsFetch = fakeFetch(respond(200, { memberships: [], revision: 0 }))
     const { result } = await boot(storage, [], [], {
       gatewayAuth: auth,
       deviceLabel: 'Safari on iPhone',

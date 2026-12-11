@@ -39,11 +39,10 @@ probes and compacts there through the region hub, the server's copy of the repli
 answers it and sends each accepted batch to the region's other devices. The hub keeps a private
 region in the directory and a tenant region in its organisation's database, and names them so
 (`src/tenants/region-databases.ts`, `databaseOf`: `directory`, `t_<key>`), and checks each batch against the device's identity: a
-note names its own member as its author, and nobody changes the author of a note. Each
+record names its own member as its owner, and nobody changes the owner of a record. Each
 subscription carries the device's ability, built from its membership's role and the replica
-schema (`defineAbilityFor`, the owner's everything in its private region): a member edits and
-deletes only its own notes, an admin any, and the hub rejects any other write as
-`forbidden-action`. A change of role applies to a device's pushes at once, by two paths. Right
+schema (`defineAbilityFor`, the owner's everything in its private region), and the hub rejects
+a write the role's rules forbid as `forbidden-action`. A change of role applies to a device's pushes at once, by two paths. Right
 after a role change's directory write, `Organisations` has the registry re-judge the identity's
 open connections in that organisation's region (`ConnectionRegistry.rerole`, as a removal revokes
 it): each connection builds the actor again from the role, without reading anything, keeps it in
@@ -62,6 +61,16 @@ from then on that names such a region closes the socket with 4403, and the hub s
 more there), and is sent a `memberships` message; it subscribes to a new organisation's region
 itself. A change told while a connection's hello is under way (memberships, a revocation or a
 re-judging of a role) applies right after its welcome, in the order it was told.
+A table the model gives a read rule (the organisation's notes) goes by rows, not by a region,
+on the same socket: a row message is decoded first and handed to the connection's `DeviceRows`
+(`sync-connection/rows.ts`), never to the region path, and a row message before the welcome
+closes the socket with 4400. The row hub (`@workspace/replica/server`, built in
+`composition/row-hub.ts`) answers each subscription with the rows its member may read, judges
+each command by the member's role in the organisation's turn, and sends each write to the
+other subscriptions; a step that fails to read or write closes the connection as a failed
+server (1011), and the device subscribes again and replays what it had not seen acknowledged.
+The membership paths keep the row subscriptions in step in the organisation's turn
+(`src/tenants/membership-rows.ts`).
 Text the protocol refuses (4400, a hello of an earlier protocol or one that names no device
 included), a token that reads no session of the device (4401), a region the device may not name
 (4403) and a hello that did not come within 10 seconds (4408, after which the device connects
@@ -74,12 +83,22 @@ the device's epoch, so a hello of the device that read the session before it end
 its registration (4001). A session that cannot be ended is logged with the identity and the
 error's code, nothing is closed through the registry, and the socket closes with 1011 (`revoke
 failed`) instead; the device sends its sign-out again through the route. A device signed out from another device is closed with 4001 at once, whatever
-it is doing, also while its hello is under way: the registry knows each connection's identity
-and device (`ConnectionRegistry.close(identity, device, code)`, every device of the identity
-when none is named), and each close moves the registry's revocation epoch, recorded against
-what it names. A hello reads the epoch before it reads its session, and registers with it: a
-close of the device or of its identity that lands meanwhile refuses the registration (4001), and
-one before is seen by the read, since the routes end the session before they close the sockets.
+it is doing, also while its hello is under way: the registry knows each connection's identity,
+device and session (`ConnectionRegistry.close(identity, device, code)`, every device of the
+identity when none is named; `ConnectionRegistry.closeEnded(identity, mark, sessions, code)`,
+what an ending of the identity's sessions must close), and each close moves the registry's
+revocation epoch, recorded against what it names. A hello reads the epoch before it reads its
+session, and registers with it: a close of the device, of its session or of its identity that
+lands meanwhile refuses the registration (4001), and one before is seen by the read, since the
+routes end the session before they close the sockets. A sign-out everywhere, the account's own or
+an operator's, and an operator's reset of the second factor are actions that end an account's
+sessions: each takes a mark of the registry right before its ending (`ConnectionRegistry.mark`)
+and closes, as revoked, every socket the account held when the action began and every socket of a
+session it ended, a socket whose session had ended earlier among the first; a session admitted
+after the action's commit keeps its sockets. A device signed in once the ending committed, which
+takes no turn of the account, keeps its socket whether its hello registered before the close or
+reads the epoch before it and registers after: its token reached it only once it was admitted, so
+its hello read the epoch after the mark.
 A device whose session a change of the account's password ended (a reset link, which ends every
 session of the account, or a change on another device, which ends every other one) is closed the
 same way with 4002 (`CLOSE.passwordChanged`, `signed out because the password changed`), so it can
@@ -109,9 +128,9 @@ reaches its logs.
   also exports `SocketLike`, `SyncConnectionDeps`, `SUPERSEDED` (1000, the close of a socket
   another connection or a new session of the device took over) and `REASON` (the fixed text each
   close gives as its reason, which the smoke checks).
-- `ConnectionRegistry` (`connections.ts`): the open connections by identity and device; it
-  closes them, tells them their identity's memberships, takes regions from them and re-judges the
-  role they push as in a region.
+- `ConnectionRegistry` (`connections.ts`): the open connections by identity, device and session;
+  it closes them (by device, by session, or every one of an identity), tells them their identity's
+  memberships, takes regions from them and re-judges the role they push as in a region.
 - Messages: the replica's sync protocol (`@workspace/replica/protocol`), at protocol 9.
 
 ## Commands
