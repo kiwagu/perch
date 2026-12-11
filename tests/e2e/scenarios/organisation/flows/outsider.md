@@ -3,7 +3,7 @@ tags:
   - full
 devices:
   A: admin
-  C: identity
+  C: admin
 data:
   Organisation key: generate
   Organisation name: generate
@@ -18,7 +18,7 @@ Where: [screen:organisation] on device A (user A) and [screen:organisation] on d
 ## Scenario: An account that was not invited sees no organisation and no notes
 
 ### Steps
-1. On device A, sign up as user A, open the link of its [mail:sign-up], open [screen:organisation], create the organisation with [organisation.create.submit-button] and add the note by A with [organisation.notes.add-button]
+1. On device A, sign up as user A, open the link of its [mail:sign-up], open [screen:organisation], create the organisation with [organisation.create.submit-button], add the note by A with [organisation.notes.add-button] and publish it with [organisation.notes.publish-button]
 2. On device C, sign up as user C, open the link of its [mail:sign-up] and open [screen:organisation]
 3. On device C, create C's own organisation with [organisation.create.submit-button]
 

@@ -247,7 +247,7 @@ code tells the user; when an action answers with it is the action's condition in
 | `forbidden` | `organisation.notes.error`, `organisation.settings.error` | only the author of a note may change it; only an admin, the organisation's settings |
 | `text-required` | `organisation.notes.error` | the note is empty |
 | `text-too-long` | `organisation.notes.error` | the note is longer than its value allows |
-| `no-notes` | `organisation.notes.empty-message` | the organisation has no notes yet |
+| `no-notes` | `organisation.notes.empty-message` | the organisation has no note the member can read yet |
 | `unsent-changes` | `user.profile.sign-out-dialog` | the dialog asks whether to sign out and lose the changes this device has not sent |
 | `sign-out-everywhere` | `device.everywhere.dialog` | the dialog asks whether to sign out every device of the account, this one included |
 | `device-limit` | `user.sign-in.device-limit-dialog` | the dialog asks whether to sign in all the same and sign out the account's device seen least recently, since the account is signed in on as many devices as it may be at once |

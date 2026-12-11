@@ -26,4 +26,5 @@ Where: [screen:user.settings] on device A (user A, member) and [screen:organisat
 ### Expected result
 - Within 5 seconds of step 3 [organisation.notes.list] on device B holds the note by A and the draft by A, the draft with [organisation.notes.unpublished-badge]
 - After step 4 [user.delete-account.message] carries [code:account-deleted] on device A
+- Within 5 seconds of step 4 device B no longer shows the draft by A, and still shows the note by A without [organisation.notes.edit-button], [organisation.notes.delete-button] or [organisation.notes.unpublish-button], without a reload
 - After step 5 [organisation.members.list] on device B holds only user B's [organisation.members.item], and [organisation.notes.list] still holds the note by A, without [organisation.notes.edit-button], [organisation.notes.delete-button] or [organisation.notes.unpublish-button], and no longer the draft by A

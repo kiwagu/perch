@@ -28,6 +28,8 @@ Where: [screen:organisation] and [screen:user.settings] on device A (user A, adm
 
 ### Expected result
 - After step 4 device B shows the note by A in [organisation.notes.list] and not the draft by A
+- Within 5 seconds of step 5 device B shows the draft by A with [organisation.notes.unpublished-badge], without a reload
 - After step 6 [app-shell.toast] carries [code:role-changed] on device A, [organisation.page.role-badge] carries [value:member], and no [organisation.members.list] and no [organisation.invite.form] show
 - After step 7 [user.delete-account.message] carries [code:account-deleted] on device A
+- Within 5 seconds of step 7 device B no longer shows the draft by A, and still shows the note by A without [organisation.notes.edit-button], [organisation.notes.delete-button] or [organisation.notes.unpublish-button], without a reload
 - After step 8 device B shows [organisation.page.role-badge] carrying [value:admin], [organisation.members.list] holding only user B's [organisation.members.item], and the note by A in [organisation.notes.list] without [organisation.notes.edit-button], [organisation.notes.delete-button] or [organisation.notes.unpublish-button], and not the draft by A

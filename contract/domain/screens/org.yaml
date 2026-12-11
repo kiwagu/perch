@@ -71,7 +71,7 @@ anchors:
     roles: [ member, admin ]
   organisation.notes.empty-message:
     kind: message
-    description: Says the organisation has no notes yet.
+    description: Says the organisation has no note the member can read yet.
     roles: [ member, admin ]
     codes: [ no-notes ]
   organisation.notes.item:
@@ -90,7 +90,7 @@ anchors:
     roles: [ member, admin ]
   organisation.notes.edit-button:
     kind: button
-    description: Opens the edit form of the note in its item, on the member's own notes.
+    description: Opens the edit form of the note in its item.
     roles: [ member, admin ]
     own: true
   organisation.notes.delete-button:

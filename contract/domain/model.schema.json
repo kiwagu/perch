@@ -192,7 +192,7 @@
             "changes": []
           },
           "setNoteVisibility": {
-            "description": "Publishes the note to the organisation, or makes it private to its author again.",
+            "description": "Publishes the note to the organisation, or makes it private to its author and the admins again.",
             "params": { "id": "$id", "visibility": "visibility" },
             "changes": []
           }
