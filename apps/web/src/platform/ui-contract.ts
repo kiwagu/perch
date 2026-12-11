@@ -6,6 +6,7 @@
 
 import {
   ANCHOR_ATTRIBUTES,
+  ENTRY_KINDS,
   kindOf,
   type RenderedAnchor,
   type RenderedPage,
@@ -92,6 +93,28 @@ export function renderedAnchors(
       renderedAnchor(element, element.getAttribute(ANCHOR_ATTRIBUTES.anchor) ?? ''),
     ),
   }
+}
+
+/**
+ * The rows on the page, as one text that stays the same while they do: each anchored element that
+ * is an entry (`item`, `row`), carries a `data-id` or carries row facts, by its anchor, its
+ * `data-id` and its facts, in document order. An entry that comes or goes, or a fact that changes,
+ * changes it; anything else on the page does not.
+ */
+export function renderedRows(document: Document): string {
+  const rows = Array.from(document.querySelectorAll(`[${ANCHOR_ATTRIBUTES.anchor}]`)).flatMap(
+    (element) => {
+      const anchor = element.getAttribute(ANCHOR_ATTRIBUTES.anchor) ?? ''
+      const dataId = element.getAttribute(ANCHOR_ATTRIBUTES.id)
+      const row = rowOf(element)
+
+      return ENTRY_KINDS.has(kindOf(anchor)) || dataId !== null || row !== undefined
+        ? [[anchor, dataId ?? '', row ?? {}]]
+        : []
+    },
+  )
+
+  return JSON.stringify(rows)
 }
 
 /** Installs `window.__perch.ui`; each call of `anchors()` reads the page as it is then. */

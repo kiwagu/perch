@@ -11,14 +11,16 @@ import { useEffect, useRef } from 'react'
 import type { StateValue } from 'xstate'
 
 import {
+  ANCHOR_ATTRIBUTES,
   type RenderedPage,
+  ROW_ATTRIBUTE_PREFIX,
   SETTLED_STATE,
   type SettledState,
   type SettledValue,
 } from '@workspace/ui-contract/anchors'
 
 import type { SettledReader } from './settled-reader'
-import { renderedAnchors } from './ui-contract'
+import { renderedAnchors, renderedRows } from './ui-contract'
 
 /** XState's state value as a report carries it: a region that is in no state is left out. */
 export function settledValueOf(value: StateValue): SettledValue {
@@ -46,15 +48,38 @@ export interface SettlingPage {
   readonly frame: (callback: () => void) => void
   readonly animations: () => readonly PageAnimation[]
   readonly read: () => RenderedPage
+  /** The rows on the page, as one text that changes when they do (`renderedRows`). */
+  readonly rows: () => string
+  /** Calls `onChange` when the rows on the page may have changed, until the returned stop runs. */
+  readonly watch: (onChange: () => void) => () => void
   /** The binding an e2e run exposes, when it does. */
   readonly report: ((state: SettledState) => unknown) | undefined
 }
+
+/** Whether a change of the page may change its rows: an element added or removed, or an anchor's, id's or row fact's attribute. */
+const touchesRows = (record: MutationRecord): boolean =>
+  record.type === 'childList' ||
+  record.attributeName === ANCHOR_ATTRIBUTES.anchor ||
+  record.attributeName === ANCHOR_ATTRIBUTES.id ||
+  (record.attributeName?.startsWith(ROW_ATTRIBUTE_PREFIX) ?? false)
 
 /** The page of `window`. */
 export const pageOf = (window: Window): SettlingPage => ({
   frame: (callback) => window.requestAnimationFrame(() => callback()),
   animations: () => window.document.getAnimations(),
   read: () => renderedAnchors(window.document, window.location),
+  rows: () => renderedRows(window.document),
+  watch: (onChange) => {
+    const observer = new MutationObserver((records) => {
+      if (records.some(touchesRows)) {
+        onChange()
+      }
+    })
+
+    observer.observe(window.document, { subtree: true, childList: true, attributes: true })
+
+    return () => observer.disconnect()
+  },
   report: window[SETTLED_STATE],
 })
 
@@ -95,33 +120,78 @@ export interface Settling {
 }
 
 /**
- * Reports `settling` to the binding of `page` once the page has settled, unless the machine has
- * left the state by then or the returned stop ran first; does nothing without the binding.
+ * Reports `settling` to the binding of `page` once the page has settled, and again each time the
+ * page settles with other rows while the machine stays in the state, unless the machine has left
+ * it by then or the returned stop ran first; does nothing without the binding.
  */
 export function reportSettled(page: SettlingPage, settling: Settling): () => void {
   const { report } = page
   let stopped = false
+  let unwatch = (): void => {}
 
   if (report !== undefined) {
-    void painted(page)
-      .then(() => animationsEnded(page))
-      .then(() => {
-        if (!stopped && settling.stays()) {
-          const state = {
-            screen: settling.screen,
-            value: settling.value,
-            page: page.read(),
-            ...(settling.reader === undefined ? {} : { reader: settling.reader }),
+    // The rows the last report read, whether a pass is settling, and whether a change came since it began.
+    let sent: string | undefined
+    let passing = false
+    let changedSince = false
+
+    const send = (): void => {
+      const state = {
+        screen: settling.screen,
+        value: settling.value,
+        page: page.read(),
+        ...(settling.reader === undefined ? {} : { reader: settling.reader }),
+      }
+
+      sent = page.rows()
+      // A page that moves on while the run takes the report drops its answer, which says nothing.
+      void Promise.resolve(report(state)).catch(() => undefined)
+    }
+    const settles = async (): Promise<boolean> => {
+      await painted(page)
+      await animationsEnded(page)
+
+      return !stopped && settling.stays()
+    }
+    // One pass at a time; a change while one settles asks for one more, which reads the rows then.
+    // The pass ends in the same step as its last look at `changedSince`, so no change falls between.
+    const again = async (): Promise<void> => {
+      try {
+        while (changedSince) {
+          changedSince = false
+
+          if (!(await settles())) {
+            break
           }
 
-          // A page that moves on while the run takes the report drops its answer, which says nothing.
-          void Promise.resolve(report(state)).catch(() => undefined)
+          if (page.rows() !== sent) {
+            send()
+          }
         }
-      })
+      } finally {
+        passing = false
+      }
+    }
+    const changed = (): void => {
+      changedSince = true
+
+      if (!passing) {
+        passing = true
+        void again()
+      }
+    }
+
+    void settles().then((stays) => {
+      if (stays) {
+        send()
+        unwatch = page.watch(changed)
+      }
+    })
   }
 
   return () => {
     stopped = true
+    unwatch()
   }
 }
 

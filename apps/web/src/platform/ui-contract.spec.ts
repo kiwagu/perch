@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { installUiHelper, renderedAnchors } from './ui-contract'
+import { installUiHelper, renderedAnchors, renderedRows } from './ui-contract'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -86,6 +86,55 @@ describe('renderedAnchors', () => {
       'x.y.inner-item',
       'x.y.open-button',
     ])
+  })
+})
+
+describe('renderedRows', () => {
+  it('stays the same while the rows do, and changes when a fact changes or an item comes or goes', () => {
+    document.body.innerHTML = '<p data-testid="x.y.empty-message"></p>'
+    expect(renderedRows(document)).toBe('[]')
+
+    document.body.innerHTML = `
+      <ul data-testid="x.y.list">
+        <li data-testid="x.y.item" data-id="nte_1" data-row-visibility="private" class="a">
+          <button data-testid="x.y.publish-button" data-state="idle"></button>
+        </li>
+      </ul>`
+    const first = renderedRows(document)
+    const item = document.querySelector('[data-id="nte_1"]')
+    const button = document.querySelector('button')
+
+    item?.setAttribute('class', 'b')
+    button?.setAttribute('data-state', 'busy')
+    expect(renderedRows(document)).toBe(first)
+
+    item?.setAttribute('data-row-visibility', 'organisation')
+    const changed = renderedRows(document)
+
+    expect(changed).not.toBe(first)
+
+    item?.remove()
+    expect(renderedRows(document)).not.toBe(changed)
+  })
+  it('changes when an item with no row fact comes to an empty list', () => {
+    document.body.innerHTML = '<ul data-testid="x.y.list"></ul>'
+    const empty = renderedRows(document)
+
+    document
+      .querySelector('ul')
+      ?.insertAdjacentHTML('beforeend', '<li data-testid="x.y.item" data-id="nte_1"></li>')
+
+    expect(renderedRows(document)).not.toBe(empty)
+  })
+  it('changes when an item with neither data-id nor a row fact comes to an empty list', () => {
+    document.body.innerHTML = '<ul data-testid="x.y.list"></ul>'
+    const empty = renderedRows(document)
+
+    document
+      .querySelector('ul')
+      ?.insertAdjacentHTML('beforeend', '<li data-testid="x.y.item"></li>')
+
+    expect(renderedRows(document)).not.toBe(empty)
   })
 })
 

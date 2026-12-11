@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   GUEST,
+  type RenderedAnchor,
   SETTLED_STATE,
   type SettledState,
   settledStateSchema,
@@ -14,6 +15,7 @@ import { holding } from './__fixtures__/router'
 import { type ReaderSource, useSettledReader } from './settled-reader'
 import {
   type PageAnimation,
+  pageOf,
   reportSettled,
   type SettlingPage,
   settledValueOf,
@@ -58,16 +60,35 @@ function animation(endTime: number) {
   }
 }
 
-/** A page whose frames the test paints, with `animations` running and the binding it exposes. */
+/**
+ * A page whose frames the test paints, with `animations` running and the binding it exposes; its
+ * anchors are a list the test edits, which the helper and the rows both read, and `watching`
+ * holds the last change listener the report gave it, how many it gave and how many it stopped.
+ */
 function fakePage(animations: PageAnimation[] = [], bound = true) {
   const frames: (() => void)[] = []
   const reports: SettledState[] = []
+  const anchors: RenderedAnchor[] = []
+  const watching = { changed: (): void => {}, watches: 0, stops: 0 }
   const page: SettlingPage = {
     frame: (callback) => {
       frames.push(callback)
     },
     animations: () => animations,
-    read: () => ({ url: 'https://perch.test/sign-in', anchors: [] }),
+    read: () => ({
+      url: 'https://perch.test/sign-in',
+      anchors: anchors.map((one) => ({ ...one })),
+    }),
+    rows: () =>
+      JSON.stringify(anchors.map(({ anchor, dataId, row }) => [anchor, dataId ?? '', row ?? {}])),
+    watch: (onChange) => {
+      watching.changed = onChange
+      watching.watches += 1
+
+      return () => {
+        watching.stops += 1
+      }
+    },
     report: bound
       ? (state) => {
           received.push(state)
@@ -86,8 +107,17 @@ function fakePage(animations: PageAnimation[] = [], bound = true) {
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
 
-  return { page, reports, paint }
+  return { page, reports, paint, anchors, watching }
 }
+
+/** An item of the list `x.y.list` with `id`, and its visibility as a row fact when it has one. */
+const item = (id: string | undefined, visibility?: string): RenderedAnchor => ({
+  anchor: 'x.y.item',
+  kind: 'item',
+  ...(id === undefined ? {} : { dataId: id }),
+  ...(visibility === undefined ? {} : { row: { visibility } }),
+  visible: true,
+})
 
 const SETTLING = { screen: 'user.sign-in', value: 'sign-up', stays: () => true }
 
@@ -154,6 +184,128 @@ describe('reportSettled', () => {
     expect('reader' in (reports[1] ?? {})).toBe(false)
   })
 
+  it('reports the state again once the page settles with other row facts, while the machine stays in it', async () => {
+    const { page, reports, paint, anchors, watching } = fakePage()
+
+    anchors.push(item('nte_1', 'private'))
+    reportSettled(page, SETTLING)
+    await paint()
+    anchors.splice(0, 1, item('nte_1', 'organisation'))
+    watching.changed()
+    await paint()
+
+    expect(reports.map(({ page: shown }) => shown.anchors)).toEqual([
+      [item('nte_1', 'private')],
+      [item('nte_1', 'organisation')],
+    ])
+  })
+
+  it('reports the state again when an item with no row fact, or with neither data-id nor a fact, comes to an empty list', async () => {
+    const { page, reports, paint, anchors, watching } = fakePage()
+
+    reportSettled(page, SETTLING)
+    await paint()
+    anchors.push(item('nte_1'))
+    watching.changed()
+    await paint()
+    anchors.push(item(undefined))
+    watching.changed()
+    await paint()
+
+    expect(reports.map(({ page: shown }) => shown.anchors)).toEqual([
+      [],
+      [item('nte_1')],
+      [item('nte_1'), item(undefined)],
+    ])
+  })
+
+  it('does not report again when a change leaves the row facts as they were', async () => {
+    const { page, reports, paint, anchors, watching } = fakePage()
+
+    anchors.push(item('nte_1', 'private'))
+    reportSettled(page, SETTLING)
+    await paint()
+    watching.changed()
+    await paint()
+
+    expect(reports).toHaveLength(1)
+  })
+
+  it('reads the rows the page settles with: two changes before it settles make one report', async () => {
+    const { page, reports, paint, anchors, watching } = fakePage()
+
+    anchors.push(item('nte_1', 'private'))
+    reportSettled(page, SETTLING)
+    await paint()
+    anchors.splice(0, 1, item('nte_1', 'organisation'))
+    watching.changed()
+    anchors.push(item('nte_2', 'private'))
+    watching.changed()
+    await paint()
+
+    expect(reports.map(({ page: shown }) => shown.anchors)).toEqual([
+      [item('nte_1', 'private')],
+      [item('nte_1', 'organisation'), item('nte_2', 'private')],
+    ])
+  })
+
+  it('reports a change that comes just as a pass has reported', async () => {
+    const { page, reports, paint, anchors, watching } = fakePage()
+    const racing: SettlingPage = {
+      ...page,
+      report: (state) => {
+        page.report?.(state)
+
+        // The page changes right after the second report, before the pass that sent it has ended.
+        if (reports.length === 2) {
+          queueMicrotask(() => {
+            anchors.push(item('nte_3', 'private'))
+            watching.changed()
+          })
+        }
+      },
+    }
+
+    anchors.push(item('nte_1', 'private'))
+    reportSettled(racing, SETTLING)
+    await paint()
+    anchors.push(item('nte_2', 'private'))
+    watching.changed()
+    await paint()
+    await paint()
+
+    expect(reports.map(({ page: shown }) => shown.anchors.length)).toEqual([1, 2, 3])
+  })
+
+  it('reports nothing more once stopped, or once the machine has left the state, and stops watching', async () => {
+    const { page, reports, paint, anchors, watching } = fakePage()
+    let stays = true
+    const stop = reportSettled(page, { ...SETTLING, stays: () => stays })
+
+    await paint()
+    stays = false
+    anchors.push(item('nte_1', 'private'))
+    watching.changed()
+    await paint()
+    stays = true
+    stop()
+    anchors.push(item('nte_2', 'private'))
+    watching.changed()
+    await paint()
+
+    expect(reports).toHaveLength(1)
+    expect(watching).toMatchObject({ watches: 1, stops: 1 })
+  })
+
+  it('watches nothing without the binding', async () => {
+    const { page, paint, watching } = fakePage([], false)
+
+    reportSettled(page, SETTLING)()
+    await paint()
+
+    expect(watching).toMatchObject({ watches: 0, stops: 0 })
+  })
+
   it('asks for no frame without the binding', async () => {
     const { page, paint } = fakePage([], false)
     let asked = false
@@ -170,6 +322,49 @@ describe('reportSettled', () => {
     await paint()
 
     expect(asked).toBe(false)
+  })
+})
+
+describe('pageOf', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('calls back when a row fact changes or an item is added or removed, not for another attribute', async () => {
+    document.body.innerHTML = `
+      <ul data-testid="x.y.list">
+        <li data-testid="x.y.item" data-id="nte_1" data-row-visibility="private"></li>
+      </ul>`
+    let calls = 0
+    const stop = pageOf(window).watch(() => {
+      calls += 1
+    })
+    const one = document.querySelector('li')
+    const delivered = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    one?.setAttribute('class', 'opened')
+    one?.setAttribute('data-state', 'busy')
+    await delivered()
+    expect(calls).toBe(0)
+
+    one?.setAttribute('data-row-visibility', 'organisation')
+    await delivered()
+    expect(calls).toBe(1)
+
+    document
+      .querySelector('ul')
+      ?.insertAdjacentHTML('beforeend', '<li data-testid="x.y.item" data-id="nte_2"></li>')
+    await delivered()
+    expect(calls).toBe(2)
+
+    one?.remove()
+    await delivered()
+    expect(calls).toBe(3)
+
+    stop()
+    document.querySelector('li')?.setAttribute('data-row-visibility', 'private')
+    await delivered()
+    expect(calls).toBe(3)
   })
 })
 

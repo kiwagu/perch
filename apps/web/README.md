@@ -485,9 +485,13 @@ modeling stage.
   shows an anchor only some states render where the state renders it, never by a list of states
   of its own; in development and e2e builds each state of `screen` the page settles in (React
   committed it, the browser painted it, every animation that ends has ended, and the machine is
-  still in it) goes to `window.__perchSettledState` when an e2e run exposes it
-  (`settled-report.ts`: `useSettledReport`, which the frame calls as `app-shell` from
-  `main.tsx`, and `reportSettled` over the page); and the flow's effects on the
+  still in it) goes to `window.__perchSettledState` when an e2e run exposes it, with who reads
+  the page (`settled-reader.ts`: the account's id, the roles the device holds and its role in the
+  organisation current) and, from the page helper, each item's row facts (`data-row-<field>`) and
+  the item each anchor sits in; the state goes again when the reader or the rows on the page
+  change while the machine stays in it (`settled-report.ts`: `useSettledReport`, which the frame
+  calls as `app-shell` from `main.tsx`, and `reportSettled` over the page, watching its rows);
+  and the flow's effects on the
   frame run through `frame-effects.ts`: a `show` on `app-shell.toast` pushes a toast, one on
   `app-shell.notice-message` sets the notice, a `clear` of it clears it, one on
   `user.sign-in.notice-message`, from any screen, leaves its word for this tab's next sign-in
