@@ -17,6 +17,7 @@ import {
   type SettledValue,
 } from '@workspace/ui-contract/anchors'
 
+import type { SettledReader } from './settled-reader'
 import { renderedAnchors } from './ui-contract'
 
 /** XState's state value as a report carries it: a region that is in no state is left out. */
@@ -81,12 +82,16 @@ async function animationsEnded(page: SettlingPage): Promise<void> {
   }
 }
 
-/** What a report needs: the screen, the state value it shows, and whether the machine stays in it. */
+/**
+ * What a report needs: the screen, the state value it shows, whether the machine stays in it, and
+ * who reads the page, when somebody is signed in.
+ */
 export interface Settling {
   readonly screen: string
   readonly value: SettledValue
   /** Whether the machine is still in `value`, read once the page has settled. */
   readonly stays: () => boolean
+  readonly reader?: SettledReader
 }
 
 /**
@@ -102,7 +107,12 @@ export function reportSettled(page: SettlingPage, settling: Settling): () => voi
       .then(() => animationsEnded(page))
       .then(() => {
         if (!stopped && settling.stays()) {
-          const state = { screen: settling.screen, value: settling.value, page: page.read() }
+          const state = {
+            screen: settling.screen,
+            value: settling.value,
+            page: page.read(),
+            ...(settling.reader === undefined ? {} : { reader: settling.reader }),
+          }
 
           // A page that moves on while the run takes the report drops its answer, which says nothing.
           void Promise.resolve(report(state)).catch(() => undefined)
@@ -117,21 +127,24 @@ export function reportSettled(page: SettlingPage, settling: Settling): () => voi
 
 /**
  * In development and e2e builds (those that install the page helper), reports each state of
- * `screen`'s machine the page settles in: `value` is the state the page renders now, `current`
- * reads the machine's state when it settles.
+ * `screen`'s machine the page settles in, and the state again when its reader changes: `value` is
+ * the state the page renders now, `reader` who reads the page (`useSettledReader`), none while
+ * nobody is signed in, and `current` reads the machine's state when it settles.
  */
 export function useSettledReport(
   screen: string,
   value: StateValue,
+  reader: SettledReader | undefined,
   current: () => StateValue,
 ): void {
   const settled = settledValueOf(value)
   // A new object on every render: the state it names is what starts a report, and the effect
   // reads the value and the machine of the render that committed it.
   const key = JSON.stringify(settled)
-  const latest = useRef({ settled, current })
+  const readerKey = JSON.stringify(reader ?? null)
+  const latest = useRef({ settled, current, reader })
 
-  latest.current = { settled, current }
+  latest.current = { settled, current, reader }
 
   useEffect(() => {
     // Only the builds that install the page helper report: development and e2e ones (main.tsx).
@@ -139,12 +152,13 @@ export function useSettledReport(
       return undefined
     }
 
-    const { settled: shown, current: read } = latest.current
+    const { settled: shown, current: read, reader: reading } = latest.current
 
     return reportSettled(pageOf(window), {
       screen,
       value: shown,
       stays: () => JSON.stringify(settledValueOf(read())) === key,
+      ...(reading === undefined ? {} : { reader: reading }),
     })
-  }, [screen, key])
+  }, [screen, key, readerKey])
 }

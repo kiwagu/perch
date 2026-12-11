@@ -49,6 +49,8 @@ import {
 import { PLATFORM_EVENTS } from './platform-events.port'
 import { sendPlatformEvents } from './platform-events-input'
 import { rendersIn } from './screen-renders'
+import { SESSION } from './session.port'
+import { useSettledReader } from './settled-reader'
 import { useSettledReport } from './settled-report'
 
 /**
@@ -227,7 +229,7 @@ export function useScreenMachine<TMachine extends AnyStateMachine>(
   const shown: Showing = snapshot
 
   useFrameEffects(actor)
-  useSettledReport(screen, shown.value, () => {
+  useSettledReport(screen, shown.value, useSettledReader(useService(SESSION)), () => {
     const now: AnyMachineSnapshot = actor.getSnapshot()
     const read: Showing = now
 

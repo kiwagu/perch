@@ -41,6 +41,7 @@ import { createAppRouter } from './platform/router'
 import { rendersIn } from './platform/screen-renders'
 import { ServicesProvider } from './platform/services'
 import { SettingsWritesContext } from './platform/settings-writes'
+import { useSettledReader } from './platform/settled-reader'
 import { useSettledReport } from './platform/settled-report'
 import { storesValue } from './platform/stored-fields'
 import { browserTheme, ThemeContext, useDeviceTheme } from './platform/theme'
@@ -158,9 +159,10 @@ function App(props: { readonly reload: () => void }) {
   const frame = useMemo(() => ({ actor, live: made.live }), [actor, made])
   // The account the frame shows, as the start and then the shell's container last saw it.
   const shownAccount = useCallback(() => made.live.account, [made])
+  const reader = useSettledReader(started?.services.session)
 
   // Development and e2e builds report each state of the frame the page settles in.
-  useSettledReport('app-shell', state.value, () => actor.getSnapshot().value)
+  useSettledReport('app-shell', state.value, reader, () => actor.getSnapshot().value)
   // The settings screen's stores, kept by the frame to tell their echo from another tab's or device's.
   const settingsWrites = useMemo(() => frameSettingsWrites(made.live), [made])
 
