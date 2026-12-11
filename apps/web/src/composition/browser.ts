@@ -17,8 +17,8 @@ import { lockName, syncHints } from '@workspace/replica/sync'
 
 import type { Theme } from '../platform/theme'
 
-import { accountsApi } from './accounts-api'
 import { browserClipboard } from './browser-clipboard'
+import { consoleAccounts } from './console-pages'
 import { openOneAtATime } from './database-open-lock'
 import { deviceLabel } from './device-label'
 import { devicesApi } from './devices-api'
@@ -171,7 +171,7 @@ export function bootBrowser(
       twoFactorApi: (deps) => twoFactorApi(`${origin}/backend`, deps),
       passkeysApi: (deps) => passkeysApi(`${origin}/backend`, deps, browserPasskeyCeremony),
       passkeyCeremony: browserPasskeyCeremony,
-      accountsApi: (deps) => accountsApi(`${origin}/backend`, deps),
+      accountsApi: consoleAccounts(`${origin}/backend`),
       // Undefined in a page that is not a secure context: a copy then fails and says so.
       clipboard: browserClipboard(navigator.clipboard),
       transport: syncTransport({

@@ -10,6 +10,7 @@ import wasm from 'vite-plugin-wasm'
 
 import { surqlPlugin } from '@workspace/data/vite-plugin-surql'
 
+import { consoleBoundary, consoleWorkerGuard } from './build/console-boundary'
 import { pwa } from './build/pwa'
 import { sizeBudgets } from './build/size-budgets'
 import { stripWasmSourceMaps } from './build/wasm-source-maps'
@@ -120,8 +121,12 @@ function buildIdentity(): Plugin {
   }
 }
 
+// The operator console's modules, in a chunk group of their own that only its page loaders reach.
+const boundary = consoleBoundary()
+
 export default defineConfig(({ mode }) => ({
   plugins: [
+    boundary.plugin,
     surqlPlugin(),
     wasm(),
     react(),
@@ -158,11 +163,15 @@ export default defineConfig(({ mode }) => ({
     // What the start loads statically is one chunk. A script loaded on demand (a lazy page, the
     // database code) shares modules with the start, which Rolldown would otherwise split into
     // common chunks of their own, all loaded with the start: the first frame grows by the cost of
-    // the split, more than a lazy page saves.
+    // the split, more than a lazy page saves. The console's modules are a group of their own
+    // (`build/console-boundary.ts`), which no ordinary chunk imports.
     rolldownOptions: {
-      output: { codeSplitting: { groups: [{ name: 'first-frame', tags: ['$initial'] }] } },
+      output: {
+        codeSplitting: { groups: [{ name: 'first-frame', tags: ['$initial'] }, boundary.group] },
+      },
     },
   },
-  // A worker's bundle runs its own plugins: its WASM loses the source-map section too.
-  worker: { format: 'es', plugins: () => [stripWasmSourceMaps()] },
+  // A worker's bundle runs its own plugins: its WASM loses the source-map section too, and a module
+  // of the operator console in it fails the build, as every device loads the worker.
+  worker: { format: 'es', plugins: () => [stripWasmSourceMaps(), consoleWorkerGuard()] },
 }))

@@ -346,6 +346,13 @@ export async function openStand() {
     ask,
     /** The front's public origin the gateway was opened for, which its passkeys are bound to. */
     publicUrl: base.root.publicUrl,
+    /** Where the server listens, for a request `ask` does not make (a body that is not JSON). */
+    origin,
+    /** The procedures the server's request-reply entry serves. */
+    procedures: server.procedures,
+    /** How many accounts the gateway's directory holds. */
+    accountTotal: async (): Promise<number> =>
+      (await base.root.accountDirectory.list({ q: '', page: 1, size: 10 }))._unsafeUnwrap().total,
     close: async () => {
       await server.stop()
       await closeHarness()

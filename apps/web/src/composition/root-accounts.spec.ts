@@ -5,8 +5,9 @@ import { CONTRACT_ROLES } from '@workspace/kernel'
 
 import { ACCOUNTS } from '../platform/accounts.port'
 
-import { fakeFetch, respond } from './__fixtures__/gateway-fetch'
+import { fakeFetch } from './__fixtures__/gateway-fetch'
 import { bootRoot } from './__fixtures__/root'
+import { rpcOk, rpcRefused } from './__fixtures__/rpc-answers'
 import { signedIn } from './__fixtures__/signed-in'
 import { accountsApi } from './accounts-api'
 import type { AppServices } from './root'
@@ -32,14 +33,42 @@ const ann: KeptDevice = {
 }
 
 describe('createAppRoot binds ACCOUNTS', () => {
-  it("over the console routes, asking with the token saved for the account this tab shows and the device's id", async () => {
+  it('builds the accounts adapter only when ACCOUNTS is first resolved', async () => {
     const storage = memoryStorage()
-    const gateway = fakeFetch(respond(200, { accounts: [], total: 0 }))
+    let built = 0
 
     signedIn(storage, ann)
 
     const { result } = await bootRoot(cleanups, storage, [], [], {
-      accountsApi: (deps) => accountsApi('/backend', { ...deps, fetcher: gateway.fetcher }),
+      accountsApi: (deps) => {
+        built += 1
+
+        return accountsApi('https://perch.test/backend', {
+          ...deps,
+          fetcher: fakeFetch(rpcOk({ accounts: [], total: 0 })).fetcher,
+        })
+      },
+    })
+
+    services = result._unsafeUnwrap()
+
+    expect(built).toBe(0)
+
+    const first = services.container.get(ACCOUNTS)
+
+    expect(services.container.get(ACCOUNTS)).toBe(first)
+    expect(built).toBe(1)
+  })
+
+  it("over the console's procedures, asking with the token saved for the account this tab shows and the device's id", async () => {
+    const storage = memoryStorage()
+    const gateway = fakeFetch(rpcOk({ accounts: [], total: 0 }))
+
+    signedIn(storage, ann)
+
+    const { result } = await bootRoot(cleanups, storage, [], [], {
+      accountsApi: (deps) =>
+        accountsApi('https://perch.test/backend', { ...deps, fetcher: gateway.fetcher }),
     })
 
     services = result._unsafeUnwrap()
@@ -57,14 +86,15 @@ describe('createAppRoot binds ACCOUNTS', () => {
 
   it('takes operator off the roles of the account that asked once the gateway refuses it as no operator, and the session tells it', async () => {
     const storage = memoryStorage()
-    const gateway = fakeFetch(respond(403, { code: 'not-operator' }))
+    const gateway = fakeFetch(rpcRefused('not-operator', 403))
 
     const session = signedIn(storage, ann)
 
     saveRoles(storage, session, [CONTRACT_ROLES.operator])
 
     const { result } = await bootRoot(cleanups, storage, [], [], {
-      accountsApi: (deps) => accountsApi('/backend', { ...deps, fetcher: gateway.fetcher }),
+      accountsApi: (deps) =>
+        accountsApi('https://perch.test/backend', { ...deps, fetcher: gateway.fetcher }),
     })
 
     services = result._unsafeUnwrap()

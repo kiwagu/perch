@@ -12,6 +12,7 @@ import { sizeOptionOf } from '@workspace/ui-contract/anchors'
 import { renderWithFacts } from '../../../../../field-facts.test-support'
 import { accountsNamed, bart, opal, una } from '../../../../../platform/__fixtures__/accounts'
 import type { AccountPage } from '../../../../../platform/accounts.port'
+import { ConsoleTexts } from '../../console-texts'
 import en from '../../i18n/console.en.json'
 import es from '../../i18n/console.es.json'
 
@@ -62,9 +63,11 @@ function renderView(
     ...handlers,
     ...props,
   }
-  const rendered = renderWithFacts(around(<UsersView {...all} />))
+  const rendered = renderWithFacts(<ConsoleTexts>{around(<UsersView {...all} />)}</ConsoleTexts>)
+  /** Renders `ui` in place of the view, in the console's texts as the page renders it. */
+  const rerender = (ui: ReactElement) => rendered.rerender(<ConsoleTexts>{ui}</ConsoleTexts>)
 
-  return { ...rendered, ...handlers, view: all }
+  return { ...rendered, rerender, ...handlers, view: all }
 }
 
 const rows = () => screen.queryAllByTestId(`${LIST}.account-item`)

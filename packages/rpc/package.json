@@ -1,0 +1,33 @@
+{
+  "name": "@workspace/rpc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./codes": {
+      "types": "./src/codes.ts",
+      "import": "./src/codes.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@orpc/contract": "catalog:",
+    "@workspace/ids": "workspace:*",
+    "@workspace/kernel": "workspace:*",
+    "@workspace/replica": "workspace:*",
+    "@workspace/zod": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

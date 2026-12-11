@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import type { Catalog, Locale } from '@workspace/i18n'
 import { CONTRACT_INVARIANTS, CONTRACT_VALUES } from '@workspace/kernel'
 
+import consoleEn from '../features/console/presentation/i18n/console.en.json'
+import consoleEs from '../features/console/presentation/i18n/console.es.json'
+
 import { englishCatalog, loadSpanishCatalog } from './catalogs'
 
 type Records = Readonly<Record<string, Readonly<Record<string, unknown>>>>
@@ -123,6 +126,12 @@ describe("the app's texts", () => {
 
   it('write no number the contract declares, in Spanish', async () => {
     expect(restated(await loadSpanishCatalog(), 'es')).toEqual([])
+  })
+
+  // The console's catalogs load with its pages, apart from the application's.
+  it("write no number the contract declares in the console's texts, in either language", () => {
+    expect(restated(consoleEn, 'en')).toEqual([])
+    expect(restated(consoleEs, 'es')).toEqual([])
   })
 })
 

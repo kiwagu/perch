@@ -1,7 +1,7 @@
 /**
  * The console steps of the smoke test: the smoke's first account appointed an operator by the
  * host's command, which bans a second account while its device is connected, lifts the ban, and
- * signs it out everywhere.
+ * signs it out everywhere, each through the console's procedures (`POST /rpc/accounts/<action>`).
  */
 
 import { CONTRACT_ROLES } from '@workspace/kernel'
@@ -19,10 +19,10 @@ import { check, hello, type Opened, refusal, refusedHello, step, unwrap } from '
 /**
  * As `operator` (a live session of the smoke's first account, whose email is `operatorEmail`): the
  * account appointed an operator through the host's command on the directory; a fresh account
- * verified on a device whose socket is open, banned (204, the socket closed with 4004 and the ban's
+ * verified on a device whose socket is open, banned (200, the socket closed with 4004 and the ban's
  * reason), that device's hello with its token closed with 4004, a sign-in with the right password
- * refused 403 `account-banned`; the ban lifted (204) and a sign-in working again; then the account
- * signed out everywhere (204, the new session's socket closed with 4001). The banned account stays
+ * refused 403 `account-banned`; the ban lifted (200) and a sign-in working again; then the account
+ * signed out everywhere (200, the new session's socket closed with 4001). The banned account stays
  * on the stand, unbanned, for the sweep of `@example.test` accounts; the first account stays an
  * operator.
  */
@@ -69,14 +69,17 @@ export async function consoleSteps(
       return { signedIn, socket: (await hello(base, opened, signedIn)).device }
     },
   )
-  const account = `/console/accounts/${banned.signedIn.identity.id}`
+  const id = banned.signedIn.identity.id
+  /** The console's procedure `action` on the second account, asked as the operator. */
+  const procedure = (action: string, input: object = {}) =>
+    callAs(base, 'POST', `/rpc/accounts/${action}`, operator, { json: { id, ...input } })
 
   await step(
-    `console: the second account banned: 204, its socket closed with ${CLOSE.banned} for the ban`,
+    `console: the second account banned: 200, its socket closed with ${CLOSE.banned} for the ban`,
     async () => {
-      const answer = await callAs(base, 'POST', `${account}/ban`, operator, { reason: 'smoke' })
+      const answer = await procedure('ban', { reason: 'smoke' })
 
-      check(answer.status === 204, `answered ${reported(answer)}`)
+      check(answer.status === 200, `answered ${reported(answer)}`)
 
       const { code, reason } = await banned.socket.closed
 
@@ -103,10 +106,10 @@ export async function consoleSteps(
     )
   })
 
-  const again = await step('console: the ban lifted: 204, a sign-in works again', async () => {
-    const answer = await callAs(base, 'POST', `${account}/unban`, operator)
+  const again = await step('console: the ban lifted: 200, a sign-in works again', async () => {
+    const answer = await procedure('unban')
 
-    check(answer.status === 204, `answered ${reported(answer)}`)
+    check(answer.status === 200, `answered ${reported(answer)}`)
 
     return postCredentials(base, '/auth/sign-in/email', {
       ...credentials,
@@ -115,12 +118,12 @@ export async function consoleSteps(
   })
 
   await step(
-    `console: the account signed out everywhere: 204, its socket closed with ${CLOSE.revoked}`,
+    `console: the account signed out everywhere: 200, its socket closed with ${CLOSE.revoked}`,
     async () => {
       const { device } = await hello(base, opened, again)
-      const answer = await callAs(base, 'POST', `${account}/sign-out`, operator)
+      const answer = await procedure('revoke-sessions')
 
-      check(answer.status === 204, `answered ${reported(answer)}`)
+      check(answer.status === 200, `answered ${reported(answer)}`)
 
       const { code } = await device.closed
 

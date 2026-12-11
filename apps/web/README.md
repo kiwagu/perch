@@ -251,12 +251,14 @@ modeling stage.
   `data:RATE_LIMITED`, any other refusal `data:WRITE_REJECTED` with the gateway's code). `passkeysApi`
   is the `PASSKEYS` port over `GET /passkeys`, `POST /passkeys/options` plus the browser's window
   plus `POST /passkeys` (`add`) and `DELETE /passkeys/:id`. `accountsApi` is the `ACCOUNTS`
-  port over the console routes `GET /console/accounts?q&page&size`,
-  `GET /console/accounts/:id` and the actions on an account,
-  `POST /console/accounts/:id/{rename,email,ban,unban,sign-out,reset,verification,removal}`
-  (each answered 204), for an operator: each request reads the tab's credentials once as
-  it starts (the identity it shows, the token saved for it and the sign-in that saved it), each
-  answer is parsed and each refusal is a code of its action (`failed` for any other), and a
+  port over the console's procedures at the gateway's request-reply entry (`<gateway>/rpc`,
+  oRPC's client and the procedure contract of `@workspace/rpc`, its gateway address absolute):
+  `accounts.list`, `accounts.read` and the actions on an account (each done on an answer with
+  nothing in it), for an operator: each call reads the tab's credentials once as it starts (the
+  identity it shows, the token saved for it and the sign-in that saved it), the list's and the
+  card's answers are held to the contract, a body that is no JSON is no answer of the entry, and
+  each refusal is a code its procedure declares (`failed` for any other; the port's lists are
+  each procedure's codes from `@workspace/rpc/codes` and `failed`), and a
   `not-operator` takes `operator` off the roles saved for that sign-in alone
   (`SessionService.dropRole`), whichever sign-in is shown or current by then. One tab per browser leads the
   identity's sync through a Web Lock and runs the sync engine over the gateway's WebSocket
@@ -565,7 +567,12 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   command line still writes the contract's JSON schemas, under Bun. And every build writes the web app manifest and the service worker (`build/pwa.ts`,
   `vite-plugin-pwa`): the icons are `public/icon.svg` with its PNG sizes; the worker caches the
   page (as `/offline-shell`, an address nothing links to) and its hashed scripts and styles when
-  it installs, answers a page load from the network and only offline from that cached page,
+  it installs, every one but the operator console's (`assets/console-*.js`, which no other device
+  ever loads: a console page opened cold needs the network; one whose code did not arrive shows
+  the frame's failure in its place, whose render-again runs its loader again, and a browser that
+  keeps a failed module fetch for the page, as the HTML standard's module map does, answers that
+  from it until the page is reloaded, as for any lazy page), answers a page load
+  from the network and only offline from that cached page,
   serves hashed files from the cache first, caches each
   WASM module the first time it loads, and never caches `/backend/` or the UI manifest. Only a
   production build registers it (`src/composition/service-worker.ts`, from `main.tsx`), so the
@@ -580,7 +587,23 @@ gateway does, which leaves a stand that already has it alone. `openStandTenant()
   the SurrealDB WASM 5.2 MB and the Loro WASM 1.2 MB, and a WASM module without a budget fails
   it too; otherwise it prints how close it came. Every module the start loads statically goes
   into one chunk (`first-frame`, `vite.config.ts`), so a lazy script that shares modules with the
-  start never splits them into common chunks loaded with it.
+  start never splits them into common chunks loaded with it. The operator console's modules are a
+  group of their own (`console-*.js`, `build/console-boundary.ts`): those only its two page
+  loaders reach (`src/composition/console-pages.ts`, whose targets `console-users.ts` and
+  `console-account.ts` bring a page and the console's adapter), read from the module graph at the
+  end of the build, so no ordinary chunk imports it and no other device loads it. A production
+  build then checks that boundary once the service worker is written (`build/console-boundary.ts`,
+  after the PWA plugin): the console's protected modules (everything under `features/console/`
+  but its module, its service and its search schemas, its catalogs, its adapter and loaders, oRPC's
+  client and contract and the procedures of `@workspace/rpc`, and what only they import) must sit
+  in no chunk an ordinary load path reaches or preloads (the page's scripts and preloads, every
+  static import, every dynamic import but the console's two loaders, and Vite's preload list of each
+  one followed), in no precached chunk, and no chunk an ordinary path reaches may be left out of
+  the precache; a script the page runs or preloads as code that is no chunk of the build, whatever
+  its name, and a script held inline fail it too, since it cannot see what they import; a build
+  that breaks it fails naming the chunk, the module and the path. Each
+  worker's own bundle, which every device loads, fails its build when it holds one of those
+  modules (`consoleWorkerGuard`). The root `bun run check` runs this build.
 - `bun run test`: composition, platform and component tests. It holds `src/platform/field-facts.gen.ts`
   to the contract through `heldModule` of the engine's `@workspace/ui-contract/testing`: what the
   engine emits for the contract now, or, in the pre-commit hook on a branch (`CONTRACT_AHEAD`), also

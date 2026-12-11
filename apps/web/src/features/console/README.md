@@ -5,8 +5,9 @@
 The platform operator's console: the platform's accounts, for an account that holds the
 platform role `operator`, and the card of one account with the actions an operator takes on it.
 It holds no data of its own on the device: the list, the card and the actions go through the
-gateway's console routes over the `ACCOUNTS` port (`accountsApi` in the composition root: each
-request with the credentials the tab holds as it starts, and this device's id). Layers:
+console's procedures at the gateway's request-reply entry over the `ACCOUNTS` port (`accountsApi`
+in the composition root, oRPC's client: each call with the credentials the tab holds as it
+starts, and this device's id). Layers:
 `domain/` holds the searches the pages' addresses carry (`account-search.entity.ts`: the search
 text, the page and its size, the sizes a page takes, and where the list comes from;
 `account-card.entity.ts`: the account's id, where the card comes from, `accountIdOf`, and the
@@ -22,13 +23,24 @@ marks they share (`components/mark-badge`) and the i18n catalogs.
   stays out of the address, and `size` is retained across a new search.
 - Route: the screen `console.account` (roles `operator`, likewise) renders `AccountPage`. Its search: `id`
   (within the length of the contract's `id` value), the identity id of the account.
-- Both pages are lazy pages (`LazyPage`): their code (containers, views, machines) loads apart
-  from the first frame, when an operator first opens one of them, never for any other device; the
-  routes, their search schemas (`domain/`) and the service stay in the first frame.
-- No shapes or commands: the rows come from `GET /console/accounts?q&page&size` (each account's
-  identity id, name, email, verified, banned, operator and when it was made, with how many the
-  search finds in all), an account from `GET /console/accounts/:id`, and the actions are
-  `POST /console/accounts/:id/{rename,email,ban,unban,sign-out,two-factor,reset,verification,removal}`.
+- Both pages are lazy pages (`LazyPage`) the composition gives the module
+  (`consoleModule(CONSOLE_PAGES)`, `src/composition/console-pages.ts`): their code (containers,
+  views, machines, the console's texts in both languages, the `ACCOUNTS` adapter with oRPC's
+  client and the procedure contract) loads apart from the first frame, in the build's `console`
+  chunk, when an operator first opens one of them, never for any other device; the loader hands
+  the adapter's builder to the root, which builds the port when a console page first resolves it.
+  The routes, their search schemas (`domain/`) and the service stay in the first frame. The
+  service worker does not precache the console's chunk: a console page opened cold needs the
+  network.
+- Texts: each container renders inside `ConsoleTexts` (`presentation/console-texts.tsx`), the
+  console's catalogs over the application's (`WithCatalogs`): Spanish at once when chosen, the
+  application's texts once their catalog loaded, English for a text either lacks. The
+  application's catalogs hold none of the console's.
+- No shapes or commands: the rows come from the procedure `accounts.list` with `{ q, page, size }`
+  (each account's identity id, name, email, verified, banned, operator and when it was made, with
+  how many the search finds in all), an account from `accounts.read` with `{ id }`, and the actions
+  are `accounts.{rename,change-email,ban,unban,revoke-sessions,remove-two-factor,send-reset,
+  resend-verification,remove}`, each `POST <gateway>/rpc/accounts/<action>` (`@workspace/rpc`).
 - Providers: `ACCOUNTS_SERVICE`, over the `ACCOUNTS` port.
 - i18n namespace `console.*` (`presentation/i18n/console.en.json`, `console.es.json`).
 - Anchors: screens `console.users` and `console.account` in `contract/domain/screens/console/`.

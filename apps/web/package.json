@@ -21,6 +21,8 @@
     "i18n:check": "i18n-check --root src"
   },
   "dependencies": {
+    "@orpc/client": "catalog:",
+    "@orpc/contract": "catalog:",
     "@simplewebauthn/browser": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@workspace/cqrs": "workspace:*",
@@ -32,6 +34,7 @@
     "@workspace/kernel": "workspace:*",
     "@workspace/logger": "workspace:*",
     "@workspace/replica": "workspace:*",
+    "@workspace/rpc": "workspace:*",
     "@workspace/ui": "workspace:*",
     "@workspace/ui-contract": "workspace:*",
     "@workspace/zod": "workspace:*",

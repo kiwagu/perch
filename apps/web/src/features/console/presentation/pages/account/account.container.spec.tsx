@@ -8,14 +8,24 @@ import type { PlatformRole } from '@workspace/kernel'
 import { CONTRACT_ROLES, CONTRACT_ROUTES } from '@workspace/kernel'
 
 import { FakeAccounts, opal, una } from '../../../../../platform/__fixtures__/accounts'
+import { underAppI18n } from '../../../../../platform/__fixtures__/app-i18n'
 import { fakeServices, fakeSession } from '../../../../../platform/__fixtures__/session'
 import { ACCOUNTS } from '../../../../../platform/accounts.port'
 import { ConfirmGuardContext } from '../../../../../platform/confirm-guard.port'
 import { createAppRouter } from '../../../../../platform/router'
 import { renderWithProviders } from '../../../../../test-utils'
-import { ConsoleModule } from '../../../console.module'
+import { consoleModule } from '../../../console.module'
+import { UsersContainer } from '../users/users.container'
+
+import { AccountContainer } from './account.container'
 
 const OPERATOR: ReadonlySet<PlatformRole> = new Set([CONTRACT_ROLES.operator])
+
+/** The console's module over its pages themselves, as the app's loaders hand them over. */
+const CONSOLE = consoleModule({
+  UsersPage: { load: async () => UsersContainer },
+  AccountPage: { load: async () => AccountContainer },
+})
 
 /** Opal, signed in: one value, as the session hands it out until it changes. */
 const signedIn = { id: opal.id, email: opal.email }
@@ -40,6 +50,7 @@ async function openCard(
   accounts: FakeAccounts,
   at: string,
   confirm: (control: string) => Promise<boolean> = () => Promise.resolve(true),
+  locale: 'en' | 'es' = 'en',
 ) {
   const session = {
     ...fakeSession().session,
@@ -51,7 +62,7 @@ async function openCard(
   services.container.singleton(ACCOUNTS, () => accounts)
 
   const router = createAppRouter({
-    modules: [ConsoleModule],
+    modules: [CONSOLE],
     session,
     layout: () => <Outlet />,
     history: createMemoryHistory({ initialEntries: [at] }),
@@ -61,7 +72,7 @@ async function openCard(
     <ConfirmGuardContext.Provider value={{ before: confirm }}>
       <RouterProvider router={router} />
     </ConfirmGuardContext.Provider>,
-    { container: services.container },
+    { container: services.container, locale },
   )
   await screen.findByTestId('console.account.back-link')
 
@@ -292,5 +303,55 @@ describe('AccountContainer on the router', () => {
 
     await waitFor(() => expect(byId('console.account.heading').textContent).toBe('Opal'))
     expect(screen.queryByTestId('console.account.reset.error')).toBeNull()
+  })
+})
+
+describe('AccountContainer in each language', () => {
+  /** The address of a card for an id of no account's form: the card says it is gone, asking nothing. */
+  const GONE = `${CONTRACT_ROUTES['console.account']}?id=nonsense`
+
+  it('shows its strings in English, its gone account included', async () => {
+    await openCard(withUna(), GONE)
+
+    expect(byId('console.account.back-link').textContent).toContain('Accounts')
+    expect((await screen.findByTestId('console.account.error')).textContent).toContain(
+      'There is no such account.',
+    )
+  })
+
+  it('shows its strings in Spanish where Spanish is the language, its gone account included', async () => {
+    await openCard(withUna(), GONE, undefined, 'es')
+
+    expect(byId('console.account.back-link').textContent).toContain('Cuentas')
+    expect((await screen.findByTestId('console.account.error')).textContent).toContain(
+      'No existe esa cuenta.',
+    )
+  })
+
+  it("follows a change of the language while open: its strings at once, the application's once their catalog loaded", async () => {
+    const session = { ...fakeSession().session, current: () => signedIn, roles: () => OPERATOR }
+    const services = fakeServices(session)
+
+    services.container.singleton(ACCOUNTS, () => withUna())
+
+    const router = createAppRouter({
+      modules: [CONSOLE],
+      session,
+      layout: () => <Outlet />,
+      history: createMemoryHistory({ initialEntries: [GONE] }),
+    })
+    const app = underAppI18n(<RouterProvider router={router} />, services)
+    const back = await screen.findByTestId('console.account.back-link')
+
+    expect([back.textContent, app.appText()]).toEqual(['Accounts', 'Starting Perch…'])
+
+    app.chooseSpanish()
+
+    await waitFor(() => expect(back.textContent).toBe('Cuentas'))
+    expect(app.appText()).toBe('Starting Perch…')
+
+    await app.loadSpanish()
+
+    expect([back.textContent, app.appText()]).toEqual(['Cuentas', 'Iniciando Perch…'])
   })
 })

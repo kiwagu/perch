@@ -5,15 +5,15 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { loadContract } from '@workspace/ui-contract'
+import { type Contract, loadContract } from '@workspace/ui-contract'
 
 import { actionsAhead } from './actions-ahead'
 
 /**
- * `actionsAhead` names the platform actions a branch's contract declares before the gateway
- * serves them: in the pre-commit hook's ahead mode, those the contract declares now and did not
- * declare at the branch's merge base with `main`; outside it, none. The sample is the repository's
- * own contract committed as the base, and the contract now is that one plus a new action.
+ * `actionsAhead` names the platform actions a branch's contract declares otherwise than its merge
+ * base with `main`: in the pre-commit hook's ahead mode, those it added, changed and removed;
+ * outside it, none. The sample is the repository's own contract committed as the base, and the
+ * contract now is that one read back and edited.
  */
 
 const ROOT = join(import.meta.dirname, '../../../..')
@@ -64,33 +64,92 @@ function sample(): string {
   return root
 }
 
-/** The actions the repository's contract declares. */
-function actionsOf(root: string): string[] {
+/** The contract of `root`, read anew so a test may edit it. */
+function contractOf(root: string): Contract {
   const { contract, problems } = loadContract(root)
 
   if (contract === undefined) {
     throw new Error(`the sample does not load: ${JSON.stringify(problems)}`)
   }
 
-  return Object.keys(contract.screens.platform.actions)
+  return contract
+}
+
+/** The contract of `root` with `edit` made to it: the contract a branch declares now. */
+function editedOf(root: string, edit: (contract: Contract) => void): Contract {
+  const contract = contractOf(root)
+
+  edit(contract)
+
+  return contract
 }
 
 const AHEAD = { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: 'base' }
 
-describe('actionsAhead', () => {
-  it('lets an action the base did not declare wait for its route in the ahead mode', () => {
-    const root = sample()
-    const declared = [...actionsOf(root), ADDED]
+/** The three sets of `actionsAhead`, as lists. */
+const listed = (ahead: ReturnType<typeof actionsAhead>) => ({
+  added: [...ahead.added],
+  changed: [...ahead.changed],
+  removed: [...ahead.removed],
+})
 
-    expect([...actionsAhead({ declared, root, env: AHEAD })]).toEqual([ADDED])
+describe('actionsAhead', () => {
+  it('names an action the base did not declare added, in the ahead mode', () => {
+    const root = sample()
+    const contract = editedOf(root, ({ screens: { platform } }) => {
+      platform.actions[ADDED] = platform.actions['accounts.unban'] ?? expect.unreachable('unban')
+    })
+
+    expect(listed(actionsAhead({ contract, root, env: AHEAD }))).toEqual({
+      added: [ADDED],
+      changed: [],
+      removed: [],
+    })
   })
 
-  it('never lets an action the base declared wait, in the ahead mode either', () => {
+  it('names nothing for the contract the base declared', () => {
     const root = sample()
-    const declared = actionsOf(root)
 
-    expect(declared.length).toBeGreaterThan(0)
-    expect([...actionsAhead({ declared, root, env: AHEAD })]).toEqual([])
+    expect(listed(actionsAhead({ contract: contractOf(root), root, env: AHEAD }))).toEqual({
+      added: [],
+      changed: [],
+      removed: [],
+    })
+  })
+
+  it('marks an action changed when a value its params bind is raised, its own lines untouched', () => {
+    const root = sample()
+    const contract = editedOf(root, ({ screens: { platform } }) => {
+      const reason = platform.values?.['ban-reason'] ?? expect.unreachable('ban-reason')
+
+      reason.maxLength = (reason.maxLength ?? 0) + 1
+    })
+
+    expect(listed(actionsAhead({ contract, root, env: AHEAD })).changed).toEqual(['accounts.ban'])
+  })
+
+  it('marks an action changed when a code is added to it', () => {
+    const root = sample()
+    const contract = editedOf(root, ({ screens: { platform } }) => {
+      const unban = platform.actions['accounts.unban'] ?? expect.unreachable('unban')
+
+      unban.codes = { ...unban.codes, 'own-account': 'the operator may not lift its own ban' }
+    })
+
+    expect(listed(actionsAhead({ contract, root, env: AHEAD })).changed).toEqual(['accounts.unban'])
+  })
+
+  it('names an action the branch removed', () => {
+    const root = sample()
+    const contract = editedOf(root, ({ screens: { platform } }) => {
+      delete platform.actions['accounts.unban']
+    })
+
+    expect(listed(actionsAhead({ contract, root, env: AHEAD }))).toEqual({
+      added: [],
+      changed: [],
+      removed: ['accounts.unban'],
+    })
   })
 
   it.each([
@@ -98,11 +157,22 @@ describe('actionsAhead', () => {
     ['with the ahead mode but no base', { CONTRACT_AHEAD: '1' }],
     ['with the ahead mode and an empty base', { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: '' }],
     ['with a base but the ahead mode off', { CONTRACT_AHEAD: '0', CONTRACT_AHEAD_BASE: 'base' }],
-  ] as const)('lets no action wait %s', (_, env) => {
+  ] as const)('names nothing %s, whatever the contract now declares', (_, env) => {
     const root = sample()
-    const declared = [...actionsOf(root), ADDED]
+    const contract = editedOf(root, ({ screens: { platform } }) => {
+      platform.actions[ADDED] = platform.actions['accounts.ban'] ?? expect.unreachable('ban')
+      delete platform.actions['accounts.unban']
 
-    expect([...actionsAhead({ declared, root, env })]).toEqual([])
+      const reason = platform.values?.['ban-reason'] ?? expect.unreachable('ban-reason')
+
+      reason.maxLength = (reason.maxLength ?? 0) + 1
+    })
+
+    expect(listed(actionsAhead({ contract, root, env }))).toEqual({
+      added: [],
+      changed: [],
+      removed: [],
+    })
   })
 
   it('fails when the base names no commit, rather than letting every action wait', () => {
@@ -110,7 +180,7 @@ describe('actionsAhead', () => {
 
     expect(() =>
       actionsAhead({
-        declared: [ADDED],
+        contract: contractOf(root),
         root,
         env: { CONTRACT_AHEAD: '1', CONTRACT_AHEAD_BASE: 'nowhere' },
       }),

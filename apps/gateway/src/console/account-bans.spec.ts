@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { DataError, LocalDb } from '@workspace/data'
+import type { LocalDb } from '@workspace/data'
 import { openTestDb } from '@workspace/data/testing'
 import { type IdentityId, identityIdFactory } from '@workspace/ids'
-import { CONTRACT_ROLES } from '@workspace/kernel'
 import { CLOSE } from '@workspace/replica/protocol'
 import { manualClock } from '@workspace/replica/testing'
 import { z } from '@workspace/zod'
 
 import { sessionStates } from '../auth/__fixtures__/account-ban'
-import identityRoleSetStatement from '../auth/__fixtures__/identity-role-set.surql'
 import {
   ANN,
   ARGON2_WAIT,
@@ -19,20 +17,20 @@ import {
   liveSession,
   mountedOnRealAuth,
   PASSWORD,
-  postTo,
   signedInOn,
   signInRequest,
   welcomed,
 } from '../auth/auth-handler/__fixtures__/mount'
+import type { ConnectionRegistry } from '../sync/connections'
 
 import { MADE_AT, writeAccount, writeSession } from './__fixtures__/accounts'
 import { banOf, sessionEndingsOf } from './__fixtures__/ban-rows'
+import { consolePortsOver, outcomeOf } from './__fixtures__/console-ports'
 import identityUpdateRefuseStatement from './__fixtures__/identity-update-refuse.surql'
 import sessionUpdateRefuseStatement from './__fixtures__/session-update-refuse.surql'
-import { unaskedActions } from './__fixtures__/unasked-actions'
 import { AccountBans } from './account-bans'
-import { AccountDirectory } from './account-directory'
-import { consoleRoutes } from './console-routes'
+import { accountSockets } from './account-sockets'
+import { banAccount } from './application/ban.policy'
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -252,51 +250,36 @@ const FROM = '203.0.113.7'
 const MINUTE_MS = 60_000
 
 /**
- * The console's routes over the mount's directory, its gateway sessions, its registry of sockets,
- * its clock and the accounts' turns its own routes take, as the server serves them, with an
- * operator signed in on its desk: `ban` bans an account as that operator, and `closes` keeps each
- * close the console asked for.
+ * The console's ban over the mount's directory, its gateway sessions, its clock and the accounts'
+ * turns its own routes take, as the gateway serves it, with an operator signed in on its console:
+ * `ban` bans an account as that operator, and `closes` keeps each close the console asked for. The
+ * recorder wraps the mount's registry itself, not the mount's own recorder, so a console close
+ * lands in `closes` and never in `mounted.closes`.
  */
 async function consoleOver(mounted: Mounted) {
-  const operator = await signedInOn(mounted, 'operator@example.test', ['desk'])
   const closes: Close[] = []
-  const failures: DataError[] = []
+  const recorder: Pick<ConnectionRegistry, 'close' | 'mark' | 'closeEnded'> = {
+    close: (identity, device, code) => {
+      closes.push([identity, device, code])
 
-  await mounted.local.db.query(identityRoleSetStatement, {
-    identity: operator.identity,
-    role: CONTRACT_ROLES.operator,
-  })
-
-  const routes = consoleRoutes({
-    sessions: mounted.sessions,
-    accounts: new AccountDirectory(mounted.local),
-    bans: new AccountBans({ directory: mounted.local, clock: mounted.clock }),
-    ...unaskedActions,
-    connections: {
-      close: (identity, device, code) => {
-        closes.push([identity, device, code])
-
-        return mounted.registry.close(identity, device, code)
-      },
-      mark: () => mounted.registry.mark(),
-      closeEnded: (identity, mark, sessions, code) => {
-        closes.push([identity, sessions, code])
-
-        return mounted.registry.closeEnded(identity, mark, sessions, code)
-      },
+      return mounted.registry.close(identity, device, code)
     },
-    turns: mounted.turns,
-    onFailure: (error) => failures.push(error),
+    mark: () => mounted.registry.mark(),
+    closeEnded: (identity, mark, sessions, code) => {
+      closes.push([identity, sessions, code])
+
+      return mounted.registry.closeEnded(identity, mark, sessions, code)
+    },
+  }
+  const consoled = await consolePortsOver(mounted, {
+    ports: { sockets: accountSockets(recorder) },
   })
+  const ban = banAccount(consoled.ports)
 
   return {
     closes,
-    failures,
     ban: async (identity: IdentityId) =>
-      routes(
-        postTo(`/console/accounts/${identity}/ban`, { reason: 'spam' }, operator.on('desk')),
-        FROM,
-      ),
+      outcomeOf(await ban(consoled.asker, { id: identity, reason: 'spam' })),
   }
 }
 
@@ -328,7 +311,7 @@ describe("the ban's boundary, against a sign-in held at its admission", () => {
 
     const bannedAt = await aMinuteLater(mounted)
 
-    expect((await operators.ban(ann.identity))?.status).toBe(204)
+    expect(await operators.ban(ann.identity)).toEqual({ ok: undefined })
     expect(ann.sockets.get('laptop')?.ended).toEqual([CLOSE.banned])
 
     await aMinuteLater(mounted)
@@ -344,7 +327,6 @@ describe("the ban's boundary, against a sign-in held at its admission", () => {
     expect(operators.closes).toEqual([[ann.identity, undefined, CLOSE.banned]])
     // The refused sign-in closed nothing.
     expect(mounted.closes).toEqual([])
-    expect(operators.failures).toEqual([])
   }, 30_000)
 
   it('leaves to the ban a sign-in admitted before it: 200 with its token, then its session ended banned and its socket closed 4004', async () => {
@@ -372,7 +354,7 @@ describe("the ban's boundary, against a sign-in held at its admission", () => {
 
     const bannedAt = await aMinuteLater(mounted)
 
-    expect((await operators.ban(ann.identity))?.status).toBe(204)
+    expect(await operators.ban(ann.identity)).toEqual({ ok: undefined })
     expect(phone?.ended).toEqual([CLOSE.banned])
     expect(ann.sockets.get('laptop')?.ended).toEqual([CLOSE.banned])
     expect(await rowsOf(mounted.local, ann.identity)).toEqual([
@@ -380,6 +362,5 @@ describe("the ban's boundary, against a sign-in held at its admission", () => {
       ['phone', false, bannedAt, 'banned'],
     ])
     expect((await mounted.sessions.read(token)).kind).toBe('none')
-    expect(operators.failures).toEqual([])
   }, 30_000)
 })

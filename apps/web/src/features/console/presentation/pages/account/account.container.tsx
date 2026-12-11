@@ -18,6 +18,7 @@ import {
   AccountCardSearchSchema,
   accountIdOf,
 } from '../../../domain/account-card.entity'
+import { ConsoleTexts } from '../../console-texts'
 
 import { type AccountLinkProps, AccountView } from './account.view'
 
@@ -31,6 +32,15 @@ const RouterLink = ({ to, ...props }: AccountLinkProps) => <Link to={to} {...pro
  * afresh: its fields, its errors and its flow.
  */
 export function AccountContainer() {
+  return (
+    <ConsoleTexts>
+      <AccountOfAddress />
+    </ConsoleTexts>
+  )
+}
+
+/** The card of the account the address names, or the gone account's. */
+function AccountOfAddress() {
   // The route read the address already: this reads it with the same schema, typed.
   const search = z.parse(AccountCardSearchSchema, useSearch({ strict: false }))
   const id = accountIdOf(search)

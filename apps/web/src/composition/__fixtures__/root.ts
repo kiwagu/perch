@@ -76,7 +76,7 @@ export async function bootRoot(
         fetcher: () => Promise.reject(new Error('the gateway is not reached in these tests')),
       }),
     accountsApi: (deps) =>
-      accountsApi('/backend', {
+      accountsApi('https://perch.test/backend', {
         ...deps,
         fetcher: () => Promise.reject(new Error('the gateway is not reached in these tests')),
       }),

@@ -10,6 +10,7 @@ import { expectFieldFacts, renderWithFacts } from '../../../../../field-facts.te
 import { bart, opal, una } from '../../../../../platform/__fixtures__/accounts'
 import type { AccountCard } from '../../../../../platform/accounts.port'
 import type { AccountErrorCode, AccountEvent } from '../../../application/account-machine/machine'
+import { ConsoleTexts } from '../../console-texts'
 import en from '../../i18n/console.en.json'
 import es from '../../i18n/console.es.json'
 
@@ -59,19 +60,21 @@ function renderView(
   const account = 'account' in props ? given : unaCard
 
   renderWithFacts(
-    <AccountView
-      account={account}
-      failure={failure}
-      areas={{
-        errors: {},
-        name: account?.name ?? '',
-        email: '',
-        reason: '',
-        can: () => true,
-        ...handlers,
-        ...areas,
-      }}
-    />,
+    <ConsoleTexts>
+      <AccountView
+        account={account}
+        failure={failure}
+        areas={{
+          errors: {},
+          name: account?.name ?? '',
+          email: '',
+          reason: '',
+          can: () => true,
+          ...handlers,
+          ...areas,
+        }}
+      />
+    </ConsoleTexts>,
     { locale, es },
   )
 
