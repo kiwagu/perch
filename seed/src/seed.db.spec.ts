@@ -203,11 +203,13 @@ describe('seeding through the gateway', () => {
       await readOrganisation(client, acme.key, beto ?? expect.unreachable('beto'))
     )._unsafeUnwrap()
 
-    expect(seenByBeto.membership).toEqual({
-      tenant: { id: acme.id, key: acme.key, name: 'Acme Corp' },
-      role: CONTRACT_ROLES.member,
-    })
-    expect(seenByBeto.notes).toEqual([])
+    expect(seenByBeto.membership.tenant).toEqual({ id: acme.id, key: acme.key, name: 'Acme Corp' })
+    expect(seenByBeto.membership.role).toBe(CONTRACT_ROLES.member)
+    expect(seenByBeto.membership.generation.id).toMatch(/^mbr_/)
+    // The note the administrator wrote before Beto joined reached his device by rows.
+    expect(seenByBeto.notes.map(({ id, text }) => ({ id, text }))).toEqual([
+      { id: acme.note, text: 'Welcome to Acme Corp.' },
+    ])
 
     const seenByAnn = (
       await readOrganisation(client, acme.key, ann ?? expect.unreachable('ann'))
@@ -243,6 +245,18 @@ describe('seeding through the gateway', () => {
     expect(before.accepted).toBeGreaterThan(0)
     // The second run signed in and found everything in place: the gateway accepted nothing new.
     expect(await leftOnStand(target, second)).toEqual(before)
+
+    // The note is there once, under the id the first run gave it.
+    const beto = catalog.accounts.find((preset) => preset.ref === 'beto')
+    const seen = (
+      await readOrganisation(
+        client,
+        'acme',
+        accountFor(beto ?? expect.unreachable('a preset beto'), mode),
+      )
+    )._unsafeUnwrap()
+
+    expect(seen.notes.map(({ id }) => id)).toEqual([first.organisations['acme']?.note])
   })
 
   it('finds an organisation of its key only as its administrator', async () => {

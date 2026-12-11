@@ -95,7 +95,8 @@ describe('consoleRoutes: POST /console/accounts/:id/removal', () => {
 
     expect((await mounted.act(await mounted.identityOf(user.email), 'removal')).status).toBe(204)
 
-    const notice = await mounted.outbox.next(BOB, 1)
+    // The teardown took the jobs of the account's earlier mails: the notice is the one left.
+    const notice = await mounted.outbox.next(BOB, 0)
 
     expect(notice.subject).toBe('Tu cuenta de Perch fue eliminada')
     expect(notice.html).toContain('lang="es"')
@@ -148,7 +149,7 @@ describe('consoleRoutes: POST /console/accounts/:id/removal', () => {
     expect(mounted.closes).toEqual([])
     expect((await mounted.sessions.read(bob.tokens.get('desk') ?? '')).kind).toBe('session')
     expect(await membersOf(mounted, bob, 'shared')).toEqual([BOB, CAT])
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
     expect(mounted.consoleFailures).toEqual([])
 
     // Once cat is gone, bob is removed with the organisation.
@@ -180,14 +181,14 @@ describe('consoleRoutes: POST /console/accounts/:id/removal', () => {
     const mounted = await consoleOnMount({
       teardown: (real) => ({
         addressee: (identity) => real.addressee(identity),
-        remove: (identity) => {
+        remove: (identity, notice) => {
           if (failing) {
             failing = false
 
             return errAsync(failure)
           }
 
-          return real.remove(identity)
+          return real.remove(identity, notice)
         },
       }),
     })
@@ -203,12 +204,13 @@ describe('consoleRoutes: POST /console/accounts/:id/removal', () => {
     // It left its organisations and its devices, the account itself still there, told nothing.
     expect(await mounted.card(bob.identity)).toMatchObject({ organisations: [] })
     expect(bob.sockets.get('desk')?.ended).toEqual([CLOSE.revoked])
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
 
     expect((await mounted.act(bob.identity, 'removal')).status).toBe(204)
     expect(await mounted.card(bob.identity)).toBeUndefined()
-    expect((await mounted.outbox.next(BOB, 1)).subject).toBe('Your Perch account was deleted')
-    expect(mounted.outbox.to(BOB)).toHaveLength(2)
+    // One notice, the teardown having taken the jobs of the account's earlier mails.
+    expect((await mounted.outbox.next(BOB, 0)).subject).toBe('Your Perch account was deleted')
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 
   it('answers an id no account has, and an id of another form, 404 account-gone', async () => {
@@ -240,7 +242,8 @@ describe('consoleRoutes: POST /console/accounts/:id/removal', () => {
 
     expect(await removing).toMatchObject({ status: 404, body: { code: 'account-gone' } })
     expect(mounted.steps).toEqual([])
-    expect(mounted.outbox.to(BOB)).toHaveLength(1)
+    // The teardown that ran meanwhile took the account's jobs, and the removal queued none.
+    expect(await mounted.outbox.to(BOB)).toEqual([])
   })
 
   it("runs two operators' removals of one account one after the other: the second finds it gone", async () => {
@@ -261,6 +264,7 @@ describe('consoleRoutes: POST /console/accounts/:id/removal', () => {
 
     expect((await first).status).toBe(204)
     expect(await second).toMatchObject({ status: 404, body: { code: 'account-gone' } })
-    expect(mounted.outbox.to(BOB)).toHaveLength(2)
+    // One notice, the first removal's teardown having taken the jobs of the account's earlier mails.
+    expect(await mounted.outbox.to(BOB)).toHaveLength(1)
   })
 })

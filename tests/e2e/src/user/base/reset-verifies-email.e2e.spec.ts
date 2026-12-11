@@ -5,6 +5,7 @@ import { CONTRACT_ROUTES } from '@workspace/kernel'
 import { generate } from '../../support/data'
 import { appReady, expect, expectPathname, notice, startSignUp, test } from '../../support/fixtures'
 import { openDeclaredMail } from '../../support/mail-contract'
+import { mailbox } from '../../support/mailbox'
 import { askForReset, enterNewPassword, openResetMail } from '../../support/password-reset'
 
 test.describe('Reset the password of an account not verified yet', { tag: '@full' }, () => {
@@ -26,6 +27,10 @@ test.describe('Reset the password of an account not verified yet', { tag: '@full
     })
 
     await test.step('2. On device A, open [screen:user.forgot-password], enter the email into [user.forgot-password.email-input] and click [user.forgot-password.send-button]', async () => {
+      // The sign-up's mail has to be in the mailbox before the reset is asked: the worker sends
+      // the mails due at a poll side by side, so a reset mail asked before it arrived could come
+      // first and step 3 would take the sign-up's for it.
+      await mailbox.next(data.email, 0)
       // Expected: After step 2 [user.forgot-password.message] carries [code:check-your-mail], and
       //   [mail:request-password-reset] reaches the email (step 3 waits for it, after the
       //   sign-up's)

@@ -130,6 +130,7 @@ describe('collectFromSource', () => {
       inputs: [],
       colours: [],
       props: [],
+      rows: [],
       problems: [],
     })
   })

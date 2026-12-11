@@ -17,6 +17,7 @@ import {
 const acme: Membership = {
   tenant: { id: 'tnt_a', key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_a' },
 }
 
 describe('sync protocol', () => {
@@ -51,13 +52,13 @@ describe('sync protocol', () => {
     expect(decodeMessage(clientMessage, text).isErr()).toBe(true)
   })
 
-  it('takes a hello of protocol 9 only', () => {
+  it('takes a hello of protocol 10 only', () => {
     const hello = (protocol: number) =>
       JSON.stringify({ type: 'hello', protocol, token: 't', device: 'd' })
 
-    expect(PROTOCOL_VERSION).toBe(9)
-    expect(decodeMessage(clientMessage, hello(9)).isOk()).toBe(true)
-    expect(decodeMessage(clientMessage, hello(8)).isErr()).toBe(true)
+    expect(PROTOCOL_VERSION).toBe(10)
+    expect(decodeMessage(clientMessage, hello(10)).isOk()).toBe(true)
+    expect(decodeMessage(clientMessage, hello(9)).isErr()).toBe(true)
   })
 
   it('takes a hello that carries the session token, and no access or refresh key', () => {
@@ -151,6 +152,7 @@ describe('sync protocol', () => {
           { region: 'tenant:acme', head: 2 },
         ],
         memberships: [acme],
+        revision: 3,
         roles: [CONTRACT_ROLES.operator],
         time: 1,
       },
@@ -159,11 +161,12 @@ describe('sync protocol', () => {
         identity: 'idn_b',
         regions: [{ region: 'identity:idn_b', head: 0 }],
         memberships: [],
+        revision: 0,
         roles: [],
         time: 1,
       },
-      { type: 'memberships', memberships: [acme] },
-      { type: 'memberships', memberships: [] },
+      { type: 'memberships', memberships: [acme], revision: 4 },
+      { type: 'memberships', memberships: [], revision: 5 },
       { type: 'updates', region: 'identity:idn_a', bytes, head: 3, snapshot: false },
       { type: 'ack', region: 'identity:idn_a', batch: 2, head: 4, compact: false },
       {
@@ -192,6 +195,7 @@ describe('sync protocol', () => {
         identity: 'idn_a',
         regions: [],
         memberships: [],
+        revision: 0,
         time: 1,
         ...fields,
       })
@@ -206,5 +210,23 @@ describe('sync protocol', () => {
   it('parses a membership and refuses a role it does not know', () => {
     expect(membership.parse(acme)).toEqual(acme)
     expect(membership.safeParse({ ...acme, role: 'owner' }).success).toBe(false)
+  })
+
+  it('refuses a membership without its generation, and a list or a welcome without its revision', () => {
+    const { generation: _, ...bare } = acme
+
+    expect(membership.safeParse(bare).success).toBe(false)
+    expect(
+      decodeMessage(
+        serverMessage,
+        JSON.stringify({ type: 'memberships', memberships: [acme] }),
+      ).isErr(),
+    ).toBe(true)
+    expect(
+      decodeMessage(
+        serverMessage,
+        JSON.stringify({ type: 'memberships', memberships: [acme], revision: -1 }),
+      ).isErr(),
+    ).toBe(true)
   })
 })

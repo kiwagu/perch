@@ -267,13 +267,13 @@ describe('scenariosProblems', () => {
     expect(printed(contract)).toEqual([unsized])
 
     scenario.steps = [
-      'On devices B onward in turn, sign in, until [invariant:seat-limit.limit] are',
+      'On devices B onward in turn, sign in, until [invariant:seat-limit.limit] are: A and B onward',
     ]
 
     expect(printed(contract)).toEqual([])
 
     scenario.steps = [
-      'On devices A onward in turn, sign in, until [invariant:seat-limit.limit] are',
+      'On devices A onward in turn, sign in, until [invariant:seat-limit.limit] are: A onward',
     ]
 
     expect(printed(contract)).toEqual([])
@@ -367,7 +367,7 @@ describe('scenariosProblems', () => {
     }
     scenario.devices = { A: 'member', 'C+': 'member' }
     scenario.steps = [
-      'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are',
+      'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are: A and C onward',
       'On device E, open the page; device C and device A wait',
       'On devices D onward, close it',
       'Take browser G offline',
@@ -439,19 +439,21 @@ describe('scenariosProblems', () => {
       `${FILE}:1: steps[0]: counts device E alone, inside the group D+: the count reaches the group as "<X> onward", X at or before D`,
     ])
   })
-  it('reads a sizing step that lists no counted devices, the form before the list, with no size', () => {
+  it('refuses a sizing step that lists no counted devices', () => {
     const contract = sampleContract()
     const scenario = firstScenario(contract)
 
     contract.screens.platform.invariants = {
-      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 1 } },
+      'seat-limit': { rule: 'At most {limit} seats.', refuses: 'saved', values: { limit: 3 } },
     }
     scenario.devices = { A: 'member', C: 'member', 'D+': 'member' }
     scenario.steps = [
       'On devices C onward in turn, sign in, until [invariant:seat-limit.limit] are',
     ]
 
-    expect(printed(contract)).toEqual([])
+    expect(printed(contract)).toEqual([
+      `${FILE}:1: steps[0]: ends its count with no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D`,
+    ])
   })
   it('reads a range or a list of letters whole, and refuses one that reaches into the group', () => {
     const contract = sampleContract()

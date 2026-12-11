@@ -236,6 +236,15 @@ describe('platformSchema codes, result and invariants', () => {
     ).toBe(true)
     expect(parses({ codes: {} })).toBe(true)
   })
+  it('accepts an invariant the platform keeps itself, with system and no refusal code', () => {
+    expect(
+      parses(
+        {},
+        { invariants: { 'rows-converge': { rule: 'Each connection converges.', system: true } } },
+      ),
+    ).toBe(true)
+    expect(parses({}, { invariants: { x: { rule: 'Some rule.', system: false } } })).toBe(false)
+  })
   it('still accepts the codes as a list of names', () => {
     expect(parses({ codes: ['failed'] })).toBe(true)
   })
@@ -292,9 +301,9 @@ describe('platformSchema codes, result and invariants', () => {
       expect(parses({}, stating(values)), JSON.stringify(values)).toBe(false)
     }
   })
-  it('refuses an invariant without its rule or its code, with a key of its own, or misnamed', () => {
+  it('refuses an invariant without its rule, with a key of its own, or misnamed', () => {
+    // Neither or both of `refuses` and `system` is the contract check's, which names the fix.
     for (const invariants of [
-      { 'device-limit': { rule: 'Ten devices at most.' } },
       { 'device-limit': { refuses: 'device-limit' } },
       { 'device-limit': { rule: '', refuses: 'device-limit' } },
       { 'device-limit': { rule: 'Ten devices at most.', refuses: 'device-limit', actions: [] } },

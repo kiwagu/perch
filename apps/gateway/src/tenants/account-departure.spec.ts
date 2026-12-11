@@ -6,6 +6,7 @@ import { membershipIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { manualClock } from '@workspace/replica/testing'
 
+import { bare } from './__fixtures__/bare-memberships'
 import { closeDepartures, departureHarness } from './__fixtures__/departures'
 import identityForget from './__fixtures__/identity-forget.surql'
 import invitationRows from './__fixtures__/invitation-rows.surql'
@@ -46,7 +47,9 @@ describe('AccountDeparture', () => {
     expect(await definitionOf('t1')).toBeUndefined()
     expect(await tenantRowOf('t1')).toEqual([])
     expect(await rolesIn(ann, 't1')).toEqual([])
-    expect(await organisations.membershipsOf(ann)).toEqual(ok([]))
+    expect((await organisations.membershipsOf(ann)).map(({ memberships }) => memberships)).toEqual(
+      ok([]),
+    )
 
     // The cached connection went with the database: the next one is opened anew.
     expect(opened).toEqual(['t1'])
@@ -124,7 +127,9 @@ describe('AccountDeparture', () => {
     expect(await organisations.leaveAll(ann)).toEqual(ok(undefined))
     expect(await rolesIn(ann, 't3')).toEqual([])
     expect(await rolesIn(bob, 't3')).toEqual([CONTRACT_ROLES.admin])
-    expect(await organisations.membershipsOf(bob)).toEqual(ok([t3]))
+    expect((await organisations.membershipsOf(bob)).map(({ memberships }) => memberships)).toEqual(
+      ok([t3]),
+    )
     expect(await membersIn('t3')).toEqual([{ identity: bob, role: CONTRACT_ROLES.admin }])
     expect(await notesIn('t3')).toEqual([{ author: ann, text: 'written by ann' }])
     expect(await definitionOf('t3')).toMatch(/^DEFINE DATABASE t_t3 STRICT\b/)
@@ -303,6 +308,37 @@ describe('AccountDeparture', () => {
 
     expect((await departure.blocked(ann))._unsafeUnwrapErr()).toMatchObject(unknown)
     expect((await organisations.leaveAll(ann))._unsafeUnwrapErr()).toMatchObject(unknown)
+  })
+
+  it("counts an organisation's memberships and admins through the membership_tenant index, never by reading every membership", async () => {
+    const { directory, ann } = await departureHarness()
+    // A departure counts the memberships and the admins of each organisation of the identity, so
+    // a read of the whole table would grow with every organisation's members. The plan of the
+    // statement's own text shows its read of the identity's memberships; each count reads in a
+    // block, whose plan that one hides, so each is explained alone with the block's key bound to
+    // an organisation.
+    const [plan] = await directory.db.query<[string]>(`EXPLAIN ${departingMembershipsStatement}`, {
+      identity: recordId('identity', ann),
+    })
+
+    expect(plan).not.toContain('TableScan')
+    expect(plan).toContain('index: membership_identity_tenant')
+
+    const tenant = tenantIdFactory.create()
+    const organisation = recordId('tenant', tenant)
+    const counts = await Promise.all(
+      [...departingMembershipsStatement.matchAll(/\(\s*(SELECT\b[^)]*)\)/g)].map(
+        async ([, read]) =>
+          (await directory.db.query<[string]>(`EXPLAIN ${read}`, { organisation }))[0],
+      ),
+    )
+
+    expect(counts).toHaveLength(2)
+    for (const count of counts) {
+      expect(count).not.toContain('TableScan')
+      expect(count).toContain('index: membership_tenant')
+      expect(count).toContain(tenant)
+    }
   })
 })
 
@@ -488,7 +524,9 @@ describe('AccountDeparture beside other changes of the same organisation', () =>
     expect(
       (await directory.db.query<[Array<{ key: string; email: string }>]>(invitationRows))[0],
     ).toEqual([])
-    expect(await organisations.membershipsOf(bob)).toEqual(ok([]))
+    expect((await organisations.membershipsOf(bob)).map(({ memberships }) => memberships)).toEqual(
+      ok([]),
+    )
   })
 
   it("a departure asked while an invitation's acceptance is under way is refused once it made the admin the last one", async () => {
@@ -516,7 +554,7 @@ describe('AccountDeparture beside other changes of the same organisation', () =>
     await vi.waitFor(() => expect(sentCount(departingMembershipsStatement)).toBe(reads + 1))
     held.release()
 
-    expect((await accepting)._unsafeUnwrap()).toEqual({
+    expect(bare((await accepting)._unsafeUnwrap().membership)).toEqual({
       tenant: t1.tenant,
       role: CONTRACT_ROLES.member,
     })

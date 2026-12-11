@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DataError, dataError, type LocalDb } from '@workspace/data'
 import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { type IdentityId, identityIdFactory, noteIdFactory, tenantIdFactory } from '@workspace/ids'
+import { type IdentityId, identityIdFactory, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Membership } from '@workspace/replica/protocol'
+import { tabPeers } from '@workspace/replica/rows'
+import { FakeLocks } from '@workspace/replica/testing'
 
-import { createNote, organisationShape } from './__fixtures__/note'
+import { createSettings, settingsIdOf, settingsShape } from './__fixtures__/organisation-settings'
 import { openTenantSpace, type TenantSpace, TenantSpaces } from './tenant-space'
 
 const ann = identityIdFactory.create()
@@ -16,6 +18,7 @@ const ann = identityIdFactory.create()
 const membership = (key: string): Membership => ({
   tenant: { id: tenantIdFactory.create(), key, name: key },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${key}` },
 })
 
 const acme = membership('acme')
@@ -58,7 +61,12 @@ async function openTenants(
       {
         identity: ann,
         openLocal: opening.open,
+        deleteLocal: () => okAsync(undefined),
+        inventory: { generationOf: () => undefined, record: () => {} },
         schema: replicaSchema,
+        locks: new FakeLocks(),
+        peers: tabPeers(),
+        onRowsWritten: () => {},
         onError: (error) => errors.push(error),
       },
       memberships,
@@ -80,22 +88,24 @@ describe('openTenantSpace', () => {
     const tenant: TenantSpace = (
       await openTenantSpace({
         key: 'acme',
+        identity: 'idn_ann',
         openLocal: () => okAsync(local),
         schema: replicaSchema,
+        locks: new FakeLocks(),
+        peers: tabPeers(),
+        onRowsWritten: () => {},
         onError: (error) => expect.unreachable(error.message),
       })
     )._unsafeUnwrap()
-    const id = noteIdFactory.create()
+    const id = settingsIdOf('acme')
 
     expect(tenant.key).toBe('acme')
     expect(tenant.region.ref).toEqual({ kind: 'tenant', id: 'tenant:acme' })
     expect((await tenant.unsent())._unsafeUnwrap()).toBe(false)
-    expect((await tenant.writePath.run(createNote, { id, author: ann, text: 'Hi' })).isOk()).toBe(
-      true,
-    )
+    expect((await tenant.writePath.run(createSettings, { id, locale: 'en' })).isOk()).toBe(true)
     expect((await tenant.flush()).isOk()).toBe(true)
-    expect((await tenant.runner.read(organisationShape, {}))._unsafeUnwrap()).toMatchObject([
-      { id, author: ann, text: 'Hi' },
+    expect((await tenant.runner.read(settingsShape, {}))._unsafeUnwrap()).toEqual([
+      { id, locale: 'en' },
     ])
     expect((await tenant.unsent())._unsafeUnwrap()).toBe(true)
 
@@ -115,8 +125,12 @@ describe('openTenantSpace', () => {
 
     const opened = await openTenantSpace({
       key: 'acme',
+      identity: 'idn_ann',
       openLocal: () => okAsync(broken),
       schema: replicaSchema,
+      locks: new FakeLocks(),
+      peers: tabPeers(),
+      onRowsWritten: () => {},
       onError: () => {},
     })
 
@@ -203,7 +217,7 @@ describe('TenantSpaces', () => {
     tenants.select('globex')
 
     expect(tenants.current()).toBe('acme')
-    expect(await tenants.change([acme, globex])).toEqual({ changed: false, left: [] })
+    expect(await tenants.change([acme, globex])).toEqual({ changed: false, left: [], replaced: [] })
     expect(asked.map(({ key }) => key)).toEqual(['acme', 'globex', 'globex'])
   })
 
@@ -213,7 +227,7 @@ describe('TenantSpaces', () => {
 
     const same = await tenants.change([globex, acme])
 
-    expect(same).toEqual({ changed: false, left: [] })
+    expect(same).toEqual({ changed: false, left: [], replaced: [] })
 
     const { changed, left } = await tenants.change([acme, initech])
 

@@ -48,6 +48,8 @@ export interface SeededOrganisation {
   readonly id: string
   readonly key: string
   readonly name: string
+  /** The id of the note its administrator wrote into it, when the catalog gives it one. */
+  readonly note?: string
 }
 
 /** What a seed run created or found, by catalog ref. */
@@ -149,7 +151,8 @@ function accountOf(
 }
 
 /**
- * One organisation: its administrator signs in, creates it and invites each member, which answers
+ * One organisation: its administrator signs in, creates it, writes its note once (when the
+ * catalog gives one), and invites each member, which answers
  * the invitation each member then signs in to accept by its id; a member that is one already (a
  * second run) answers none, and does not sign in.
  */
@@ -161,10 +164,18 @@ function seedOrganisation(
 ): ResultAsync<SeededOrganisation, SeedError> {
   const organisation = organisationFor(preset, mode)
 
+  const { note } = preset
+
   return accountOf(presets, preset.admin, mode)
     .andThen((admin) => client.signIn(admin))
     .andThen(() => client.ensureOrganisation(organisation))
     .andThen((membership) =>
+      (note === undefined
+        ? okAsync<string | undefined, SeedError>(undefined)
+        : client.ensureNote(organisation.key, note)
+      ).map((noteId) => ({ membership, noteId })),
+    )
+    .andThen(({ membership, noteId }) =>
       preset.members
         .reduce<ResultAsync<readonly Invitation[], SeedError>>(
           (invited, ref) =>
@@ -195,6 +206,7 @@ function seedOrganisation(
           id: membership.tenant.id,
           key: membership.tenant.key,
           name: membership.tenant.name,
+          ...(noteId === undefined ? {} : { note: noteId }),
         })),
     )
 }

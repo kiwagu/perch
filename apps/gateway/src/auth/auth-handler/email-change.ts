@@ -226,7 +226,14 @@ export async function confirmEmail(
         return refused(401, 'link-invalid')
       }
 
-      const moved = await deps.emailChanges.move(claims.identity, claims.email, claims.newEmail)
+      // The notice to the old email commits with the move, or not at all.
+      const notice = await deps.mails.emailChangedJob(claims.identity, claims.email)
+      const moved = await deps.emailChanges.move(
+        claims.identity,
+        claims.email,
+        claims.newEmail,
+        notice,
+      )
 
       if (moved.isErr()) {
         return internal()
@@ -236,7 +243,6 @@ export async function confirmEmail(
         return refused(401, 'link-invalid')
       }
 
-      deps.mails.emailChanged(claims.identity, claims.email)
       // Every device shows the profile's email: it follows the account's, in the account's next
       // turn, once this one ended, so the answer waits for nothing the account's profile decides,
       // and a later change of the email follows after it. A gateway that stops before it ran

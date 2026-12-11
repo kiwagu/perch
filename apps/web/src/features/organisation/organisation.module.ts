@@ -40,6 +40,18 @@ export const OrganisationModule = defineModule({
           container.get(COMMANDS),
           { shape: organisationShape, commands: organisationCommands },
           () => container.get(ORGANISATION_SERVICE).ability(),
+          container.get(TENANT_COMMANDS),
+          (key) => {
+            const identity = container.get(SESSION).current()?.id
+            const membership = container
+              .get(ORGANISATION_SERVICE)
+              .memberships()
+              .find((each) => each.tenant.key === key)
+
+            return identity === undefined || membership === undefined
+              ? undefined
+              : { identity, generation: membership.generation }
+          },
         ),
     },
     {

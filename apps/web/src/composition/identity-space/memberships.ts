@@ -2,7 +2,8 @@
  * The organisations an identity's space follows. A change of memberships opens the databases of
  * new ones and deletes those of the ones the identity left, one change after the other; the
  * organisation databases the device counts for the identity go once it no longer belongs to
- * their organisation.
+ * their organisation. A membership that ended and began again (another generation) replaces its
+ * space: the old one stops syncing and its database is deleted before the new one opens.
  */
 
 import { dataError } from '@workspace/data'
@@ -88,23 +89,48 @@ export class SpaceMemberships {
     return this.#retained.deleteCounted(this.#space.tenantDatabases.keys())
   }
 
-  /** The engine stops before a database the identity left goes: the next one syncs only those still open. */
+  /**
+   * The engine stops before a database the identity left, or whose membership was replaced, goes:
+   * the next one syncs only those still open. A replaced one is counted under its new generation
+   * once its old database is deleted, and opens on a second pass, which the engine then syncs.
+   */
   async #change(next: readonly Membership[]): Promise<void> {
     if (this.#closing()) {
       return
     }
 
     const keys = keysOf(next)
+    const inventory = this.#space.tenantDatabases
 
-    this.#space.tenantDatabases.add([...keys])
+    inventory.add(next)
 
-    const { changed, left } = await this.#tenants.change(next)
+    const current = this.#tenants.current()
+    const { changed, left, replaced } = await this.#tenants.change(next)
 
     if (changed) {
       this.#leading.relead()
     }
 
-    this.#space.tenantDatabases.drop(await this.#tenants.delete(left))
+    const deleted = await this.#tenants.delete(left)
+
+    inventory.drop(deleted.filter((key) => !replaced.includes(key)))
+
+    if (replaced.length > 0) {
+      for (const membership of next) {
+        if (deleted.includes(membership.tenant.key)) {
+          inventory.record(membership.tenant.key, membership.generation)
+        }
+      }
+
+      if ((await this.#tenants.change(next)).changed) {
+        this.#leading.relead()
+      }
+
+      if (current !== undefined && replaced.includes(current)) {
+        this.#tenants.select(current)
+      }
+    }
+
     await this.#retained.deleteRetained(keys)
   }
 }

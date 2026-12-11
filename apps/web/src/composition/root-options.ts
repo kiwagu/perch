@@ -5,12 +5,12 @@ import type { ResultAsync } from 'neverthrow'
 import type { DataError, LocalDb } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { Clock } from '@workspace/replica'
+import type { RowTransport } from '@workspace/replica/rows'
 import type { LockManagerLike, SyncHints, SyncTransport } from '@workspace/replica/sync'
 
 import type { AccountsPort } from '../platform/accounts.port'
 import type { ClipboardPort } from '../platform/clipboard.port'
 import type { DevicesPort } from '../platform/devices.port'
-import type { InvitationsPort } from '../platform/invitations.port'
 import type { PasskeysPort } from '../platform/passkeys.port'
 import type { ServedBuildPort } from '../platform/served-build.port'
 import type { Theme } from '../platform/theme'
@@ -21,6 +21,7 @@ import type { CommandLogger } from './commands'
 import type { GatewayAuth } from './gateway-auth'
 import type { BearerDeps } from './gateway-bearer'
 import type { SyncState } from './identity-space'
+import type { InvitationsApi } from './invitations-api'
 import type { OrganisationsApi } from './organisations-api'
 import type { PasskeyCeremony } from './passkey-ceremony'
 import type { TransportContext, VisibilitySource } from './session'
@@ -51,7 +52,7 @@ export interface AppRootOptions {
   readonly organisationsApi: (deps: BearerDeps) => OrganisationsApi
   /** The gateway's device and invitation routes, called the same way. */
   readonly devicesApi: (deps: BearerDeps) => DevicesPort
-  readonly invitationsApi: (deps: BearerDeps) => InvitationsPort
+  readonly invitationsApi: (deps: BearerDeps) => InvitationsApi
   /** The gateway's routes of the account's second factor and passkeys, called the same way. */
   readonly twoFactorApi: (deps: BearerDeps) => TwoFactorPort
   readonly passkeysApi: (deps: BearerDeps) => PasskeysPort
@@ -62,7 +63,7 @@ export interface AppRootOptions {
   /** The clipboard of the device, which an invitation's link is copied to. */
   readonly clipboard: ClipboardPort
   /** The channel to the gateway for the tab that leads an identity's sync. */
-  readonly transport: (context: TransportContext) => SyncTransport
+  readonly transport: (context: TransportContext) => SyncTransport & RowTransport
   /**
    * The browser's Web Locks: one tab per identity leads its sync, and a sign-out waits for the
    * writes of every tab; undefined without them (such a browser does not sync).

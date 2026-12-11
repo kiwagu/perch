@@ -1,7 +1,8 @@
 /**
  * A simulated device for the gateway load test: the event-driven sibling of the smoke test's
  * device. It opens the sync socket, says hello, resolves with the welcome and hands every
- * later server message to the handler of its type, stamped with the time it arrived.
+ * later server message to the handler of its type, stamped with the time it arrived: a row
+ * message (decoded first) to its row side, every other one by the region path's protocol.
  */
 
 import {
@@ -9,32 +10,47 @@ import {
   clientMessage,
   decodeMessage,
   encodeMessage,
+  type MembershipGeneration,
   PROTOCOL_VERSION,
   type ServerMessage,
   serverMessage,
 } from '@workspace/replica/protocol'
+import {
+  decodeRowMessage,
+  encodeRowMessage,
+  type OutboxEntry,
+  rowClientMessage,
+  rowServerMessage,
+} from '@workspace/replica/rows'
 
 import { ClosedBeforeWelcome } from './closed-before-welcome'
+import { DeviceRows, type RowHandlers, type RowSubscription } from './device-rows'
+import type { RowInventory } from './row-inventory'
 
 export type Received<T extends ServerMessage['type']> = Extract<ServerMessage, { readonly type: T }>
 
 /** What a device does with the messages that follow its welcome. */
-export interface DeviceHandlers {
+export interface DeviceHandlers extends RowHandlers {
   /** `at` is `performance.now()` when the message arrived. */
   readonly onUpdates: (message: Received<'updates'>, at: number) => void
   readonly onAck: (message: Received<'ack'>, at: number) => void
   readonly onCompaction: (message: Received<'compaction'>) => void
   readonly onReject: (message: Received<'reject'>) => void
-  /** A server `error` frame or a protocol problem on the socket, in words. */
+  /**
+   * A server `error` frame or a protocol problem on the socket, in words; it also ends the wait
+   * of each row subscription not complete yet.
+   */
   readonly onError: (problem: string) => void
   readonly onClose: (code: number) => void
 }
 
 export class LoadDevice {
   readonly #socket: WebSocket
+  readonly #rows: DeviceRows
 
-  private constructor(socket: WebSocket) {
+  private constructor(socket: WebSocket, rows: DeviceRows) {
     this.#socket = socket
+    this.#rows = rows
   }
 
   /**
@@ -58,7 +74,8 @@ export class LoadDevice {
     if (signal?.aborted) throw new Error(`open of ${url} aborted`)
 
     const socket = new WebSocket(url)
-    const device = new LoadDevice(socket)
+    const rows = new DeviceRows(handlers)
+    const device = new LoadDevice(socket, rows)
     let welcomed = false
     let deadline: ReturnType<typeof setTimeout> | undefined
     /** Aborted when the open is over, which drops the listener it put on `signal`. */
@@ -78,14 +95,22 @@ export class LoadDevice {
 
         /** Before the welcome a problem fails the open; after it the handler counts it. */
         const problem = (text: string): void => {
-          if (welcomed) handlers.onError(text)
-          else reject(new Error(text))
+          if (welcomed) {
+            rows.fail(new Error(text))
+            handlers.onError(text)
+          } else {
+            reject(new Error(text))
+          }
         }
 
         socket.addEventListener('error', () => problem(`socket error on ${url}`))
         socket.addEventListener('close', (event) => {
-          if (welcomed) handlers.onClose(event.code)
-          else reject(new ClosedBeforeWelcome(url, event.code))
+          if (welcomed) {
+            rows.fail(new Error(`the socket closed with ${event.code}`))
+            handlers.onClose(event.code)
+          } else {
+            reject(new ClosedBeforeWelcome(url, event.code))
+          }
         })
         socket.addEventListener('message', (event) => {
           const at = performance.now()
@@ -97,9 +122,20 @@ export class LoadDevice {
             return
           }
 
+          const row = decodeRowMessage(rowServerMessage, data)
+
+          if (row.isOk()) {
+            if (welcomed) rows.take(row.value, at)
+            else reject(new Error(`expected welcome, received ${row.value.type}`))
+
+            return
+          }
+
           decodeMessage(serverMessage, data).match(
             (message) => {
-              if (welcomed) {
+              if (welcomed && message.type === 'error') {
+                problem(`error ${message.code} (${message.message})`)
+              } else if (welcomed) {
                 LoadDevice.#dispatch(message, at, handlers)
               } else if (message.type === 'welcome') {
                 welcomed = true
@@ -141,11 +177,8 @@ export class LoadDevice {
       case 'reject':
         handlers.onReject(message)
         break
-      case 'error':
-        handlers.onError(`error ${message.code} (${message.message})`)
-        break
       default:
-        // memberships, heads and the rest do not matter to the load.
+        // memberships, heads and the rest do not matter to the load; an error is a problem.
         break
     }
   }
@@ -170,6 +203,27 @@ export class LoadDevice {
   /** Proposes `snapshot` as the compaction of `region` up to head `covers`. */
   compact(region: string, covers: number, snapshot: Uint8Array<ArrayBuffer>): void {
     this.send({ type: 'compact', region, covers, snapshot })
+  }
+
+  /**
+   * Subscribes to the rows of `region`, under the membership `generation`, with what `inventory`
+   * holds; every unit applied after updates `inventory`, which outlives this socket.
+   */
+  rowSubscribe(
+    region: string,
+    generation: MembershipGeneration,
+    inventory: RowInventory,
+  ): RowSubscription {
+    const { subscription, message } = this.#rows.subscribe(region, generation, inventory)
+
+    this.#socket.send(encodeRowMessage(rowClientMessage, message))
+
+    return subscription
+  }
+
+  /** Sends `entry` as a row command under `subscription`. */
+  rowCommand(subscription: RowSubscription, entry: OutboxEntry): void {
+    this.#socket.send(encodeRowMessage(rowClientMessage, this.#rows.command(subscription, entry)))
   }
 
   close(): void {

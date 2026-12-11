@@ -1,17 +1,18 @@
-import { noteIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import type { Mailbox } from '@workspace/mailbox'
 import { RegionDoc } from '@workspace/replica'
 import { type Membership, membership } from '@workspace/replica/protocol'
+import { tabPeers } from '@workspace/replica/rows'
 import { z } from '@workspace/zod'
 
-import { noteCreate, noteDelete, noteUpdate } from '../../../src/sync/__fixtures__/note'
+import type { SmokeDevice } from '../device'
 import { freshPassword } from '../fresh-password'
 import { callAs, postCredentials, type SignedIn, signUp } from '../http'
 import { reported } from '../reported-answer'
-import { check, hello, type Opened, step, takeUpdates, unwrap } from '../steps'
+import { check, hello, type Opened, step, takeUpdates } from '../steps'
 
 import type { Member } from './member'
+import { acked, sendDelete, sendEdit, sendNote, takeAnswer, takeRows } from './notes'
 import { refusedWriteSteps } from './refused-writes'
 import { removalSteps } from './removal'
 
@@ -28,6 +29,37 @@ const listedMemberships = z.object({ memberships: z.array(membership) })
 /** Whether a welcome's regions name `region`. */
 function hasRegion(regions: readonly { readonly region: string }[], region: string): boolean {
   return regions.some((entry) => entry.region === region)
+}
+
+/** The membership of `key` among a welcome's memberships; the step fails without it. */
+function membershipOf(memberships: readonly Membership[], key: string): Membership {
+  const found = memberships.find((entry) => entry.tenant.key === key)
+
+  if (found === undefined) throw new Error(`no membership of ${key}`)
+
+  return found
+}
+
+/**
+ * `signedIn`'s member with its `device` subscribed to `region` and to its rows under
+ * `membership`, from nothing: the answers are the steps' to take.
+ */
+function subscribedMember(
+  signedIn: SignedIn,
+  device: SmokeDevice,
+  region: string,
+  membership: Membership,
+): Member {
+  device.subscribe(region)
+
+  return {
+    signedIn,
+    device,
+    doc: RegionDoc.inMemory('tenant', region),
+    rows: device.rowSubscribe(region, membership.generation),
+    peers: tabPeers(),
+    held: new Map(),
+  }
 }
 
 /** A welcome's memberships as `<key>:<role>`, the way the steps compare them. */
@@ -117,7 +149,6 @@ export async function organisationSteps(
     )
   })
 
-  const guestDoc = RegionDoc.inMemory('tenant', region)
   const guestDevice = await step(
     'invited device welcomed with the organisation region',
     async () => {
@@ -132,133 +163,124 @@ export async function organisationSteps(
         `no ${region} in ${JSON.stringify(welcome.regions)}`,
       )
 
-      return device
+      return { device, membership: membershipOf(welcome.memberships, key) }
     },
   )
 
-  await step(
-    'invited device subscribed to the organisation region: an empty snapshot',
+  const guestMember = await step(
+    "invited device subscribed to the organisation's region and rows: an empty snapshot, no rows",
     async () => {
-      guestDevice.subscribe(region)
-      check((await takeUpdates(guestDevice, guestDoc, true)) === 0, 'the snapshot is not at head 0')
-    },
-  )
+      const member = subscribedMember(guest, guestDevice.device, region, guestDevice.membership)
 
-  const ownerDoc = RegionDoc.inMemory('tenant', region)
-  const ownerDevice = await step('owner device subscribed to the organisation region', async () => {
-    const { device, welcome } = await hello(base, opened, owner)
-
-    check(
-      rolesOf(welcome.memberships) === `${key}:admin`,
-      `welcomed with ${JSON.stringify(welcome.memberships)}`,
-    )
-    check(hasRegion(welcome.regions, region), `no ${region} in ${JSON.stringify(welcome.regions)}`)
-    device.subscribe(region)
-    check((await takeUpdates(device, ownerDoc, true)) === 0, 'the snapshot is not at head 0')
-
-    return device
-  })
-
-  const noteId = noteIdFactory.create()
-
-  await step('invited device pushed a note: ack at head 1, owner device received it', async () => {
-    const created = await noteCreate(guestDoc, {
-      id: noteId,
-      author: guest.identity.id,
-      text: 'Hello team',
-    })
-
-    guestDevice.push(region, 1, unwrap(created))
-
-    const ack = await guestDevice.next('ack')
-
-    check(ack.batch === 1 && ack.head === 1, `ack of batch ${ack.batch} at head ${ack.head}`)
-    check((await takeUpdates(ownerDevice, ownerDoc, false)) === 1, 'owner got no update at head 1')
-    check(ownerDoc.recordJson(`note/${noteId}`)?.['text'] === 'Hello team', 'no note for the owner')
-  })
-
-  await step(
-    "owner (admin) edited the invited device's note: ack at head 2, invited device received it",
-    async () => {
-      const edited = await noteUpdate(ownerDoc, {
-        id: noteId,
-        text: 'Hello team, edited by the admin',
-      })
-
-      ownerDevice.push(region, 1, unwrap(edited))
-
-      const ack = await ownerDevice.next('ack')
-
-      check(ack.batch === 1 && ack.head === 2, `ack of batch ${ack.batch} at head ${ack.head}`)
       check(
-        (await takeUpdates(guestDevice, guestDoc, false)) === 2,
-        'invited device got no update at head 2',
+        (await takeUpdates(member.device, member.doc, true)) === 0,
+        'the snapshot is not at head 0',
+      )
+      await takeAnswer(member)
+      check(member.held.size === 0, `the invited device holds ${member.held.size} rows`)
+
+      return member
+    },
+  )
+
+  const ownerMember = await step(
+    "owner device subscribed to the organisation's region and rows",
+    async () => {
+      const { device, welcome } = await hello(base, opened, owner)
+
+      check(
+        rolesOf(welcome.memberships) === `${key}:admin`,
+        `welcomed with ${JSON.stringify(welcome.memberships)}`,
       )
       check(
-        guestDoc.recordJson(`note/${noteId}`)?.['text'] === 'Hello team, edited by the admin',
+        hasRegion(welcome.regions, region),
+        `no ${region} in ${JSON.stringify(welcome.regions)}`,
+      )
+
+      const member = subscribedMember(owner, device, region, membershipOf(welcome.memberships, key))
+
+      check(
+        (await takeUpdates(member.device, member.doc, true)) === 0,
+        'the snapshot is not at head 0',
+      )
+      await takeAnswer(member)
+
+      return member
+    },
+  )
+
+  const noteId = await step(
+    'invited device wrote a note: acknowledged, the owner device received it',
+    async () => {
+      const { id, cid } = await sendNote(guestMember, 'Hello team')
+
+      await acked(guestMember, cid)
+      await takeRows(ownerMember)
+      check(ownerMember.held.get(id)?.values['text'] === 'Hello team', 'no note for the owner')
+
+      return id
+    },
+  )
+
+  await step(
+    "owner (admin) edited the invited device's note: acknowledged, the invited device received it",
+    async () => {
+      await acked(ownerMember, sendEdit(ownerMember, noteId, 'Hello team, edited by the admin'))
+      await takeRows(guestMember)
+      check(
+        guestMember.held.get(noteId)?.values['text'] === 'Hello team, edited by the admin',
         'the edit did not reach the invited device',
       )
     },
   )
 
-  const ownerNoteId = noteIdFactory.create()
+  const ownerNoteId = await step(
+    'owner wrote a note of its own: acknowledged, the invited device received it',
+    async () => {
+      const { id, cid } = await sendNote(ownerMember, 'From the admin')
 
-  await step('owner pushed a note of its own: ack at head 3', async () => {
-    const created = await noteCreate(ownerDoc, {
-      id: ownerNoteId,
-      author: owner.identity.id,
-      text: 'From the admin',
-    })
+      await acked(ownerMember, cid)
+      await takeRows(guestMember)
+      check(guestMember.held.has(id), "the owner's note did not reach the invited device")
 
-    ownerDevice.push(region, 2, unwrap(created))
-
-    const ack = await ownerDevice.next('ack')
-
-    check(ack.batch === 2 && ack.head === 3, `ack of batch ${ack.batch} at head ${ack.head}`)
-    check(
-      (await takeUpdates(guestDevice, guestDoc, false)) === 3,
-      'invited device got no update at head 3',
-    )
-  })
-
-  await step('invited device deleted its own note: ack at head 4', async () => {
-    const deleted = await noteDelete(guestDoc, { id: noteId })
-
-    guestDevice.push(region, 2, unwrap(deleted))
-
-    const ack = await guestDevice.next('ack')
-
-    check(ack.batch === 2 && ack.head === 4, `ack of batch ${ack.batch} at head ${ack.head}`)
-  })
+      return id
+    },
+  )
 
   await step(
-    "a late device of the owner subscribed: the snapshot at head 4 holds the admin's note only",
+    'invited device deleted its own note: acknowledged, gone from the owner device',
+    async () => {
+      await acked(guestMember, sendDelete(guestMember, noteId), 'deleted')
+      await takeRows(ownerMember)
+      check(!ownerMember.held.has(noteId), 'the owner device still holds the deleted note')
+    },
+  )
+
+  await step(
+    "a late device of the owner subscribed to the rows: it holds the admin's note only",
     async () => {
       const late = await postCredentials(base, '/auth/sign-in/email', {
         ...ownerCredentials,
         device: { id: 'smoke-device-late', label: 'Smoke late device' },
       })
-      const lateDoc = RegionDoc.inMemory('tenant', region)
-      const { device } = await hello(base, opened, late)
-
-      device.subscribe(region)
-      check((await takeUpdates(device, lateDoc, true)) === 4, 'the snapshot is not at head 4')
-      check(
-        lateDoc.recordJson(`note/${ownerNoteId}`)?.['text'] === 'From the admin',
-        "the snapshot misses the admin's note",
+      const { device, welcome } = await hello(base, opened, late)
+      const lateMember = subscribedMember(
+        late,
+        device,
+        region,
+        membershipOf(welcome.memberships, key),
       )
-      check(lateDoc.recordJson(`note/${noteId}`) === undefined, 'the snapshot holds a deleted note')
+
+      await takeAnswer(lateMember)
+      check(
+        lateMember.held.get(ownerNoteId)?.values['text'] === 'From the admin',
+        "the answer misses the admin's note",
+      )
+      check(!lateMember.held.has(noteId), 'the answer holds a deleted note')
     },
   )
 
-  const guestMember: Member = { signedIn: guest, device: guestDevice, doc: guestDoc }
-
-  await refusedWriteSteps({
-    region,
-    owner: { signedIn: owner, device: ownerDevice, doc: ownerDoc },
-    guest: guestMember,
-    ownerNoteId,
-  })
+  await refusedWriteSteps({ owner: ownerMember, guest: guestMember, ownerNoteId })
 
   await removalSteps(base, opened, { key, region, owner, guest: guestMember })
 }

@@ -8,6 +8,9 @@ test.describe('Ask for the verification mail again too often', { tag: '@full' },
   test('One email takes three resends of its verification mail within a quarter of an hour; the fourth is refused and sends nothing', async ({
     page,
   }) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = { ...generate.account(), name: generate.name() }
     const resend = page.getByTestId('user.sign-in.resend-button')
 

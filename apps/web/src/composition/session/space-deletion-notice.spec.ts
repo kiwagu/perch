@@ -28,7 +28,9 @@ function browser() {
     deleteTenantLocal: () => okAsync(undefined),
     inventory: () => ({
       keys: () => [],
+      generationOf: () => undefined,
       add: () => {},
+      record: () => {},
       drop: () => {},
       savedMemberships: () => [],
     }),

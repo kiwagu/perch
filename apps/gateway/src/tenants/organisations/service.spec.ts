@@ -13,7 +13,7 @@ import { nodeEngines } from '@workspace/data/engines/node'
 import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 import { type IdentityId, idSchemas } from '@workspace/ids'
 import { CONTRACT_ROLES, CONTRACT_VALUES } from '@workspace/kernel'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { TenantRole } from '@workspace/replica/protocol'
 import { manualClock } from '@workspace/replica/testing'
 
 import {
@@ -26,7 +26,9 @@ import {
 import { createAuthInstance } from '../../auth/auth-instance'
 import { AuthSessions } from '../../auth/auth-sessions'
 import { DIRECTORY, NAMESPACE } from '../../config'
+import { MailQueue } from '../../mail'
 import { Outbox } from '../../mail/__fixtures__/outbox'
+import { type BareMembership, bare, bareList, bareOf } from '../__fixtures__/bare-memberships'
 import directoryRows from '../__fixtures__/directory-rows.surql'
 import identityForget from '../__fixtures__/identity-forget.surql'
 import { admitted, specInvitations } from '../__fixtures__/invitations'
@@ -35,10 +37,12 @@ import memberForget from '../__fixtures__/member-forget.surql'
 import memberRows from '../__fixtures__/member-rows.surql'
 import membershipRows from '../__fixtures__/membership-rows.surql'
 import namespaceInfo from '../__fixtures__/namespace-info.surql'
+import { noRows } from '../__fixtures__/no-rows'
 import { readFailingAfter, specRetell } from '../__fixtures__/retell'
 import tenantInterrupt from '../__fixtures__/tenant-interrupt.surql'
 import tenantRows from '../__fixtures__/tenant-rows.surql'
 import tenantSweep from '../__fixtures__/tenant-sweep.surql'
+import { MembershipRows } from '../membership-rows'
 import { OrganisationLookup } from '../organisation-lookup'
 import type { OrganisationRefusalCode } from '../organisation-refusal'
 import { keyOf } from '../organisation-rows'
@@ -80,8 +84,9 @@ function refused(code: OrganisationRefusalCode) {
  * it through the mail the sign-up sent.
  */
 async function signUp(directory: LocalDb, email: string): Promise<AuthUser> {
-  const outbox = new Outbox()
+  const outbox = new Outbox(directory)
   const clock = manualClock()
+  const log = { error: () => {}, warn: () => {} }
   const auth = createAuthInstance({
     local: directory,
     secret: AUTH_SECRET,
@@ -89,8 +94,8 @@ async function signUp(directory: LocalDb, email: string): Promise<AuthUser> {
     trustedOrigins: [new URL(AUTH_URL).origin],
     clock,
     publicUrl: new URL(AUTH_URL).origin,
-    mail: outbox,
-    log: { error: () => {}, warn: () => {} },
+    queue: new MailQueue({ directory, clock, log }),
+    log,
   })
 
   mailsOf(auth, outbox, new AuthSessions({ auth, directory, clock, secret: AUTH_SECRET }))
@@ -136,6 +141,8 @@ async function harness() {
   /** Whether the connections take a re-judging. */
   let rerolls = true
   const steps: string[] = []
+  /** The organisations whose memberships the row steps read, by id, in order. */
+  const rowReads: string[] = []
   const databases = new TenantDatabases({
     open: (key) => {
       opened.push(key)
@@ -198,13 +205,25 @@ async function harness() {
     },
     // No device subscribes to a region here: the hub has none to let go of.
     hub: { retire: () => okAsync(undefined) },
+    turns: new MembershipTurns(),
+    // The root's row steps: no row hub here, and reads that record the organisation they read.
+    rows: new MembershipRows(noRows, (tenantId) => {
+      rowReads.push(tenantId)
+
+      return {
+        tenantId,
+        member: () => okAsync(undefined),
+        members: () => okAsync([]),
+        pendingPurges: () => okAsync([]),
+      }
+    }),
     invitations: specInvitations(directory),
     retell: specRetell({ clock }),
   })
-  const heard: Array<readonly [IdentityId, readonly Membership[]]> = []
+  const heard: Array<readonly [IdentityId, readonly BareMembership[]]> = []
 
-  organisations.onChange(async (identity, memberships) => {
-    heard.push([identity, memberships])
+  organisations.onChange(async (identity, list) => {
+    heard.push([identity, bareOf(list)])
   })
   cleanups.push(() => organisations.close())
 
@@ -264,7 +283,7 @@ async function harness() {
 
   /** Ann creates the organisation, for a test to start from. */
   const founded = async (key = 'acme', name = 'Acme') =>
-    (await organisations.create({ identity: ann.id, key, name }))._unsafeUnwrap()
+    bare((await organisations.create({ identity: ann.id, key, name }))._unsafeUnwrap().membership)
 
   /**
    * Ann invites the account that signs in with `email` into acme and it accepts, for a test to
@@ -396,6 +415,7 @@ async function harness() {
     clock,
     heard,
     steps,
+    rowReads,
     ann,
     bob,
     cat,
@@ -435,11 +455,11 @@ async function withBob() {
  * the first one, rejecting or throwing as `how` says; it hears every later one.
  */
 function deafOnce(organisations: Organisations, how: 'rejects' | 'throws') {
-  const heard: Array<readonly [IdentityId, readonly Membership[]]> = []
+  const heard: Array<readonly [IdentityId, readonly BareMembership[]]> = []
   let deaf = true
 
-  organisations.onChange((identity, memberships) => {
-    heard.push([identity, memberships])
+  organisations.onChange((identity, list) => {
+    heard.push([identity, bareOf(list)])
 
     if (!deaf) {
       return Promise.resolve()
@@ -460,16 +480,17 @@ function deafOnce(organisations: Organisations, how: 'rejects' | 'throws') {
 describe('Organisations', () => {
   it('creates an organisation: the directory rows, the database with its schema, the creator as admin member, status ready', async () => {
     const { organisations, ann, directory, heard, membersIn } = await harness()
-    const created = (
-      await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    const created = bare(
+      (await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' }))._unsafeUnwrap()
+        .membership,
+    )
 
     expect(created.tenant.id).toMatch(/^tnt_/)
     expect(created).toEqual({
       tenant: { id: created.tenant.id, key: 'acme', name: 'Acme' },
       role: CONTRACT_ROLES.admin,
     })
-    expect(await organisations.membershipsOf(ann.id)).toEqual(ok([created]))
+    expect(bareList(await organisations.membershipsOf(ann.id))).toEqual(ok([created]))
     const [rows] = await directory.db.query<[Array<{ status: string; database: string }>]>(
       tenantRows,
       { key: 'acme' },
@@ -486,20 +507,22 @@ describe('Organisations', () => {
 
   it('creates an organisation again under the key of one removed with its database, on a connection opened anew', async () => {
     const { organisations, ann, directory, opened, membersIn } = await harness()
-    const first = (
-      await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    const first = bare(
+      (await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' }))._unsafeUnwrap()
+        .membership,
+    )
 
     await directory.db.query(tenantSweep, { key: 'acme', database: 't_acme' })
     expect(opened).toEqual(['acme'])
 
-    const again = (
-      await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    const again = bare(
+      (await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' }))._unsafeUnwrap()
+        .membership,
+    )
 
     expect(again.tenant.id).not.toBe(first.tenant.id)
     expect(opened).toEqual(['acme', 'acme'])
-    expect(await organisations.membershipsOf(ann.id)).toEqual(ok([again]))
+    expect(bareList(await organisations.membershipsOf(ann.id))).toEqual(ok([again]))
     expect(await membersIn('acme')).toEqual([{ identity: ann.id, role: CONTRACT_ROLES.admin }])
   })
 
@@ -512,7 +535,7 @@ describe('Organisations', () => {
         await organisations.create({ identity: bob.id, key: 'acme', name: 'Acme too' })
       )._unsafeUnwrapErr(),
     ).toEqual(refused('key-taken'))
-    expect(await organisations.membershipsOf(bob.id)).toEqual(ok([]))
+    expect(bareList(await organisations.membershipsOf(bob.id))).toEqual(ok([]))
   })
 
   it('completes a creation interrupted after the directory row for the same creator', async () => {
@@ -525,15 +548,17 @@ describe('Organisations', () => {
     heard.splice(0)
 
     // An organisation still provisioning is nobody's yet, and its key stays its creator's.
-    expect(await organisations.membershipsOf(ann.id)).toEqual(ok([]))
+    expect(bareList(await organisations.membershipsOf(ann.id))).toEqual(ok([]))
     expect(
       (
         await organisations.create({ identity: bob.id, key: 'acme', name: 'Acme' })
       )._unsafeUnwrapErr(),
     ).toEqual(refused('key-taken'))
-    expect(await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })).toEqual(
-      ok(created),
-    )
+    expect(
+      (await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })).map(
+        ({ membership }) => bare(membership),
+      ),
+    ).toEqual(ok(created))
     const [rows] = await directory.db.query<[Array<{ status: string; database: string }>]>(
       tenantRows,
       { key: 'acme' },
@@ -548,9 +573,10 @@ describe('Organisations', () => {
     const { organisations, ann, bob, directory, heard, membersIn, retold } = await harness()
     const deaf = deafOnce(organisations, 'rejects')
 
-    const created = (
-      await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    const created = bare(
+      (await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' }))._unsafeUnwrap()
+        .membership,
+    )
 
     expect(created).toMatchObject({
       tenant: { key: 'acme', name: 'Acme' },
@@ -575,7 +601,9 @@ describe('Organisations', () => {
 
     // The creator asking again gets the organisation as it was made, whatever name it sends.
     expect(
-      await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme again' }),
+      (await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme again' })).map(
+        ({ membership }) => bare(membership),
+      ),
     ).toEqual(ok(created))
     expect(heard).toEqual([[ann.id, [created]]])
     expect(
@@ -594,6 +622,35 @@ describe('Organisations', () => {
         await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
       )._unsafeUnwrapErr(),
     ).toEqual(refused('key-taken'))
+  })
+
+  it('answers a creation whose memberships reads failed after its commit with its join, as the directory holds it; its listeners hear it after the delay', async () => {
+    const { organisations, ann, heard, onDirectoryQuery, retold } = await harness()
+
+    // The first read after the commit is the tell's, told again later; a second would be the answer's.
+    onDirectoryQuery(readFailingAfter(tenantReadyStatement, 2))
+
+    const created = await organisations.create({ identity: ann.id, key: 'acme', name: 'Acme' })
+
+    onDirectoryQuery(undefined)
+    // Committed, it is answered as created, never with a failure of a read after its commit.
+    expect(created.isErr() ? created.error : 'created').toBe('created')
+
+    const joined = created._unsafeUnwrap()
+    const membership = bare(joined.membership)
+
+    expect(membership).toMatchObject({
+      tenant: { key: 'acme', name: 'Acme' },
+      role: CONTRACT_ROLES.admin,
+    })
+    expect(await organisations.membershipsOf(ann.id)).toEqual(
+      ok({ memberships: joined.memberships, revision: joined.revision }),
+    )
+    expect(heard).toEqual([])
+
+    await retold()
+
+    expect(heard).toEqual([[ann.id, [membership]]])
   })
 
   it('refuses a key outside the pattern and a name outside the length of an organisation name', async () => {
@@ -651,7 +708,7 @@ describe('Organisations', () => {
     expect(failed._unsafeUnwrapErr().code).toBe('data:WRITE_FAILED')
     // The directory's membership is gone: bob's devices lose the region and hear it now, not at
     // their next reconnect.
-    expect(await organisations.membershipsOf(bob.id)).toEqual(ok([]))
+    expect(bareList(await organisations.membershipsOf(bob.id))).toEqual(ok([]))
     expect(steps).toEqual([`revoke ${bob.id} tenant:acme`, 'member-remove'])
     expect(heard).toEqual([[bob.id, []]])
 
@@ -694,7 +751,7 @@ describe('Organisations', () => {
     // told the memberships yet.
     expect(steps).toEqual([`revoke ${bob.id} tenant:acme`, 'member-remove'])
     expect(heard).toEqual([])
-    expect(await organisations.membershipsOf(bob.id)).toEqual(ok([]))
+    expect(bareList(await organisations.membershipsOf(bob.id))).toEqual(ok([]))
     expect(await membersIn('acme')).toEqual([{ identity: ann.id, role: CONTRACT_ROLES.admin }])
 
     await retold()
@@ -752,15 +809,15 @@ describe('Organisations', () => {
     held.release()
 
     expect(await removal).toEqual(ok(undefined))
-    expect((await accepting)._unsafeUnwrap()).toEqual({
+    expect(bare((await accepting)._unsafeUnwrap().membership)).toEqual({
       tenant: acme.tenant,
       role: CONTRACT_ROLES.member,
     })
 
-    const joined: Membership = { tenant: acme.tenant, role: CONTRACT_ROLES.member }
+    const joined: BareMembership = { tenant: acme.tenant, role: CONTRACT_ROLES.member }
 
     // Removed, then accepted: the directory and the organisation's database agree.
-    expect(await organisations.membershipsOf(bob.id)).toEqual(ok([joined]))
+    expect(bareList(await organisations.membershipsOf(bob.id))).toEqual(ok([joined]))
     expect(await membersIn('acme')).toEqual([
       { identity: ann.id, role: CONTRACT_ROLES.admin },
       { identity: bob.id, role: CONTRACT_ROLES.member },
@@ -829,14 +886,14 @@ describe('Organisations', () => {
     held.release()
 
     expect(await departure).toEqual(ok(undefined))
-    expect((await accepting)._unsafeUnwrap()).toEqual({
+    expect(bare((await accepting)._unsafeUnwrap().membership)).toEqual({
       tenant: zeta.tenant,
       role: CONTRACT_ROLES.member,
     })
 
-    const joined: Membership = { tenant: zeta.tenant, role: CONTRACT_ROLES.member }
+    const joined: BareMembership = { tenant: zeta.tenant, role: CONTRACT_ROLES.member }
 
-    expect(await organisations.membershipsOf(bob.id)).toEqual(ok([joined]))
+    expect(bareList(await organisations.membershipsOf(bob.id))).toEqual(ok([joined]))
     expect(await membersIn('acme')).toEqual([{ identity: ann.id, role: CONTRACT_ROLES.admin }])
     expect(await membersIn('zeta')).toEqual([
       { identity: ann.id, role: CONTRACT_ROLES.admin },
@@ -857,7 +914,7 @@ describe('Organisations', () => {
       ok(undefined),
     )
     expect(await membersIn('acme')).toEqual([{ identity: ann.id, role: CONTRACT_ROLES.admin }])
-    expect(await organisations.membershipsOf(cat.id)).toEqual(ok([]))
+    expect(bareList(await organisations.membershipsOf(cat.id))).toEqual(ok([]))
     // A removal cannot tell a first one from one asked again after a failure: it always tells.
     expect(heard).toEqual([[cat.id, []]])
   })
@@ -896,7 +953,7 @@ describe('Organisations', () => {
     await founded('initech', 'Initech')
     await directory.db.query(tenantInterrupt, { key: 'initech' })
 
-    expect(await organisations.membershipsOf(ann.id)).toEqual(ok([acme, globex]))
+    expect(bareList(await organisations.membershipsOf(ann.id))).toEqual(ok([acme, globex]))
   })
 })
 
@@ -917,6 +974,21 @@ describe('Organisations.setRole', () => {
 
     return setup
   }
+
+  it('brings the row steps in step through the reads the root gave it', async () => {
+    const { organisations, ann, bob, acme, rowReads } = await withBob()
+
+    rowReads.splice(0)
+    expect(
+      await organisations.setRole({
+        actor: ann.id,
+        key: 'acme',
+        identity: bob.id,
+        role: CONTRACT_ROLES.admin,
+      }),
+    ).toEqual(ok(undefined))
+    expect(rowReads).toEqual([acme.tenant.id])
+  })
 
   it("promotes a member: the directory, the member row and the promoted identity's listeners all say admin", async () => {
     const { organisations, ann, bob, acme, heard, memberRolesIn, rolesOf } = await withBob()
@@ -1326,7 +1398,7 @@ describe('Organisations.setRole', () => {
     const { organisations, ann, bob, acme, heard, memberRolesIn, rolesOf, retold } =
       await withTwoAdmins()
     const deaf = deafOnce(organisations, 'rejects')
-    const demoted: Membership = { tenant: acme.tenant, role: CONTRACT_ROLES.member }
+    const demoted: BareMembership = { tenant: acme.tenant, role: CONTRACT_ROLES.member }
 
     expect(
       await organisations.setRole({
@@ -1467,7 +1539,7 @@ describe('Organisations, a failed tell', () => {
   /** What a change left: whose memberships, the list the directory holds, the member rows. */
   interface Left {
     readonly identity: IdentityId
-    readonly memberships: readonly Membership[]
+    readonly memberships: readonly BareMembership[]
     readonly rows: Readonly<Record<string, Readonly<Record<string, string>>>>
   }
 
@@ -1477,9 +1549,11 @@ describe('Organisations, a failed tell', () => {
       'a creation',
       tenantReadyStatement,
       async ({ organisations, ann, bob, acme }) => {
-        const zeta = (
-          await organisations.create({ identity: ann.id, key: 'zeta', name: 'Zeta' })
-        )._unsafeUnwrap()
+        const zeta = bare(
+          (
+            await organisations.create({ identity: ann.id, key: 'zeta', name: 'Zeta' })
+          )._unsafeUnwrap().membership,
+        )
 
         expect(zeta).toMatchObject({
           tenant: { key: 'zeta', name: 'Zeta' },
@@ -1539,7 +1613,7 @@ describe('Organisations, a failed tell', () => {
       expect(await memberRolesIn(key)).toEqual(roles)
     }
 
-    expect(await organisations.membershipsOf(left.identity)).toEqual(ok(left.memberships))
+    expect(bareList(await organisations.membershipsOf(left.identity))).toEqual(ok(left.memberships))
   }
 
   describe.each(changes)('%s', (_, statement, change) => {
@@ -1602,7 +1676,7 @@ describe('Organisations, a failed tell', () => {
 
     expect(failed._unsafeUnwrapErr().code).toBe('data:WRITE_FAILED')
     expect(steps).toEqual([`revoke ${bob.id} tenant:acme`, 'member-remove'])
-    expect(await organisations.membershipsOf(bob.id)).toEqual(ok([]))
+    expect(bareList(await organisations.membershipsOf(bob.id))).toEqual(ok([]))
     expect(await membersIn('acme')).toHaveLength(2)
     expect(heard).toEqual([])
 
@@ -1624,7 +1698,7 @@ describe('Organisations, a failed tell', () => {
       onDirectoryQuery,
       watchQueue,
     } = await withBob()
-    const slow: Array<readonly [IdentityId, readonly Membership[]]> = []
+    const slow: Array<readonly [IdentityId, readonly BareMembership[]]> = []
     const written: string[] = []
     let release = (): void => {}
     const gate = new Promise<void>((resolve) => {
@@ -1632,8 +1706,8 @@ describe('Organisations, a failed tell', () => {
     })
     let held = true
 
-    organisations.onChange(async (identity, memberships) => {
-      slow.push([identity, memberships])
+    organisations.onChange(async (identity, list) => {
+      slow.push([identity, bareOf(list)])
 
       if (held) {
         held = false
@@ -1647,8 +1721,8 @@ describe('Organisations, a failed tell', () => {
       }
     })
 
-    const promoted: Membership = { tenant: acme.tenant, role: CONTRACT_ROLES.admin }
-    const demoted: Membership = { tenant: acme.tenant, role: CONTRACT_ROLES.member }
+    const promoted: BareMembership = { tenant: acme.tenant, role: CONTRACT_ROLES.admin }
+    const demoted: BareMembership = { tenant: acme.tenant, role: CONTRACT_ROLES.member }
     const queue = watchQueue('ofIdentity')
     const first = organisations.setRole({
       actor: ann.id,
@@ -2300,7 +2374,7 @@ describe('the members list', () => {
       listed(setup),
     ])
 
-    expect(created).toEqual(ok(acme))
+    expect(created.map(({ membership }) => bare(membership))).toEqual(ok(acme))
     expect(listing).toEqual(members([ann, CONTRACT_ROLES.admin]))
     expect(await memberRolesIn('acme')).toEqual({ [ann.id]: CONTRACT_ROLES.admin })
     expect(await rolesOf('acme', ann.id)).toEqual([CONTRACT_ROLES.admin])

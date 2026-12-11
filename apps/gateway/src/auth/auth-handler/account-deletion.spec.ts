@@ -2,6 +2,7 @@ import type { ResultAsync } from 'neverthrow'
 import { describe, expect, it, vi } from 'vitest'
 
 import { interceptQueries } from '@workspace/data/testing'
+import { device_sessionIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { CLOSE } from '@workspace/replica/protocol'
 import { z } from '@workspace/zod'
@@ -19,6 +20,7 @@ import {
   freshAddress,
   heldQueries,
   holdTurn,
+  liveSession,
   mountedOnRealAuth,
   PASSWORD,
   pastFloor,
@@ -61,7 +63,7 @@ const press = (token: string, sender?: Sender) => postTo('/auth/delete-account',
 
 /** Asks to delete `account`'s account from its laptop and answers the token of the link mailed to it. */
 async function deletionLink(mounted: Mounted, account: Sender, email = ANN): Promise<string> {
-  const seen = mounted.outbox.to(email).length
+  const seen = (await mounted.outbox.to(email)).length
 
   expect((await mounted.route(askToDelete(account), FROM))?.status).toBe(202)
 
@@ -125,7 +127,7 @@ describe('authHandler, the request to delete the account', () => {
       expect(await wrong?.json()).toEqual({ code: 'invalid-credentials' })
     }
 
-    expect(mounted.outbox.to(ANN)).toHaveLength(1)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
 
     // The rest of the email's failed sign-ins, spent by sign-ins.
     for (let n = 2; n < FAILED_SIGN_INS.limit; n += 1) {
@@ -179,7 +181,7 @@ describe('authHandler, the request to delete the account', () => {
       expect(refused?.status).toBe(400)
       expect(await refused?.json()).toEqual({ code: 'invalid-credentials' })
       // The sign-up's mail alone: no mail to delete the account.
-      expect(mounted.outbox.to(ANN)).toHaveLength(1)
+      expect(await mounted.outbox.to(ANN)).toHaveLength(1)
       // That last failure spent the account's failed sign-ins.
       expect(
         (await mounted.route(signInRequest(ANN, PASSWORD, 'desk'), freshAddress()))?.status,
@@ -200,7 +202,7 @@ describe('authHandler, the request to delete the account', () => {
 
     expect(refused?.status).toBe(409)
     expect(await refused?.json()).toEqual({ code: 'last-admin' })
-    expect(mounted.outbox.to(ANN)).toHaveLength(1)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
 
     await done(
       mounted.organisations.remove({ actor: ann.identity, key: 'acme', identity: bob.identity }),
@@ -228,7 +230,7 @@ describe('authHandler, the request to delete the account', () => {
     expect(fourth?.status).toBe(429)
     expect(await fourth?.json()).toEqual({ code: 'rate-limited' })
     expect(fourth?.headers.get('retry-after')).toBeTruthy()
-    expect(mounted.outbox.to(ANN)).toHaveLength(4)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(4)
     await mounted.clock.advance(15 * MINUTE_MS)
     expect((await mounted.route(askToDelete(ann.on('laptop')), FROM))?.status).toBe(202)
   }, 30_000)
@@ -254,7 +256,7 @@ describe('authHandler, the request to delete the account', () => {
     )
 
     expect(answer?.status).toBe(401)
-    expect(mounted.outbox.sent).toEqual([])
+    expect(await mounted.outbox.sent()).toEqual([])
   })
 })
 
@@ -302,8 +304,9 @@ describe('authHandler, the deletion of an account by its link', () => {
         )
       )?.status,
     ).toBe(202)
-    // The new account's verification mail, after the old one's three mails.
-    await mounted.outbox.next(ANN, 3)
+    // The new account's verification mail, after the old one's notice: its teardown took the
+    // jobs of the old account's other mails.
+    await mounted.outbox.next(ANN, 1)
   }, 30_000)
 
   it('closes with 4001, once the account is gone, a device that signed in while its departure was under way, and refuses a hello still in flight', async () => {
@@ -333,8 +336,13 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect((await mounted.sessions.read(deskToken)).kind).toBe('session')
 
     const desk =
-      welcomed(mounted.registry, ann.identity, 'desk', hello) ??
-      expect.unreachable('the desk is welcomed')
+      welcomed(
+        mounted.registry,
+        ann.identity,
+        'desk',
+        await liveSession(mounted.sessions, deskToken),
+        hello,
+      ) ?? expect.unreachable('the desk is welcomed')
     // A third device's hello is under way: it read the epoch, its session not read yet.
     const inFlight = mounted.registry.epoch()
 
@@ -342,7 +350,15 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect((await pressing)?.status).toBe(200)
     expect(desk.ended).toEqual([CLOSE.revoked])
     expect((await mounted.sessions.read(deskToken)).kind).toBe('none')
-    expect(welcomed(mounted.registry, ann.identity, 'tablet', inFlight)).toBeUndefined()
+    expect(
+      welcomed(
+        mounted.registry,
+        ann.identity,
+        'tablet',
+        device_sessionIdFactory.create(),
+        inFlight,
+      ),
+    ).toBeUndefined()
     expect(mounted.registry.forIdentity(ann.identity)).toEqual([])
   })
 
@@ -353,7 +369,8 @@ describe('authHandler, the deletion of an account by its link', () => {
 
     expect((await mounted.route(press(token), FROM))?.status).toBe(200)
 
-    const notice = await mounted.outbox.next(ANN, 2)
+    // The teardown took the jobs of the account's earlier mails: the notice is the one left.
+    const notice = await mounted.outbox.next(ANN, 0)
 
     expect(notice.to).toBe(ANN)
     expect(notice.subject).toBe('Tu cuenta de Perch fue eliminada')
@@ -375,7 +392,9 @@ describe('authHandler, the deletion of an account by its link', () => {
     const token = await deletionLink(mounted, ann.on('laptop'))
 
     expect((await mounted.route(press(token), FROM))?.status).toBe(200)
-    expect((await organisations.membershipsOf(ann.identity))._unsafeUnwrap()).toEqual([])
+    expect((await organisations.membershipsOf(ann.identity))._unsafeUnwrap().memberships).toEqual(
+      [],
+    )
     expect(
       (await organisations.membersOf({ actor: bob.identity, key: 'shared' }))
         ._unsafeUnwrap()
@@ -393,14 +412,14 @@ describe('authHandler, the deletion of an account by its link', () => {
     const token = await deletionLink(mounted, ann.on('laptop'))
 
     expect((await mounted.route(press(token), FROM))?.status).toBe(200)
-    await mounted.outbox.next(ANN, 2)
+    await mounted.outbox.next(ANN, 0)
 
     const again = await mounted.route(press(token), FROM)
 
     expect(again?.status).toBe(401)
     expect(await again?.json()).toEqual({ code: 'link-invalid' })
-    // The verification mail, the deletion mail, then one notice.
-    expect(mounted.outbox.to(ANN)).toHaveLength(3)
+    // One notice, the teardown having taken the jobs of the account's earlier mails.
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
   })
 
   it('deletes the account once when one link is pressed twice at once', async () => {
@@ -413,8 +432,9 @@ describe('authHandler, the deletion of an account by its link', () => {
     ])
 
     expect(answers.map((answer) => answer?.status).sort()).toEqual([200, 401])
-    await mounted.outbox.next(ANN, 2)
-    expect(mounted.outbox.to(ANN)).toHaveLength(3)
+    await mounted.outbox.next(ANN, 0)
+    // One notice, the teardown having taken the jobs of the account's earlier mails.
+    expect(await mounted.outbox.to(ANN)).toHaveLength(1)
   })
 
   it('answers link-expired to a link an hour old, and deletes nothing', async () => {
@@ -473,7 +493,7 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect(await stillThere(mounted, ann)).toBe(true)
     expect((await mounted.sessions.read(ann.tokens.get('laptop') ?? '')).kind).toBe('session')
     expect(mounted.closes).toEqual([])
-    expect(mounted.outbox.to(ANN)).toHaveLength(2)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(2)
 
     await done(
       mounted.organisations.remove({ actor: ann.identity, key: 'acme', identity: bob.identity }),
@@ -650,7 +670,7 @@ describe('authHandler, the deletion of an account by its link', () => {
     expect(
       (await mounted.organisations.membershipsOf(ann.identity))
         ._unsafeUnwrap()
-        .map((membership) => membership.tenant.key),
+        .memberships.map((membership) => membership.tenant.key),
     ).toEqual(['shared'])
   })
 
@@ -658,7 +678,9 @@ describe('authHandler, the deletion of an account by its link', () => {
     const mounted = await mountedOnRealAuth()
     const ann = await signedInOn(mounted, ANN, ['laptop'])
     const token = await deletionLink(mounted, ann.on('laptop'))
-    const verification = linkToken(mounted.outbox.to(ANN)[0] ?? expect.unreachable('a mail'))
+    const verification = linkToken(
+      (await mounted.outbox.to(ANN))[0] ?? expect.unreachable('a mail'),
+    )
     const [header, payload] = token.split('.')
 
     for (const forged of ['not-a-token', verification, `${header}.${payload}.c2lnbmF0dXJl`]) {

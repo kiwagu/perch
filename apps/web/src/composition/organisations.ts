@@ -1,15 +1,16 @@
 /**
  * The `ORGANISATIONS` port over the gateway's routes: an organisation the identity creates is its
- * membership on this device at once, without waiting for the gateway to tell the channel, adopted
- * only into the space that asked (the adopter is taken before the request) and never in place of
- * an entry the saved memberships hold. Invites, removals and role changes adopt nothing: they
+ * membership on this device at once, without waiting for the gateway to tell the channel: the
+ * gateway answers it with the identity's whole list, adopted only into the space that asked (the
+ * adopter is taken before the request) and only when its revision is newer than the list saved.
+ * Invites, removals and role changes adopt nothing: they
  * change memberships, whose devices (this one's among them, for a role) the gateway tells over
  * the channel.
  */
 
 import { ResultAsync } from 'neverthrow'
 
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipList } from '@workspace/replica/protocol'
 
 import type { OrganisationsPort } from '../platform/organisations.port'
 
@@ -20,7 +21,7 @@ import type { OrganisationsApi } from './organisations-api'
  * membership on this device: an adopter taken before the request, bound to the space asking.
  */
 export interface MembershipsHolder {
-  membershipAdopter(): (joined: Membership) => Promise<void>
+  membershipAdopter(): (list: MembershipList) => Promise<void>
 }
 
 export function createOrganisations(
@@ -33,7 +34,9 @@ export function createOrganisations(
 
       return api
         .create(input)
-        .andThen((created) => ResultAsync.fromSafePromise(adopt(created)).map(() => created))
+        .andThen((joined) =>
+          ResultAsync.fromSafePromise(adopt(joined)).map(() => joined.membership),
+        )
     },
     members: (key) => api.members(key),
     invite: (key, email, role) => api.invite(key, email, role),

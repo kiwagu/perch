@@ -9,6 +9,7 @@ import {
   operatorSettings,
   type Stand,
   standFrom,
+  WORKER_SETTINGS,
   workerSettings,
 } from './settings.ts'
 
@@ -24,6 +25,29 @@ const devStand = (slot: number): Stand => ({
   authSecret: SECRET,
 })
 
+describe("a stand's worker settings", () => {
+  it("are those the worker runs with, its mail server the stand's MailDev", () => {
+    expect(workerSettings(devStand(1))).toEqual({
+      SURREAL_URL: 'ws://127.0.0.1:8100/rpc',
+      WORKER_SURREAL_USER: 'worker',
+      WORKER_SURREAL_PASS: 'worker-stand-password',
+      WORKER_SMTP_URL: 'smtp://127.0.0.1:1125',
+      WORKER_MAIL_FROM: 'Perch <no-reply@example.test>',
+      LOG_FORMAT: 'json',
+      LOG_LEVEL: 'info',
+    })
+  })
+
+  it('are every variable the list names, all declared to turbo, which runs the worker in bun run dev', () => {
+    const turbo = z
+      .object({ globalPassThroughEnv: z.array(z.string()) })
+      .parse(JSON.parse(readFileSync(new URL('../../turbo.json', import.meta.url), 'utf8')))
+
+    expect(Object.keys(workerSettings(devStand(0))).sort()).toEqual([...WORKER_SETTINGS].sort())
+    expect(WORKER_SETTINGS.filter((name) => !turbo.globalPassThroughEnv.includes(name))).toEqual([])
+  })
+})
+
 describe("a stand's gateway settings", () => {
   it('are those the gateway ran with from the manifest, for the main checkout', () => {
     expect(gatewaySettings(devStand(0))).toEqual({
@@ -33,8 +57,6 @@ describe("a stand's gateway settings", () => {
       GATEWAY_SURREAL_PASS: 'gateway-stand-password',
       GATEWAY_AUTH_SECRET: SECRET,
       GATEWAY_PUBLIC_URL: 'https://localhost:5443',
-      GATEWAY_SMTP_URL: 'smtp://127.0.0.1:1025',
-      GATEWAY_MAIL_FROM: 'Perch <no-reply@example.test>',
     })
   })
 
@@ -43,7 +65,6 @@ describe("a stand's gateway settings", () => {
       SURREAL_URL: 'ws://127.0.0.1:8100/rpc',
       GATEWAY_PORT: '5281',
       GATEWAY_PUBLIC_URL: 'https://localhost:5543',
-      GATEWAY_SMTP_URL: 'smtp://127.0.0.1:1125',
     })
   })
 
@@ -59,18 +80,6 @@ describe("a stand's gateway settings", () => {
     expect(GATEWAY_SETTINGS.filter((name) => !turbo.globalPassThroughEnv.includes(name))).toEqual(
       [],
     )
-  })
-})
-
-describe("a stand's worker settings", () => {
-  it("name the worker's database user and the stand's SurrealDB, and log its ready line as JSON", () => {
-    expect(workerSettings({ surreal: 8100 })).toEqual({
-      SURREAL_URL: 'ws://127.0.0.1:8100/rpc',
-      WORKER_SURREAL_USER: 'worker',
-      WORKER_SURREAL_PASS: 'worker-stand-password',
-      LOG_FORMAT: 'json',
-      LOG_LEVEL: 'info',
-    })
   })
 })
 

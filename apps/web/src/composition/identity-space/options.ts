@@ -6,7 +6,8 @@ import type { AuthUser, DataError, LocalDb } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
 import type { Clock, ReplicaSchema } from '@workspace/replica'
 import type { Membership } from '@workspace/replica/protocol'
-import type { Leadership, SyncHints, SyncTransport } from '@workspace/replica/sync'
+import type { RowTransport } from '@workspace/replica/rows'
+import type { Leadership, LockManagerLike, SyncHints, SyncTransport } from '@workspace/replica/sync'
 
 import type { TenantDatabaseInventory } from '../retained-tenant-databases'
 
@@ -27,8 +28,10 @@ export interface IdentitySpaceOptions {
   readonly tenant: string | undefined
   readonly schema: ReplicaSchema
   /** Builds the channel to the gateway when this tab starts to lead: a WebSocketTransport in the app, the gateway stub in tests. */
-  readonly transport: () => SyncTransport
+  readonly transport: () => SyncTransport & RowTransport
   readonly leadership: Leadership | undefined
+  /** The browser's Web Locks, which the writes of rows take; none in an insecure page. */
+  readonly locks: LockManagerLike | undefined
   readonly hints: SyncHints
   readonly clock: Clock
   readonly onState: (state: SyncState) => void

@@ -353,16 +353,18 @@ describe("authHandler, a verification's session until its admission", () => {
         .map(({ token, endedAt }) => [token, endedAt !== undefined])
 
     // The phone holds an earlier admitted session of the account, and a socket opened with it.
+    const earlier = device_sessionIdFactory.create()
+
     await mounted.local.db.query(deviceSessionRowStatement, {
       identity: ann.identity,
       device: 'phone',
-      key: device_sessionIdFactory.create(),
+      key: earlier,
       session_token: 'earlier-token',
       created_at: new Date(Date.now() - MINUTE_MS),
     })
 
     const socket =
-      welcomed(mounted.registry, ann.identity, 'phone') ?? expect.unreachable('a socket')
+      welcomed(mounted.registry, ann.identity, 'phone', earlier) ?? expect.unreachable('a socket')
     const admission = queries.hold(isVerifiedAdmission)
     const verifying = mounted.route(verifyRequest(ann.link, 'phone'), FROM)
 

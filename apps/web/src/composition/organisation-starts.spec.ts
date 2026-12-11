@@ -35,6 +35,7 @@ import { type KeptDevice, memoryStorage } from './storage'
 const membership = (key: string, role: Membership['role']): Membership => ({
   tenant: { id: tenantIdFactory.create(), key, name: key },
   role,
+  generation: { at: '2026-12-09T10:00:00Z', id: `mbr_${key}` },
 })
 
 const acme = membership('acme', CONTRACT_ROLES.admin)
@@ -45,6 +46,7 @@ const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [acme, globex, initech],
+  revision: 0,
 }
 
 const worlds: TestWorld[] = []

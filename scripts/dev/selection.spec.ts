@@ -14,6 +14,7 @@ const task = (workspace: string, command: string) => ({
 
 const GATEWAY = task('@workspace/gateway', 'bun --watch src/index.ts')
 const WEB = task('@workspace/web', 'vite build --watch --mode development --outDir dist-dev')
+const WORKER = task('@workspace/worker', 'bun --watch src/index.ts')
 
 /** What turbo prints for a dry run whose filters selected these tasks. */
 const dryRun = (...tasks: object[]) => ({
@@ -27,24 +28,27 @@ const dryRun = (...tasks: object[]) => ({
 })
 
 describe('the dev scripts turbo selects', () => {
-  it('are both without a filter, beside the workspaces that have no dev script', () => {
+  it('are all three without a filter, beside the workspaces that have no dev script', () => {
     const json = dryRun(
       task('@workspace/cqrs', '<NONEXISTENT>'),
       GATEWAY,
+      WORKER,
       task('@workspace/zod', '<NONEXISTENT>'),
       WEB,
     )
 
-    expect(selectedScripts(json)).toEqual({ runs: { gateway: true, web: true } })
+    expect(selectedScripts(json)).toEqual({ runs: { gateway: true, worker: true, web: true } })
   })
 
   it('are the watcher alone for bun run dev -- --filter=@workspace/web', () => {
-    expect(selectedScripts(dryRun(WEB))).toEqual({ runs: { gateway: false, web: true } })
+    expect(selectedScripts(dryRun(WEB))).toEqual({
+      runs: { gateway: false, worker: false, web: true },
+    })
   })
 
   it('leave out a workspace that is selected but has no dev script', () => {
     expect(selectedScripts(dryRun(task('@workspace/gateway', '<NONEXISTENT>'), WEB))).toEqual({
-      runs: { gateway: false, web: true },
+      runs: { gateway: false, worker: false, web: true },
     })
   })
 

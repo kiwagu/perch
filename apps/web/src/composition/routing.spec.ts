@@ -4,15 +4,20 @@ import { describe, expect, it } from 'vitest'
 import type { DataError, WritePathPort } from '@workspace/data'
 import { FakeShapeRunner } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { identityIdFactory, noteIdFactory, profileIdFactory } from '@workspace/ids'
+import { identityIdFactory, profileIdFactory } from '@workspace/ids'
 
-import { createNote, type NoteRow, organisationShape } from './__fixtures__/note'
+import {
+  createSettings,
+  type SettingsRow,
+  settingsIdOf,
+  settingsShape,
+} from './__fixtures__/organisation-settings'
 import { createProfile, profileById } from './__fixtures__/profile'
 import { RoutingShapeRunner, RoutingWritePath } from './routing'
 
 const ann = identityIdFactory.create()
 
-const note: NoteRow = { id: noteIdFactory.create(), author: ann, text: 'Hi' }
+const settings: SettingsRow = { id: settingsIdOf('acme'), locale: 'en' }
 
 /** No other organisation ever becomes current. */
 const unchanging = () => () => {}
@@ -57,11 +62,11 @@ function recordingPath() {
 describe('RoutingShapeRunner', () => {
   it("reads a shape over the tenant region's tables from the current organisation's database", async () => {
     const own = new FakeShapeRunner()
-    const tenant = new FakeShapeRunner().set(organisationShape, [note])
+    const tenant = new FakeShapeRunner().set(settingsShape, [settings])
     const runner = new RoutingShapeRunner(own, () => tenant, replicaSchema, unchanging)
 
-    expect((await runner.read(organisationShape, {}))._unsafeUnwrap()).toEqual([note])
-    expect(own.lastParams(organisationShape)).toBeUndefined()
+    expect((await runner.read(settingsShape, {}))._unsafeUnwrap()).toEqual([settings])
+    expect(own.lastParams(settingsShape)).toBeUndefined()
   })
 
   it("reads a shape over private tables from the identity's own database", async () => {
@@ -75,12 +80,12 @@ describe('RoutingShapeRunner', () => {
   })
 
   it('refuses a shape over the tenant region while no organisation is selected', async () => {
-    const own = new FakeShapeRunner().set(organisationShape, [note])
+    const own = new FakeShapeRunner().set(settingsShape, [settings])
     const runner = new RoutingShapeRunner(own, () => undefined, replicaSchema, unchanging)
     const reported: DataError[] = []
 
-    const read = (await runner.read(organisationShape, {}))._unsafeUnwrapErr()
-    const stop = runner.watch(organisationShape, {}, () => expect.unreachable('no tree'), {
+    const read = (await runner.read(settingsShape, {}))._unsafeUnwrapErr()
+    const stop = runner.watch(settingsShape, {}, () => expect.unreachable('no tree'), {
       onError: (error) => reported.push(error),
     })
 
@@ -90,14 +95,14 @@ describe('RoutingShapeRunner', () => {
       message: 'no organisation is selected',
     })
     expect(reported).toEqual([read])
-    expect(own.watching(organisationShape)).toBe(0)
+    expect(own.watching(settingsShape)).toBe(0)
   })
 })
 
 describe('RoutingShapeRunner watch', () => {
   it('moves a watch over the tenant region to the organisation that becomes current, and reports once when none is', () => {
-    const acme = new FakeShapeRunner().set(organisationShape, [note])
-    const globex = new FakeShapeRunner().set(organisationShape, [])
+    const acme = new FakeShapeRunner().set(settingsShape, [settings])
+    const globex = new FakeShapeRunner().set(settingsShape, [])
     const tenant = currentTenant(acme)
     const runner = new RoutingShapeRunner(
       new FakeShapeRunner(),
@@ -105,33 +110,33 @@ describe('RoutingShapeRunner watch', () => {
       replicaSchema,
       tenant.onChange,
     )
-    const trees: Array<readonly NoteRow[]> = []
+    const trees: Array<readonly SettingsRow[]> = []
     const reported: DataError[] = []
-    const stop = runner.watch(organisationShape, {}, (tree) => trees.push(tree), {
+    const stop = runner.watch(settingsShape, {}, (tree) => trees.push(tree), {
       onError: (error) => reported.push(error),
     })
 
-    expect(trees).toEqual([[note]])
+    expect(trees).toEqual([[settings]])
 
     tenant.becomes(globex)
 
-    expect(acme.watching(organisationShape)).toBe(0)
-    expect(globex.watching(organisationShape)).toBe(1)
-    expect(trees).toEqual([[note], []])
+    expect(acme.watching(settingsShape)).toBe(0)
+    expect(globex.watching(settingsShape)).toBe(1)
+    expect(trees).toEqual([[settings], []])
 
     tenant.becomes(undefined)
 
-    expect(globex.watching(organisationShape)).toBe(0)
+    expect(globex.watching(settingsShape)).toBe(0)
     expect(reported.map((error) => error.message)).toEqual(['no organisation is selected'])
 
     tenant.becomes(acme)
 
-    expect(trees.at(-1)).toEqual([note])
+    expect(trees.at(-1)).toEqual([settings])
     expect(reported).toHaveLength(1)
 
     stop()
 
-    expect(acme.watching(organisationShape)).toBe(0)
+    expect(acme.watching(settingsShape)).toBe(0)
     expect(tenant.listening()).toBe(0)
   })
 
@@ -156,9 +161,9 @@ describe('RoutingWritePath', () => {
     const tenant = recordingPath()
     const paths = new RoutingWritePath(own.path, () => tenant.path)
     const unrouted = new RoutingWritePath(own.path, () => undefined)
-    const params = { id: noteIdFactory.create(), author: ann, text: 'Hi' }
+    const params = { id: settingsIdOf('acme'), locale: 'en' }
 
-    expect((await paths.run(createNote, params)).isOk()).toBe(true)
+    expect((await paths.run(createSettings, params)).isOk()).toBe(true)
     expect(
       (
         await paths.run(createProfile, {
@@ -169,11 +174,11 @@ describe('RoutingWritePath', () => {
         })
       ).isOk(),
     ).toBe(true)
-    expect((await unrouted.run(createNote, params))._unsafeUnwrapErr()).toMatchObject({
+    expect((await unrouted.run(createSettings, params))._unsafeUnwrapErr()).toMatchObject({
       code: 'data:WRITE_REJECTED',
       message: 'no organisation is selected',
     })
-    expect(tenant.ran).toEqual([createNote.id])
+    expect(tenant.ran).toEqual([createSettings.id])
     expect(own.ran).toEqual([createProfile.id])
   })
 })

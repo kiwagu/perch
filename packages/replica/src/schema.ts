@@ -1,5 +1,5 @@
 import type { Region } from '@workspace/data'
-import type { TableAbilities } from '@workspace/kernel'
+import type { ReadRule, TableAbilities } from '@workspace/kernel'
 
 /** The kind of a field: what the replica stores and merges for it. */
 type ReplicaFieldKind =
@@ -28,11 +28,30 @@ export interface ServerOwned {
   readonly deviceFields: readonly string[]
 }
 
-/** A replicated table: the region whose document holds its records, each of its fields, and who may write it. */
+/**
+ * Where a table delivered by rows keeps, beside its fields, what the row path needs: the prefix
+ * its ids start with, the version only the server sets, the stamp of the write that set each plain
+ * field, and the document of each mergeable text field, by field. None of these is a field.
+ */
+export interface RowColumns {
+  readonly idPrefix: string
+  readonly version: string
+  readonly stamps: string
+  readonly documents: Readonly<Record<string, string>>
+}
+
+/**
+ * A replicated table: the region it belongs to, each of its fields, and who may write it. A table
+ * with a read rule (`read`) is delivered by rows, each device receiving the rows its member may
+ * read, and keeps its records in the region's database but never in the region's document; any
+ * other table's records live in the documents of its region.
+ */
 export interface ReplicaTable extends TableAbilities {
   readonly region: Region
   readonly fields: Readonly<Record<string, ReplicaField>>
   readonly serverOwned?: ServerOwned
+  readonly read?: ReadRule
+  readonly rows?: RowColumns
 }
 
 export type ReplicaSchema = Readonly<Record<string, ReplicaTable>>
@@ -65,7 +84,21 @@ export function readonlyFieldsOf(schema: ReplicaSchema, table: string): readonly
     : Object.keys(fields).filter((field) => fields[field]?.readonly === true)
 }
 
-/** The replicated tables whose records live in documents of this region. */
+/** The replicated tables whose records live in documents of this region: none delivered by rows. */
 export function tablesOf(schema: ReplicaSchema, region: Region): readonly string[] {
-  return Object.keys(schema).filter((table) => schema[table]?.region === region)
+  return Object.keys(schema).filter(
+    (table) => schema[table]?.region === region && schema[table]?.read === undefined,
+  )
+}
+
+/** Whether `table` is a replicated table delivered by rows, in any region; a name that is none is not. */
+export function isRowTable(schema: ReplicaSchema, table: string): boolean {
+  return Object.hasOwn(schema, table) && schema[table]?.read !== undefined
+}
+
+/** The tables of this region delivered by rows: each has a read rule. */
+export function rowTablesOf(schema: ReplicaSchema, region: Region): readonly string[] {
+  return Object.keys(schema).filter(
+    (table) => schema[table]?.region === region && schema[table]?.read !== undefined,
+  )
 }

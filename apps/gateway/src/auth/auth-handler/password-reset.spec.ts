@@ -64,7 +64,7 @@ type Mounted = Awaited<ReturnType<typeof mountedOnRealAuth>>
 
 /** Asks for a reset mail to `email` and answers the token of its link, once it was sent. */
 async function resetLink(mounted: Mounted, email = ANN, from = FROM): Promise<string> {
-  const seen = mounted.outbox.to(email).length
+  const seen = (await mounted.outbox.to(email)).length
   const answer = await pastFloor(
     mounted.clock,
     mounted.route(resetRequest(email), from),
@@ -114,7 +114,7 @@ describe('authHandler, the request for a reset mail', () => {
     expect(link.origin + link.pathname).toBe('http://localhost/reset-password')
     expect(link.searchParams.get('token')).toMatch(/.{16,}/)
     expect(mail.subject).toBe('Set a new password for Perch')
-    expect(mounted.outbox.to(GHOST)).toEqual([])
+    expect(await mounted.outbox.to(GHOST)).toEqual([])
   })
 
   it('writes the reset mail in the language the account signed up in', async () => {
@@ -123,7 +123,9 @@ describe('authHandler, the request for a reset mail', () => {
     await signUpSpanish(mounted)
     await resetLink(mounted)
 
-    expect(mounted.outbox.to(ANN).at(-1)?.subject).toBe('Elige una contraseña nueva para Perch')
+    expect((await mounted.outbox.to(ANN)).at(-1)?.subject).toBe(
+      'Elige una contraseña nueva para Perch',
+    )
   })
 
   it('takes three requests of one email within a quarter of an hour; the fourth answers rate-limited and sends nothing', async () => {
@@ -142,7 +144,7 @@ describe('authHandler, the request for a reset mail', () => {
     expect(await fourth?.json()).toEqual({ code: 'rate-limited' })
     expect(Number(fourth?.headers.get('Retry-After'))).toBeGreaterThan(0)
     // The verification mail, then three reset mails.
-    expect(mounted.outbox.to(ANN)).toHaveLength(4)
+    expect(await mounted.outbox.to(ANN)).toHaveLength(4)
 
     await mounted.clock.advance(15 * MINUTE_MS)
     await resetLink(mounted)
@@ -302,7 +304,7 @@ describe('authHandler, the reset of a password', () => {
     const token = await resetLink(mounted)
     const change = (
       await mounted.emailChanges.ask(ann.identity, ANN, 'ann.new@example.test')
-    )._unsafeUnwrap()
+    )._unsafeUnwrap().token
     const claims = (await mounted.emailChanges.read(change))._unsafeUnwrap()
 
     expect((await mounted.route(reset(token), FROM))?.status).toBe(200)
@@ -417,7 +419,7 @@ describe('authHandler, the reset of a password', () => {
 
 /** Signs Ann up in Spanish and verifies her, so her mails speak Spanish. */
 async function signUpSpanish(mounted: Mounted): Promise<void> {
-  const seen = mounted.outbox.to(ANN).length
+  const seen = (await mounted.outbox.to(ANN)).length
 
   await mounted.auth.api.signUpEmail({
     body: { name: 'Ann', email: ANN, password: PASSWORD, locale: 'es' },
@@ -504,6 +506,7 @@ describe('authHandler, a reset and what runs beside it', () => {
     const token = await resetLink(mounted)
 
     ;(await mounted.emailChanges.ask(ann.identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+      .token
     await mounted.local.db.query(cancelRefuseStatement)
 
     const failed = await mounted.route(reset(token), FROM)
@@ -591,7 +594,7 @@ describe('authHandler, a reset of an account not verified yet', () => {
       (await mounted.sessions.identityOf(ANN))._unsafeUnwrap() ?? expect.unreachable('Ann')
     const token = await resetLink(mounted)
 
-    ;(await mounted.emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap()
+    ;(await mounted.emailChanges.ask(identity, ANN, 'ann.new@example.test'))._unsafeUnwrap().token
     await mounted.local.db.query(cancelRefuseStatement)
 
     expect((await mounted.route(reset(token), FROM))?.status).toBe(500)

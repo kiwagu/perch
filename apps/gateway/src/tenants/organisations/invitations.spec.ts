@@ -12,17 +12,18 @@ import { nodeEngines } from '@workspace/data/engines/node'
 import { interceptQueries, openTestDb, readSchema } from '@workspace/data/testing'
 import { type IdentityId, identityIdFactory, membershipIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES, type TenantRole } from '@workspace/kernel'
-import type { Membership } from '@workspace/replica/protocol'
 import { manualClock } from '@workspace/replica/testing'
 
 import identityRow from '../../auth/__fixtures__/identity-row.surql'
 import { DIRECTORY, NAMESPACE } from '../../config'
+import { type BareMembership, bare, bareOf } from '../__fixtures__/bare-memberships'
 import identityForget from '../__fixtures__/identity-forget.surql'
 import invitationRows from '../__fixtures__/invitation-rows.surql'
 import { type MailedInvitation, specInvitations, specLink } from '../__fixtures__/invitations'
 import memberForget from '../__fixtures__/member-forget.surql'
 import memberRows from '../__fixtures__/member-rows.surql'
 import membershipRows from '../__fixtures__/membership-rows.surql'
+import { noMembershipRows } from '../__fixtures__/no-rows'
 import { readFailingAfter, specRetell } from '../__fixtures__/retell'
 import { INVITATION_LIFETIME_MS } from '../invitations'
 import { OrganisationLookup } from '../organisation-lookup'
@@ -130,17 +131,19 @@ async function harness() {
     revoke: async () => {},
     rerole: async () => {},
     hub: { retire: () => okAsync(undefined) },
+    turns: new MembershipTurns(),
+    rows: noMembershipRows,
     invitations,
     retell: specRetell({ clock }),
   })
-  const heard: Array<readonly [IdentityId, readonly Membership[]]> = []
+  const heard: Array<readonly [IdentityId, readonly BareMembership[]]> = []
 
-  organisations.onChange(async (identity, memberships) => {
+  organisations.onChange(async (identity, list) => {
     if (!hearing) {
       throw new Error('the registry is down')
     }
 
-    heard.push([identity, memberships])
+    heard.push([identity, bareOf(list)])
   })
   cleanups.push(() => organisations.close())
 
@@ -159,7 +162,9 @@ async function harness() {
 
   /** `creator` (ann unless named) creates the organisation `key`, for a test to start from. */
   const founded = async (key = 'acme', name = 'Acme', creator = ann) =>
-    (await organisations.create({ identity: creator.id, key, name }))._unsafeUnwrap()
+    bare(
+      (await organisations.create({ identity: creator.id, key, name }))._unsafeUnwrap().membership,
+    )
 
   /** Ann invites `email` into `key` (acme unless named) as `role`. */
   const invited = async (email: string, role: TenantRole = CONTRACT_ROLES.member, key = 'acme') =>
@@ -183,9 +188,11 @@ async function harness() {
   ) => {
     const view = await invited(who.email, role)
 
-    return (
-      await organisations.invitations.accept({ identity: who.id, invitation: view.id })
-    )._unsafeUnwrap()
+    return bare(
+      (
+        await organisations.invitations.accept({ identity: who.id, invitation: view.id })
+      )._unsafeUnwrap().membership,
+    )
   }
 
   /** The keys of the organisations and the emails of the invitations the directory holds. */
@@ -384,6 +391,7 @@ describe('OrganisationInvitations', () => {
       })
       expect(mailed).toEqual([
         {
+          invitation: view.id,
           email: dan.email,
           organisation: 'Acme',
           role: CONTRACT_ROLES.admin,
@@ -410,8 +418,8 @@ describe('OrganisationInvitations', () => {
       expect(Object.keys(withAccount).sort()).toEqual(Object.keys(without).sort())
       expect(withAccount.id).toMatch(/^inv_/)
       expect(mailed.map((mail) => Object.keys(mail).sort())).toEqual([
-        ['email', 'key', 'organisation', 'role', 'token'],
-        ['email', 'key', 'organisation', 'role', 'token'],
+        ['email', 'invitation', 'key', 'organisation', 'role', 'token'],
+        ['email', 'invitation', 'key', 'organisation', 'role', 'token'],
       ])
       expect(mailed.map((mail) => mail.key)).toEqual(['acme', 'acme'])
       expect(
@@ -716,9 +724,11 @@ describe('OrganisationInvitations', () => {
         { id: toBeta.id, organisation: { name: 'Beta' }, role: CONTRACT_ROLES.admin },
         { id: toAcme.id, organisation: { name: 'Acme' }, role: CONTRACT_ROLES.member },
       ])
-      ;(
-        await organisations.invitations.accept({ identity: bob.id, invitation: toBeta.id })
-      )._unsafeUnwrap()
+      bare(
+        (
+          await organisations.invitations.accept({ identity: bob.id, invitation: toBeta.id })
+        )._unsafeUnwrap().membership,
+      )
       expect(
         (await organisations.invitations.mine({ identity: bob.id }))
           ._unsafeUnwrap()
@@ -759,15 +769,18 @@ describe('OrganisationInvitations', () => {
 
         const view = await invited(bob.email, CONTRACT_ROLES.admin)
         const invitation = via === 'id' ? view.id : lastMailed().token
-        const membership = (
-          await organisations.invitations.accept({ identity: bob.id, invitation })
-        )._unsafeUnwrap()
+        const membership = bare(
+          (await organisations.invitations.accept({ identity: bob.id, invitation }))._unsafeUnwrap()
+            .membership,
+        )
 
         expect(membership).toEqual({
           tenant: { id: membership.tenant.id, key: 'acme', name: 'Acme' },
           role: CONTRACT_ROLES.admin,
         })
-        expect((await organisations.membershipsOf(bob.id))._unsafeUnwrap()).toEqual([membership])
+        expect(bareOf((await organisations.membershipsOf(bob.id))._unsafeUnwrap())).toEqual([
+          membership,
+        ])
         expect(await rolesOf('acme', bob.id)).toEqual([CONTRACT_ROLES.admin])
         expect((await memberRolesIn('acme'))[bob.id]).toBe(CONTRACT_ROLES.admin)
         expect(heard.at(-1)).toEqual([bob.id, [membership]])
@@ -915,9 +928,11 @@ describe('OrganisationInvitations', () => {
       expect((await accept)._unsafeUnwrapErr()).toEqual(refused('invitation-gone'))
       expect(await everything.rolesOf('acme', bob.id)).toEqual([])
       expect(
-        (
-          await organisations.invitations.accept({ identity: bob.id, invitation: fresh.id })
-        )._unsafeUnwrap(),
+        bare(
+          (
+            await organisations.invitations.accept({ identity: bob.id, invitation: fresh.id })
+          )._unsafeUnwrap().membership,
+        ),
       ).toMatchObject({ role: CONTRACT_ROLES.admin })
     })
 
@@ -944,9 +959,11 @@ describe('OrganisationInvitations', () => {
       everything.refuseInTenants(undefined)
 
       expect(
-        (
-          await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
-        )._unsafeUnwrap(),
+        bare(
+          (
+            await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
+          )._unsafeUnwrap().membership,
+        ),
       ).toMatchObject({ role: CONTRACT_ROLES.member })
       expect(await everything.rolesOf('acme', bob.id)).toEqual([CONTRACT_ROLES.member])
       expect(await everything.rows()).toEqual([])
@@ -980,9 +997,11 @@ describe('OrganisationInvitations', () => {
       everything.onDirectoryQuery(undefined)
 
       expect(
-        (
-          await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
-        )._unsafeUnwrap(),
+        bare(
+          (
+            await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
+          )._unsafeUnwrap().membership,
+        ),
       ).toMatchObject({ role: CONTRACT_ROLES.member })
       expect(await everything.rolesOf('acme', bob.id)).toEqual([CONTRACT_ROLES.member])
       expect(await everything.rows()).toEqual([])
@@ -1000,9 +1019,11 @@ describe('OrganisationInvitations', () => {
       everything.letHear(false)
 
       expect(
-        (
-          await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
-        )._unsafeUnwrap(),
+        bare(
+          (
+            await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
+          )._unsafeUnwrap().membership,
+        ),
       ).toEqual({ tenant: acme.tenant, role: CONTRACT_ROLES.member })
       expect(await everything.rolesOf('acme', bob.id)).toEqual([CONTRACT_ROLES.member])
       expect((await everything.memberRolesIn('acme'))[bob.id]).toBe(CONTRACT_ROLES.member)
@@ -1037,9 +1058,11 @@ describe('OrganisationInvitations', () => {
         onDirectoryQuery(readFailingAfter(invitationAcceptStatement))
 
         expect(
-          (
-            await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
-          )._unsafeUnwrap(),
+          bare(
+            (
+              await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
+            )._unsafeUnwrap().membership,
+          ),
         ).toEqual({ tenant: acme.tenant, role: CONTRACT_ROLES.member })
         expect(await everything.memberRolesIn('acme')).toEqual({
           [everything.ann.id]: CONTRACT_ROLES.admin,
@@ -1060,13 +1083,13 @@ describe('OrganisationInvitations', () => {
           const { organisations, bob, heard, founded, invited, retold } = everything
           const acme = await founded()
           const view = await invited(bob.email)
-          const deaf: Array<readonly [IdentityId, readonly Membership[]]> = []
+          const deaf: Array<readonly [IdentityId, readonly BareMembership[]]> = []
           let failing = true
 
           heard.splice(0)
 
-          organisations.onChange((identity, memberships) => {
-            deaf.push([identity, memberships])
+          organisations.onChange((identity, list) => {
+            deaf.push([identity, bareOf(list)])
 
             if (!failing) {
               return Promise.resolve()
@@ -1082,9 +1105,11 @@ describe('OrganisationInvitations', () => {
           })
 
           expect(
-            (
-              await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
-            )._unsafeUnwrap(),
+            bare(
+              (
+                await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
+              )._unsafeUnwrap().membership,
+            ),
           ).toEqual({ tenant: acme.tenant, role: CONTRACT_ROLES.member })
 
           const told = [bob.id, [{ tenant: acme.tenant, role: CONTRACT_ROLES.member }]] as const
@@ -1113,9 +1138,11 @@ describe('OrganisationInvitations', () => {
       const view = await invited(bob.email)
       const { token } = lastMailed()
 
-      ;(
-        await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
-      )._unsafeUnwrap()
+      bare(
+        (
+          await organisations.invitations.accept({ identity: bob.id, invitation: view.id })
+        )._unsafeUnwrap().membership,
+      )
       ;(
         await organisations.remove({ actor: ann.id, key: 'acme', identity: bob.id })
       )._unsafeUnwrap()

@@ -10,6 +10,7 @@ import {
   decodeMessage,
   encodeMessage,
   type Membership,
+  type MembershipList,
   type ServerMessage,
   serverMessage,
 } from '@workspace/replica/protocol'
@@ -53,6 +54,7 @@ const ann = identityIdFactory.create()
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 /** The gateway's welcome of Ann's device, with `roles`. */
@@ -62,6 +64,7 @@ function welcomeWith(roles: readonly PlatformRole[]): ServerMessage {
     identity: ann,
     regions: [],
     memberships: [acme],
+    revision: 0,
     roles: [...roles],
     time: 0,
   }
@@ -92,7 +95,7 @@ function annChannel(device: { readonly network?: DeviceNetwork } = {}) {
 
   const roles = new SessionRoles({ storage, shown: () => ann })
   const told: Array<readonly PlatformRole[]> = []
-  const memberships: Array<readonly Membership[]> = []
+  const memberships: MembershipList[] = []
   const heard: string[] = []
   const hear = (name: string) => () => {
     heard.push(name)
@@ -180,7 +183,7 @@ describe('syncTransport: the channel the browser and the seed open', () => {
 
     opened().receive(welcomeWith([]))
 
-    expect(memberships).toEqual([[acme]])
+    expect(memberships).toEqual([{ memberships: [acme], revision: 0 }])
   })
 
   it('tells the context how the channel ended', () => {

@@ -8,8 +8,10 @@ import type { ResultAsync } from 'neverthrow'
 import type { DataError } from '@workspace/data'
 import { type IdentityId, type InvitationId, idSchemas } from '@workspace/ids'
 import {
-  type Membership,
-  membership,
+  type MembershipJoin,
+  type MembershipList,
+  membershipJoin,
+  membershipList,
   type TenantRole,
   tenantRole,
 } from '@workspace/replica/protocol'
@@ -20,8 +22,8 @@ import type { InvitationView, MemberView } from '../platform/organisations.port'
 import { type BearerDeps, bearerCalls } from './gateway-bearer'
 
 export interface OrganisationsApi {
-  list(): ResultAsync<readonly Membership[], DataError>
-  create(input: { key: string; name: string }): ResultAsync<Membership, DataError>
+  list(): ResultAsync<MembershipList, DataError>
+  create(input: { key: string; name: string }): ResultAsync<MembershipJoin, DataError>
   members(key: string): ResultAsync<readonly MemberView[], DataError>
   invite(key: string, email: string, role: TenantRole): ResultAsync<InvitationView, DataError>
   invitations(key: string): ResultAsync<readonly InvitationView[], DataError>
@@ -54,14 +56,8 @@ export function organisationsApi(baseUrl: string, deps: BearerDeps): Organisatio
   const invitationsOf = (key: string) => `${organisation(key)}/invitations`
 
   return {
-    list: () =>
-      calls
-        .json('/organisations', 'GET', z.object({ memberships: z.array(membership) }))
-        .map((answer) => answer.memberships),
-    create: (input) =>
-      calls
-        .json('/organisations', 'POST', z.object({ membership }), input)
-        .map((answer) => answer.membership),
+    list: () => calls.json('/organisations', 'GET', membershipList),
+    create: (input) => calls.json('/organisations', 'POST', membershipJoin, input),
     members: (key) =>
       calls
         .json(base(key), 'GET', z.object({ members: z.array(memberView) }))

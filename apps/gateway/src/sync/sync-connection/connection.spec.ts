@@ -11,7 +11,7 @@ import {
 import { nodeEngines } from '@workspace/data/engines/node'
 import { interceptQueries, readSchema } from '@workspace/data/testing'
 import { replicaSchema } from '@workspace/database/replica-schema'
-import { type IdentityId, idSchemas, noteIdFactory, profileIdFactory } from '@workspace/ids'
+import { type IdentityId, idSchemas, profileIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
 import { createLogger } from '@workspace/logger'
 import { RegionDoc } from '@workspace/replica'
@@ -29,6 +29,7 @@ import {
 } from '@workspace/replica/protocol'
 import { RegionHub, singleDatabase } from '@workspace/replica/server'
 import { manualClock } from '@workspace/replica/testing'
+import { z } from '@workspace/zod'
 
 import { ban } from '../../auth/__fixtures__/account-ban'
 import {
@@ -41,18 +42,22 @@ import {
 } from '../../auth/__fixtures__/auth-instance'
 import endWithStatement from '../../auth/__fixtures__/device-session-end-with.surql'
 import identityRoleSetStatement from '../../auth/__fixtures__/identity-role-set.surql'
+import { afterEnding, HELLO_TIMINGS } from '../../auth/__fixtures__/sign-in-window'
 import { authHandler } from '../../auth/auth-handler'
 import { noAccounts, ORIGIN } from '../../auth/auth-handler/__fixtures__/mount'
 import { AuthSessions, type SessionRead } from '../../auth/auth-sessions'
+import { deviceRoutes } from '../../auth/device.routes'
 import { DeviceSessions } from '../../auth/device-sessions'
 import { ProfileEmails } from '../../auth/profile-emails'
 import { NAMESPACE } from '../../config'
 import { KeyedTurns } from '../../keyed-turns'
 import { RequestLimits } from '../../limits/request-limits'
 import { linkToken } from '../../mail/__fixtures__/outbox'
+import { anyGeneration, anyRevision } from '../../tenants/__fixtures__/bare-memberships'
 import { admitted, specInvitations } from '../../tenants/__fixtures__/invitations'
+import { noMembershipRows } from '../../tenants/__fixtures__/no-rows'
 import { specRetell } from '../../tenants/__fixtures__/retell'
-import { Organisations } from '../../tenants/organisations'
+import { MembershipTurns, Organisations } from '../../tenants/organisations'
 import { regionDatabases } from '../../tenants/region-databases'
 import departingMembershipsStatement from '../../tenants/surql/departing-memberships.surql'
 import memberRemoveStatement from '../../tenants/surql/member-remove.surql'
@@ -60,7 +65,7 @@ import membershipRemoveStatement from '../../tenants/surql/membership-remove.sur
 import membershipSetRoleStatement from '../../tenants/surql/membership-set-role.surql'
 import membershipsOfStatement from '../../tenants/surql/memberships-of.surql'
 import { TenantDatabases } from '../../tenants/tenant-databases'
-import { noteCreate, noteUpdate } from '../__fixtures__/note'
+import { settingsCreate, settingsIdOf, settingsLocale } from '../__fixtures__/organisation-settings'
 import { profileCreate } from '../__fixtures__/profile'
 import { ConnectionRegistry } from '../connections'
 
@@ -234,6 +239,8 @@ async function openGateway(options: GatewayOptions = {}) {
     revoke: (identity, region) => connections.revoke(identity, region),
     rerole: (identity, region, role) => connections.rerole(identity, region, role),
     hub,
+    turns: new MembershipTurns(),
+    rows: noMembershipRows,
     invitations: specInvitations(local),
     retell: specRetell({ clock }),
   })
@@ -289,21 +296,15 @@ async function openGateway(options: GatewayOptions = {}) {
     organisations,
     connections,
     /** Signs `email` in again on `device` through the gateway's mount: the status it answers. */
-    signInAgain: async ({ email }: { readonly email: string }, device: string = DEVICE) => {
-      const headers = deviceHeaders(device)
+    signInAgain: async ({ email }: { readonly email: string }, device: string = DEVICE) =>
+      (await signInThrough(authRoute, email, device))?.status,
+    /** Signs `email` in on `device` through the gateway's mount: the token of its new session. */
+    signIn: async ({ email }: { readonly email: string }, device: string) => {
+      const response = await signInThrough(authRoute, email, device)
 
-      headers.set('content-type', 'application/json')
+      expect(response?.status).toBe(200)
 
-      const response = await authRoute(
-        new Request('http://127.0.0.1:4000/auth/sign-in/email', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ email, password: 'Pass-word-1' }),
-        }),
-        '203.0.113.7',
-      )
-
-      return response?.status
+      return z.object({ token: z.string().min(1) }).parse(await response?.json()).token
     },
     /**
      * Signs `email` up and verifies it on `device` as Better Auth does, before the gateway admits
@@ -344,6 +345,26 @@ async function openGateway(options: GatewayOptions = {}) {
 
 type Gateway = Awaited<ReturnType<typeof openGateway>>
 
+/** A sign-in of `email` on `device` through the gateway's mount `route`, as the web sends it. */
+function signInThrough(
+  route: ReturnType<typeof authHandler>,
+  email: string,
+  device: string,
+): Promise<Response | undefined> {
+  const headers = deviceHeaders(device)
+
+  headers.set('content-type', 'application/json')
+
+  return route(
+    new Request('http://127.0.0.1:4000/auth/sign-in/email', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email, password: 'Pass-word-1' }),
+    }),
+    '203.0.113.7',
+  )
+}
+
 /** A connection of a device to the gateway over a fake socket; it has not said hello yet. */
 function open(gateway: Gateway, options: ConnectOptions = {}) {
   const { hub, sessions } = gateway
@@ -374,6 +395,8 @@ function open(gateway: Gateway, options: ConnectOptions = {}) {
       },
       byToken: (token) => devices.byToken(token),
     },
+    // No table here goes by rows: the row side is `rows-socket.spec.ts`'s.
+    rows: { subscribe: () => {}, command: () => {}, forget: () => {} },
     hub: {
       subscribe: hub.subscribe.bind(hub),
       unsubscribe: (region, subscriber) => {
@@ -473,13 +496,14 @@ function openHolding(gateway: Gateway, heads: ReturnType<typeof holding>) {
   })
 }
 
-/** The update that creates a note of `author` in a device's copy of the region of Acme. */
-async function acmeNote(author: string, text: string): Promise<Uint8Array<ArrayBuffer>> {
+/**
+ * The update that creates Acme's settings row in a device's copy of the region of Acme: a write
+ * in the tenant region that only an admin's push gets accepted.
+ */
+async function acmeSettings(): Promise<Uint8Array<ArrayBuffer>> {
   return (
-    await noteCreate(RegionDoc.inMemory('tenant', 'tenant:acme'), {
-      id: noteIdFactory.create(),
-      author,
-      text,
+    await settingsCreate(RegionDoc.inMemory('tenant', 'tenant:acme'), {
+      id: settingsIdOf('acme'),
     })
   )._unsafeUnwrap()
 }
@@ -536,7 +560,7 @@ async function withAcme(bobInvited: boolean, options: GatewayOptions = {}) {
   const bobs = await gateway.signUp(bob)
   const acme = (
     await gateway.organisations.create({ identity: anns.identity.id, key: 'acme', name: 'Acme' })
-  )._unsafeUnwrap()
+  )._unsafeUnwrap().membership
 
   if (bobInvited) {
     await joinAcme(gateway, anns, bobs)
@@ -581,6 +605,7 @@ describe('SyncConnection', () => {
         identity: ann.identity.id,
         regions: [{ region: `identity:${ann.identity.id}`, head: 0 }],
         memberships: [],
+        revision: 0,
         roles: [],
         time: 1_000,
       },
@@ -1137,9 +1162,11 @@ describe('SyncConnection', () => {
     const helloed = hello(connection, ann.token)
 
     await held.reached
-    // As the route does: every session of the identity first, then its sockets.
-    ;(await sessions.revokeAll(ann.identity.id))._unsafeUnwrap()
-    await connections.close(ann.identity.id, undefined, CLOSE.revoked)
+    // As the route does: a mark, every session of the identity, then the sockets to close.
+    const mark = connections.mark()
+    const ended = (await sessions.revokeAll(ann.identity.id))._unsafeUnwrap()
+
+    await connections.closeEnded(ann.identity.id, mark, ended, CLOSE.revoked)
     held.release()
     await helloed
 
@@ -1148,6 +1175,54 @@ describe('SyncConnection', () => {
     expect(connections.forIdentity(ann.identity.id)).toEqual([])
     expect(await sessions.read(ann.token)).toEqual({ kind: 'none' })
   })
+
+  it.each(HELLO_TIMINGS)(
+    'welcomes a device signed in between a sign-out everywhere and its close, its hello %s',
+    async (timing) => {
+      const gateway = await openGateway()
+      const laptop = await gateway.signUp(ann)
+      const routes = deviceRoutes(
+        gateway.sessions,
+        new DeviceSessions({ directory: gateway.local, clock: gateway.clock }),
+        gateway.connections,
+        { onFailure: (error) => reported.push(error), clock: gateway.clock },
+      )
+      const held = heldRead()
+      const tablet = open(
+        gateway,
+        timing === 'registers after the close' ? { read: held.read } : {},
+      )
+      let helloed: Promise<void> = Promise.resolve()
+      const ending = gateway.sessions.revokeAll.bind(gateway.sessions)
+
+      vi.spyOn(gateway.sessions, 'revokeAll').mockImplementationOnce(
+        afterEnding(ending, async () => {
+          helloed = hello(tablet.connection, await gateway.signIn(ann, 'tablet'), 'tablet')
+
+          // Welcomed before the close, or its session read and its registration still to come.
+          await (timing === 'registered before the close' ? helloed : held.reached)
+        }),
+      )
+
+      const headers = deviceHeaders(DEVICE)
+
+      headers.set('authorization', `Bearer ${laptop.token}`)
+
+      const signedOut = await routes(
+        new Request('http://gateway.test/auth/sign-out-everywhere', { method: 'POST', headers }),
+        '203.0.113.7',
+      )
+
+      expect(signedOut?.status).toBe(204)
+
+      held.release()
+      await helloed
+
+      expect(tablet.socket.closes).toEqual([])
+      expect(types(tablet.socket.sent)).toEqual(['welcome'])
+      expect(gateway.connections.forIdentity(laptop.identity.id)).toHaveLength(1)
+    },
+  )
 
   it('closes on a malformed message', async () => {
     const { socket, connection } = await connectedAsAnn()
@@ -1240,6 +1315,7 @@ describe('SyncConnection', () => {
           { region: 'tenant:acme', head: 0 },
         ],
         memberships: [acme],
+        revision: anyRevision,
         roles: [],
         time: 0,
       },
@@ -1265,6 +1341,7 @@ describe('SyncConnection', () => {
         identity: anns.identity.id,
         regions: [{ region: `identity:${anns.identity.id}`, head: 0 }],
         memberships: [acme],
+        revision: anyRevision,
         roles: [],
         time: 0,
       },
@@ -1312,87 +1389,16 @@ describe('SyncConnection', () => {
   it('closes 4403 a push into a region the device is not welcomed to', async () => {
     const { gateway, bobs } = await withAcme(false)
     const { socket, connection } = open(gateway)
-    const note = (
-      await noteCreate(RegionDoc.inMemory('tenant', 'tenant:acme'), {
-        id: noteIdFactory.create(),
-        author: bobs.identity.id,
-        text: 'hello',
-      })
-    )._unsafeUnwrap()
+    const write = await acmeSettings()
 
     await hello(connection, bobs.token)
     await connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [note] }),
+      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [write] }),
     )
 
     expect(types(socket.sent)).toEqual(['welcome', 'error'])
     expect(socket.closedWith?.[0]).toBe(CLOSE.forbidden)
     expect(gateway.hub.loadedRegions()).toBe(0)
-  })
-
-  it("checks a member's push against its role: editing another member's note is rejected as forbidden-action, the admin's edit is acknowledged", async () => {
-    const { gateway, anns, bobs } = await withAcme(true)
-    const annsDevice = open(gateway)
-    const bobsDevice = open(gateway)
-    const annsDoc = RegionDoc.inMemory('tenant', 'tenant:acme')
-    const bobsDoc = RegionDoc.inMemory('tenant', 'tenant:acme')
-    const annsId = noteIdFactory.create()
-    const bobsId = noteIdFactory.create()
-
-    for (const [device, signedUp] of [
-      [annsDevice, anns],
-      [bobsDevice, bobs],
-    ] as const) {
-      await hello(device.connection, signedUp.token)
-      await device.connection.receive(
-        encode({ type: 'subscribe', region: 'tenant:acme', vv: null }),
-      )
-    }
-
-    const annsNote = (
-      await noteCreate(annsDoc, { id: annsId, author: anns.identity.id, text: 'from ann' })
-    )._unsafeUnwrap()
-    const bobsNote = (
-      await noteCreate(bobsDoc, { id: bobsId, author: bobs.identity.id, text: 'from bob' })
-    )._unsafeUnwrap()
-
-    await annsDevice.connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [annsNote] }),
-    )
-    await bobsDevice.connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [bobsNote] }),
-    )
-    annsDoc.doc.import(bobsNote)
-    bobsDoc.doc.import(annsNote)
-
-    const bobsEdit = (await noteUpdate(bobsDoc, { id: annsId, text: 'mine now' }))._unsafeUnwrap()
-    const annsEdit = (
-      await noteUpdate(annsDoc, { id: bobsId, text: 'edited by ann' })
-    )._unsafeUnwrap()
-
-    await bobsDevice.connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 2, updates: [bobsEdit] }),
-    )
-    await annsDevice.connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 2, updates: [annsEdit] }),
-    )
-
-    const answers = (sent: readonly ServerMessage[]) =>
-      sent.filter((message) => message.type === 'ack' || message.type === 'reject')
-
-    expect(answers(bobsDevice.socket.sent)).toEqual([
-      expect.objectContaining({ type: 'ack', batch: 1 }),
-      expect.objectContaining({
-        type: 'reject',
-        batch: 2,
-        reason: 'forbidden-action',
-        detail: `note/${annsId}:update`,
-      }),
-    ])
-    expect(answers(annsDevice.socket.sent)).toEqual([
-      expect.objectContaining({ type: 'ack', batch: 1 }),
-      expect.objectContaining({ type: 'ack', batch: 2 }),
-    ])
   })
 
   it.each([1, PROTOCOL_VERSION - 1])(
@@ -1441,7 +1447,11 @@ describe('SyncConnection', () => {
     )
 
     expect(types(bobsDevice.socket.sent)).toEqual(['welcome', 'updates', 'memberships', 'error'])
-    expect(bobsDevice.socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(bobsDevice.socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
     expect(bobsDevice.unsubscribed).toEqual(['tenant:acme'])
     expect(bobsDevice.socket.closedWith?.[0]).toBe(CLOSE.forbidden)
     // Ann's memberships did not change: her connection hears nothing and keeps the region.
@@ -1462,7 +1472,7 @@ describe('SyncConnection', () => {
         type: 'push',
         region: 'tenant:acme',
         batch: 1,
-        updates: [await acmeNote(anns.identity.id, 'from ann')],
+        updates: [await acmeSettings()],
       }),
     )
     expect(annsDevice.socket.sent).toContainEqual(
@@ -1521,7 +1531,11 @@ describe('SyncConnection', () => {
     await connection.receive(encode({ type: 'pull', region: 'tenant:acme', vv: new Uint8Array() }))
 
     expect(types(socket.sent)).toEqual(['welcome', 'updates', 'memberships', 'error'])
-    expect(socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
     expect(unsubscribed).toEqual(['tenant:acme'])
     expect(socket.closedWith?.[0]).toBe(CLOSE.forbidden)
   })
@@ -1538,7 +1552,10 @@ describe('SyncConnection', () => {
     expect(types(socket.sent)).toEqual(['welcome', 'memberships', 'updates'])
     expect(socket.sent[1]).toEqual({
       type: 'memberships',
-      memberships: [{ tenant: acme.tenant, role: CONTRACT_ROLES.member }],
+      memberships: [
+        { tenant: acme.tenant, role: CONTRACT_ROLES.member, generation: anyGeneration },
+      ],
+      revision: anyRevision,
     })
     expect(socket.closedWith).toBeUndefined()
   })
@@ -1559,15 +1576,15 @@ describe('SyncConnection', () => {
       )
     }
 
-    const bobsNote = await acmeNote(bobs.identity.id, 'from bob')
-    const annsNote = await acmeNote(anns.identity.id, 'from ann')
+    const bobsWrite = await acmeSettings()
+    const annsWrite = await acmeSettings()
     const reached = heads.hold()
     // Bob's device probes its private region; a push into Acme's waits behind the probe.
     const probing = bobsDevice.connection.receive(
       encode({ type: 'probe', regions: [`identity:${bobs.identity.id}`] }),
     )
     const pushing = bobsDevice.connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [bobsNote] }),
+      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [bobsWrite] }),
     )
 
     await reached
@@ -1578,9 +1595,9 @@ describe('SyncConnection', () => {
         identity: bobs.identity.id,
       })
     )._unsafeUnwrap()
-    // A note Ann pushes once the removal answered does not reach Bob's device.
+    // What Ann pushes once the removal answered does not reach Bob's device.
     await annsDevice.connection.receive(
-      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [annsNote] }),
+      encode({ type: 'push', region: 'tenant:acme', batch: 1, updates: [annsWrite] }),
     )
     heads.release()
     await probing
@@ -1619,10 +1636,14 @@ describe('SyncConnection', () => {
     )
 
     await reached
-    await connection.memberships([])
+    await connection.memberships({ memberships: [], revision: 1 })
 
     expect(types(socket.sent)).toEqual(['welcome', 'updates', 'memberships'])
-    expect(socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
     expect(unsubscribed).toEqual(['tenant:acme'])
 
     heads.release()
@@ -1671,18 +1692,22 @@ describe('SyncConnection', () => {
         type: 'push',
         region: 'tenant:acme',
         batch: 1,
-        updates: [await acmeNote(anns.identity.id, 'from ann')],
+        updates: [await acmeSettings()],
       }),
     )
 
-    // Not told yet (the memberships could not be read), yet out of the region: no note of Ann's.
+    // Not told yet (the memberships could not be read), yet out of the region: nothing Ann wrote.
     expect(types(bobsDevice.socket.sent)).toEqual(['welcome', 'updates'])
     expect(bobsDevice.unsubscribed).toEqual(['tenant:acme'])
     expect(types(annsDevice.socket.sent)).toEqual(['welcome', 'updates', 'ack'])
 
     await retold(gateway, bobsDevice)
 
-    expect(bobsDevice.socket.sent[2]).toEqual({ type: 'memberships', memberships: [] })
+    expect(bobsDevice.socket.sent[2]).toEqual({
+      type: 'memberships',
+      memberships: [],
+      revision: anyRevision,
+    })
 
     await bobsDevice.connection.receive(
       encode({ type: 'pull', region: 'tenant:acme', vv: new Uint8Array() }),
@@ -1704,9 +1729,11 @@ describe('SyncConnection', () => {
     await gateway.connections.revoke(bobs.identity.id, 'tenant:acme')
 
     let sentWhenTold: string[] | undefined
-    const told = gateway.connections.tell(bobs.identity.id, []).then(() => {
-      sentWhenTold = types(socket.sent)
-    })
+    const told = gateway.connections
+      .tell(bobs.identity.id, { memberships: [], revision: 1 })
+      .then(() => {
+        sentWhenTold = types(socket.sent)
+      })
 
     heads.release()
     await helloed
@@ -1743,18 +1770,17 @@ function subscribeToAcme(device: ReturnType<typeof open>) {
 }
 
 /**
- * Ann's device subscribes to Acme and pushes a note of hers. Answers the note's id and
- * `rewrite(text)`, the update by which a device that holds the note rewrites it: each is written
- * on a document of its own, so none stands on a change of another that was refused.
+ * Ann, Acme's admin, has her device subscribe to Acme and create its settings row, which only an
+ * admin may change. Answers the row's id and `relocale(locale, ...after)`, the update by which a
+ * device that holds the row, and the accepted changes `after`, sets its language: each is written
+ * on a document of its own, so none stands on a change of another that was refused. A language
+ * set beside an accepted one, on a document that never saw it, may lose to it by the CRDT's order
+ * and change nothing, so a change that must be judged after an accepted one names it in `after`.
  */
-async function annsNoteInAcme(gateway: Gateway, anns: Awaited<ReturnType<Gateway['signUp']>>) {
+async function annsSettingsInAcme(gateway: Gateway, anns: Awaited<ReturnType<Gateway['signUp']>>) {
   const device = open(gateway)
-  const id = noteIdFactory.create()
-  const created = await noteCreate(RegionDoc.inMemory('tenant', 'tenant:acme'), {
-    id,
-    author: anns.identity.id,
-    text: 'from ann',
-  })
+  const id = settingsIdOf('acme')
+  const created = await settingsCreate(RegionDoc.inMemory('tenant', 'tenant:acme'), { id })
 
   await hello(device.connection, anns.token)
   await subscribeToAcme(device)
@@ -1763,12 +1789,16 @@ async function annsNoteInAcme(gateway: Gateway, anns: Awaited<ReturnType<Gateway
   return {
     device,
     id,
-    rewrite: async (text: string) => {
+    relocale: async (locale: 'en' | 'es', ...after: readonly Uint8Array[]) => {
       const copy = RegionDoc.inMemory('tenant', 'tenant:acme')
 
       copy.doc.import(created._unsafeUnwrap())
 
-      return (await noteUpdate(copy, { id, text }))._unsafeUnwrap()
+      for (const update of after) {
+        copy.doc.import(update)
+      }
+
+      return (await settingsLocale(copy, { id, locale }))._unsafeUnwrap()
     },
   }
 }
@@ -1844,14 +1874,14 @@ describe('SyncConnection, a role change', () => {
   const member: TenantRole = CONTRACT_ROLES.member
   const admin: TenantRole = CONTRACT_ROLES.admin
 
-  it("judges a device's next push by its new role: an admin's edit of another's note is acknowledged, a member's again refused", async () => {
+  it("judges a device's next push by its new role: an admin's change of the organisation's settings is acknowledged, a member's again refused", async () => {
     const { gateway, anns, bobs } = await withAcme(true)
-    const { rewrite } = await annsNoteInAcme(gateway, anns)
+    const { relocale } = await annsSettingsInAcme(gateway, anns)
     const bobsDevice = open(gateway)
 
     await hello(bobsDevice.connection, bobs.token)
     await subscribeToAcme(bobsDevice)
-    await pushToAcme(bobsDevice, 1, await rewrite('as a member'))
+    await pushToAcme(bobsDevice, 1, await relocale('en'))
     ;(
       await gateway.organisations.setRole({
         actor: anns.identity.id,
@@ -1860,7 +1890,9 @@ describe('SyncConnection, a role change', () => {
         role: admin,
       })
     )._unsafeUnwrap()
-    await pushToAcme(bobsDevice, 2, await rewrite('as an admin'))
+    const asAdmin = await relocale('es')
+
+    await pushToAcme(bobsDevice, 2, asAdmin)
     ;(
       await gateway.organisations.setRole({
         actor: anns.identity.id,
@@ -1869,7 +1901,7 @@ describe('SyncConnection, a role change', () => {
         role: member,
       })
     )._unsafeUnwrap()
-    await pushToAcme(bobsDevice, 3, await rewrite('a member again'))
+    await pushToAcme(bobsDevice, 3, await relocale('en', asAdmin))
 
     expect(answersOf(bobsDevice.socket.sent)).toEqual([
       expect.objectContaining({ type: 'reject', batch: 1, reason: 'forbidden-action' }),
@@ -1885,7 +1917,7 @@ describe('SyncConnection, a role change', () => {
   it('swaps the actor at the hub before the memberships are sent, directly and again as they are told', async () => {
     const { gateway, anns, bobs } = await withAcme(true)
 
-    await annsNoteInAcme(gateway, anns)
+    await annsSettingsInAcme(gateway, anns)
 
     /** What the socket had been sent whenever the connection swapped the device's actor. */
     const sentWhenSwapped: string[][] = []
@@ -1918,15 +1950,23 @@ describe('SyncConnection, a role change', () => {
 
   it('swaps the actor of the regions it keeps whenever memberships are told, the directory saying what it says', async () => {
     const { gateway, anns, bobs, acme } = await withAcme(true)
-    const { rewrite } = await annsNoteInAcme(gateway, anns)
+    const { relocale } = await annsSettingsInAcme(gateway, anns)
     const bobsDevice = open(gateway)
 
     await hello(bobsDevice.connection, bobs.token)
     await subscribeToAcme(bobsDevice)
-    await gateway.connections.tell(bobs.identity.id, [{ tenant: acme.tenant, role: admin }])
-    await pushToAcme(bobsDevice, 1, await rewrite('as an admin'))
-    await gateway.connections.tell(bobs.identity.id, [{ tenant: acme.tenant, role: member }])
-    await pushToAcme(bobsDevice, 2, await rewrite('a member again'))
+    await gateway.connections.tell(bobs.identity.id, {
+      memberships: [{ tenant: acme.tenant, role: admin, generation: acme.generation }],
+      revision: 1,
+    })
+    const asAdmin = await relocale('es')
+
+    await pushToAcme(bobsDevice, 1, asAdmin)
+    await gateway.connections.tell(bobs.identity.id, {
+      memberships: [{ tenant: acme.tenant, role: member, generation: acme.generation }],
+      revision: 2,
+    })
+    await pushToAcme(bobsDevice, 2, await relocale('en', asAdmin))
 
     expect(answersOf(bobsDevice.socket.sent)).toEqual([
       expect.objectContaining({ type: 'ack', batch: 1 }),
@@ -1934,7 +1974,7 @@ describe('SyncConnection, a role change', () => {
     ])
   })
 
-  it("refuses a self-demoted admin's next edit of another's note although the directory read of the telling failed: the demotion answers ok, and the device is told after the delay", async () => {
+  it("refuses a self-demoted admin's next change of the organisation's settings although the directory read of the telling failed: the demotion answers ok, and the device is told after the delay", async () => {
     const tell = failingTell()
     const { gateway, anns, bobs } = await withAcme(true, { directoryQueries: tell.queries })
 
@@ -1947,12 +1987,14 @@ describe('SyncConnection, a role change', () => {
       })
     )._unsafeUnwrap()
 
-    const { rewrite } = await annsNoteInAcme(gateway, anns)
+    const { relocale } = await annsSettingsInAcme(gateway, anns)
     const bobsDevice = open(gateway)
 
     await hello(bobsDevice.connection, bobs.token)
     await subscribeToAcme(bobsDevice)
-    await pushToAcme(bobsDevice, 1, await rewrite('as an admin'))
+    const asAdmin = await relocale('es')
+
+    await pushToAcme(bobsDevice, 1, asAdmin)
 
     tell.fail()
 
@@ -1964,7 +2006,7 @@ describe('SyncConnection, a role change', () => {
         role: member,
       }),
     ).toEqual(ok(undefined))
-    await pushToAcme(bobsDevice, 2, await rewrite('a member now'))
+    await pushToAcme(bobsDevice, 2, await relocale('en', asAdmin))
 
     expect(answersOf(bobsDevice.socket.sent)).toEqual([
       expect.objectContaining({ type: 'ack', batch: 1 }),
@@ -2000,7 +2042,7 @@ describe('SyncConnection, a role change', () => {
         )._unsafeUnwrap()
       }
 
-      const { rewrite } = await annsNoteInAcme(gateway, anns)
+      const { relocale } = await annsSettingsInAcme(gateway, anns)
       const bobsDevice = open(gateway)
 
       await hello(bobsDevice.connection, bobs.token)
@@ -2015,7 +2057,7 @@ describe('SyncConnection, a role change', () => {
       ).toEqual(ok(undefined))
 
       await subscribeToAcme(bobsDevice)
-      await pushToAcme(bobsDevice, 1, await rewrite(`as ${to}`))
+      await pushToAcme(bobsDevice, 1, await relocale('es'))
 
       expect(answersOf(bobsDevice.socket.sent)).toEqual([
         expect.objectContaining(
@@ -2084,9 +2126,9 @@ describe('SyncConnection, a role change', () => {
 
       expect(await departure).toEqual(ok(undefined))
       expect(sent).toContain(departingMembershipsStatement)
-      expect((await gateway.organisations.membershipsOf(bobs.identity.id))._unsafeUnwrap()).toEqual(
-        [],
-      )
+      expect(
+        (await gateway.organisations.membershipsOf(bobs.identity.id))._unsafeUnwrap().memberships,
+      ).toEqual([])
 
       // The re-tell told the list it read before the departure, or nothing to a closed socket.
       expect(types(bobsDevice.socket.sent)).toEqual(
@@ -2103,7 +2145,7 @@ describe('SyncConnection, a role change', () => {
 
   it("takes effect in the order of the hello's changes: a re-judging told while the hello is under way applies right after the welcome", async () => {
     const { gateway, anns, bobs } = await withAcme(true)
-    const { rewrite } = await annsNoteInAcme(gateway, anns)
+    const { relocale } = await annsSettingsInAcme(gateway, anns)
     const heads = holding()
     const bobsDevice = openHolding(gateway, heads)
     const reached = heads.hold()
@@ -2117,7 +2159,7 @@ describe('SyncConnection, a role change', () => {
     heads.release()
     await helloed
     await subscribeToAcme(bobsDevice)
-    await pushToAcme(bobsDevice, 1, await rewrite('as an admin'))
+    await pushToAcme(bobsDevice, 1, await relocale('es'))
 
     expect(types(bobsDevice.socket.sent)).toEqual(['welcome', 'updates', 'ack'])
   })
@@ -2229,7 +2271,7 @@ function confirmRequest(token: string): Request {
 async function confirmNewEmail(fixture: Connected) {
   const token = (
     await fixture.emailChanges.ask(fixture.ann.identity.id, ann.email, NEW_EMAIL)
-  )._unsafeUnwrap()
+  )._unsafeUnwrap().token
 
   return fixture.authRoute(confirmRequest(token), '203.0.113.7')
 }
@@ -2362,6 +2404,7 @@ describe('SyncConnection, the email of the profile after a confirmed change', ()
 
     // The email moves, and the gateway stops before the profile's write runs.
     const token = (await fixture.emailChanges.ask(identity, ann.email, NEW_EMAIL))._unsafeUnwrap()
+      .token
     const read = (await fixture.emailChanges.read(token))._unsafeUnwrap()
     const claims = read.kind === 'change' ? read.claims : expect.unreachable('a pending change')
 

@@ -1,4 +1,3 @@
-import { ResultAsync } from 'neverthrow'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { openTestDb, readSchema } from '@workspace/data/testing'
@@ -11,7 +10,10 @@ import { z } from '@workspace/zod'
 import type { GatewayRoot } from '../../composition/root'
 import { DIRECTORY, NAMESPACE } from '../../config'
 import { RequestLimits } from '../../limits/request-limits'
+import { MailQueue } from '../../mail'
+import { anyRevision, bare } from '../__fixtures__/bare-memberships'
 import { specInvitations } from '../__fixtures__/invitations'
+import { noMembershipRows } from '../__fixtures__/no-rows'
 import {
   ADDRESS,
   answer,
@@ -24,7 +26,7 @@ import {
   type SignedUp,
 } from '../__fixtures__/organisation-routes'
 import { organisationsRetelling, specRetell } from '../__fixtures__/retell'
-import { Organisations } from '../organisations'
+import { MembershipTurns, Organisations } from '../organisations'
 import membershipRemoveStatement from '../surql/membership-remove.surql'
 import membershipSetRoleStatement from '../surql/membership-set-role.surql'
 import tenantReadyStatement from '../surql/tenant-ready.surql'
@@ -69,11 +71,11 @@ describe('organisationRoutes', () => {
 
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [acme] },
+      body: { memberships: [acme], revision: anyRevision },
     })
     expect(await ask('GET', '/organisations', { as: bob })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -87,13 +89,13 @@ describe('organisationRoutes', () => {
 
     expect(status).toBe(201)
     expect(answered.tenant.id).toMatch(/^tnt_/)
-    expect(answered).toEqual({
+    expect(bare(answered)).toEqual({
       tenant: { id: answered.tenant.id, key: 'acme', name: 'Acme' },
       role: CONTRACT_ROLES.admin,
     })
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [answered] },
+      body: { memberships: [answered], revision: anyRevision },
     })
   })
 
@@ -109,7 +111,7 @@ describe('organisationRoutes', () => {
 
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -142,7 +144,7 @@ describe('organisationRoutes', () => {
       })
       expect(await ask('GET', '/organisations', { as: ann })).toEqual({
         status: 200,
-        body: { memberships: [] },
+        body: { memberships: [], revision: anyRevision },
       })
     },
   )
@@ -170,11 +172,11 @@ describe('organisationRoutes', () => {
     expect(status).toBe(201)
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [answered] },
+      body: { memberships: [answered], revision: anyRevision },
     })
     expect(await ask('GET', '/organisations', { as: bob })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -290,13 +292,12 @@ describe('organisationRoutes', () => {
   })
 
   it('answers an accepted invite no sooner than the floor after it began, an email with an account and one without alike, and a mail that never settles delays it no further', async () => {
-    const { ann, routes, floor, founded, outbox } = await harness()
+    const { ann, routes, floor, founded } = await harness()
 
     await founded()
 
-    const send = vi
-      .spyOn(outbox, 'send')
-      .mockImplementation(() => new ResultAsync(new Promise(() => {})))
+    // The mails are started and never queued.
+    const enqueue = vi.spyOn(MailQueue.prototype, 'enqueue').mockImplementation(() => undefined)
     const asked = ['bob@example.test', 'dan@example.test'].map((email) => {
       const state = { settled: false }
       const answered = routes(
@@ -317,8 +318,12 @@ describe('organisationRoutes', () => {
     const answers = await Promise.all(asked.map(({ answered }) => answered))
 
     expect(answers.map((each) => each?.status)).toEqual([201, 201])
-    // Both mails were started, and neither ever settled.
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    // Both mails were started, and neither was ever queued.
+    expect(enqueue.mock.calls.map(([what]) => what)).toEqual([
+      'an invitation mail',
+      'an invitation mail',
+    ])
+    enqueue.mockRestore()
   })
 
   it('answers a refused invite without the floor: a member of the organisation is told so at once', async () => {
@@ -686,7 +691,7 @@ describe('organisationRoutes', () => {
     })
     expect(await ask('GET', '/organisations', { as: bob })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -734,7 +739,7 @@ describe('organisationRoutes', () => {
     })
     expect(await ask('GET', '/organisations', { as: cat })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -793,7 +798,7 @@ describe('organisationRoutes', () => {
 
     expect(await ask('GET', '/organisations', { as: ann })).toEqual({
       status: 200,
-      body: { memberships: [] },
+      body: { memberships: [], revision: anyRevision },
     })
   })
 
@@ -860,6 +865,8 @@ describe('organisationRoutes', () => {
         revoke: (identity, region) => root.connections.revoke(identity, region),
         rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
         hub: root.hub,
+        turns: new MembershipTurns(),
+        rows: noMembershipRows,
         invitations: specInvitations(directory),
         retell: specRetell(),
       }),
@@ -891,6 +898,8 @@ describe('organisationRoutes', () => {
         revoke: (identity, region) => root.connections.revoke(identity, region),
         rerole: (identity, region, role) => root.connections.rerole(identity, region, role),
         hub: root.hub,
+        turns: new MembershipTurns(),
+        rows: noMembershipRows,
         invitations: specInvitations(directory),
         retell: specRetell(),
       })
@@ -906,8 +915,12 @@ describe('organisationRoutes', () => {
 
       expect(await answer(refused)).toEqual({ status: 401, body: { code: 'unauthorized' } })
       expect(refused?.headers.get('WWW-Authenticate')).toBe('Bearer')
-      expect((await organisations.membershipsOf(ann.identity.id))._unsafeUnwrap()).toEqual([])
-      expect((await root.organisations.membershipsOf(ann.identity.id))._unsafeUnwrap()).toEqual([])
+      expect(
+        (await organisations.membershipsOf(ann.identity.id))._unsafeUnwrap().memberships,
+      ).toEqual([])
+      expect(
+        (await root.organisations.membershipsOf(ann.identity.id))._unsafeUnwrap().memberships,
+      ).toEqual([])
     } finally {
       await directory.close()
     }
@@ -1011,7 +1024,7 @@ describe('organisationRoutes, a failed tell', () => {
 
     await retold()
 
-    expect(heard).toEqual([[ann.identity.id, [answered]]])
+    expect(heard).toEqual([[ann.identity.id, [bare(answered)]]])
   })
 
   it('answers 204 to a role change whose tell failed, and the listeners hear the list after the delay', async () => {

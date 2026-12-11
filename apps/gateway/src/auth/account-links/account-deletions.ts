@@ -7,6 +7,7 @@ import { type IdentityId, verificationIdFactory } from '@workspace/ids'
 import type { Clock } from '@workspace/replica'
 import { z } from '@workspace/zod'
 
+import type { MailJobRow } from '../../mail'
 import { writing } from '../device-session-rows'
 import accountDeletionAskStatement from '../surql/account-deletion-ask.surql'
 import accountDeletionCancelStatement from '../surql/account-deletion-cancel.surql'
@@ -54,6 +55,12 @@ export interface AccountDeletionsOptions {
  * transactions do), and `cancel` ends it on its own. The token's own lifetime is an hour on the
  * gateway's clock. Nothing here logs, and no error names a token.
  */
+/** A deletion link as its deletion was asked: its token, and the `jti` of the deletion it spends. */
+export interface DeletionLink {
+  readonly token: string
+  readonly jti: string
+}
+
 export class AccountDeletions {
   readonly #directory: LocalDb
   readonly #key: string
@@ -67,9 +74,13 @@ export class AccountDeletions {
 
   /**
    * Keeps a deletion of `identity`'s account as its pending one, replacing any earlier one, and
-   * answers the token of its link.
+   * answers the token of its link. `notice` drafts the job of the mail with that link, which is
+   * queued with the deletion it links, or not at all.
    */
-  ask(identity: IdentityId): ResultAsync<string, DataError> {
+  ask(
+    identity: IdentityId,
+    notice?: (link: DeletionLink) => Promise<MailJobRow | undefined>,
+  ): ResultAsync<string, DataError> {
     const at = this.#clock.now()
     const claims: DeletionClaims = {
       purpose: 'delete-account',
@@ -78,17 +89,25 @@ export class AccountDeletions {
       at,
     }
 
-    return writing(
-      this.#directory.db
-        .query(accountDeletionAskStatement, {
-          identity,
-          id: verificationIdFactory.create(),
-          jti: claims.jti,
-          expires_at: new Date(at + DELETION_LINK_LIFETIME_MS),
-        })
-        .retry(),
-      `the deletion of the account of ${identity} could not be kept`,
-    ).andThen(() => ResultAsync.fromSafePromise(signDeletionToken(claims, this.#key)))
+    return ResultAsync.fromSafePromise(
+      signDeletionToken(claims, this.#key).then(async (token) => ({
+        token,
+        job: await notice?.({ token, jti: claims.jti }),
+      })),
+    ).andThen(({ token, job }) =>
+      writing(
+        this.#directory.db
+          .query(accountDeletionAskStatement, {
+            identity,
+            id: verificationIdFactory.create(),
+            jti: claims.jti,
+            expires_at: new Date(at + DELETION_LINK_LIFETIME_MS),
+            job,
+          })
+          .retry(),
+        `the deletion of the account of ${identity} could not be kept`,
+      ).map(() => token),
+    )
   }
 
   /** Ends the pending deletion of `identity`'s account, if any: its link deletes nothing any more. */

@@ -2,15 +2,17 @@ import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 import { type IdentityId, type InvitationId, idSchemas } from '@workspace/ids'
-import type { Membership } from '@workspace/replica/protocol'
+import type { MembershipJoin } from '@workspace/replica/protocol'
 
 import type { PendingInvitation, PendingInvitations } from '../invitations'
+import type { MembershipRows } from '../membership-rows'
 import type { OrganisationLookup } from '../organisation-lookup'
 import {
   type OrganisationError,
   type OrganisationRefusalCode,
   refused,
 } from '../organisation-refusal'
+import { joinOf } from '../organisation-rows'
 
 import type { OrganisationAdmission } from './admission'
 import type { MembershipListeners } from './listeners'
@@ -22,6 +24,8 @@ export interface InvitationAnswersOptions {
   readonly admission: OrganisationAdmission
   readonly listeners: MembershipListeners
   readonly pending: PendingInvitations
+  /** The row hub's steps the acceptance takes in the organisation's turn. */
+  readonly rows: MembershipRows
 }
 
 /**
@@ -42,8 +46,10 @@ export class InvitationAnswers {
   readonly #admission: OrganisationAdmission
   readonly #listeners: MembershipListeners
   readonly #pending: PendingInvitations
+  readonly #rows: MembershipRows
 
   constructor(options: InvitationAnswersOptions) {
+    this.#rows = options.rows
     this.#lookup = options.lookup
     this.#turns = options.turns
     this.#admission = options.admission
@@ -62,24 +68,26 @@ export class InvitationAnswers {
   accept(input: {
     identity: IdentityId
     invitation: string
-  }): ResultAsync<Membership, OrganisationError> {
+  }): ResultAsync<MembershipJoin, OrganisationError> {
     const { identity, invitation } = input
 
     return this.#turns.ofIdentity(identity, () =>
       this.#located(invitation).andThen((found) =>
-        this.#turns.ofTenants([found.tenant.id], () =>
-          this.#claimed(identity, found.id).andThen(({ id, role, tenant }) =>
-            this.#admission
-              .accept(tenant, identity, { id, role })
-              .andThen(() => this.#listeners.tell(identity))
-              .map(
-                (): Membership => ({
-                  tenant: { id: tenant.id, key: tenant.key, name: tenant.name },
-                  role,
-                }),
-              ),
+        this.#turns
+          .ofTenants([found.tenant.id], () =>
+            this.#claimed(identity, found.id).andThen(({ id, role, tenant }) =>
+              this.#rows
+                .around(tenant, identity, () =>
+                  this.#admission.accept(tenant, identity, { id, role }),
+                )
+                .map((list) => ({ list, key: tenant.key })),
+            ),
+          )
+          // Told once the organisation's turn is free, still in the identity's; answered from
+          // what the admission committed, so no read after it fails the acceptance.
+          .andThen(({ list, key }) =>
+            this.#listeners.tell(identity).andThen(() => joinOf(identity, key, list)),
           ),
-        ),
       ),
     )
   }

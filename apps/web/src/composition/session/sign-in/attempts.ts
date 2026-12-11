@@ -170,8 +170,8 @@ export class SessionSignIn {
       try {
         return await whole()
           .andThen(() => this.#host.options.listMemberships(device.token, named))
-          .andThen((memberships) => whole().map(() => memberships))
-          .map((memberships) => {
+          .andThen((list) => whole().map(() => list))
+          .map((list) => {
             // The start of an account that has none is kept before the device: a tab that follows
             // the saved identity finds it there.
             if (device.start !== undefined) {
@@ -184,7 +184,8 @@ export class SessionSignIn {
 
             saveDevice(this.#host.options.storage, signedIn.session.signIn, {
               ...device,
-              memberships,
+              memberships: list.memberships,
+              revision: list.revision,
             })
             // The words left for the sign-in page so far end with this sign-in, in every tab.
             markSignIn(this.#host.options.storage)

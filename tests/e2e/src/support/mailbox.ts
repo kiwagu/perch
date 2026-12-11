@@ -13,15 +13,16 @@ const MAILBOX_URL = z
   })
   .parse(process.env['MAILBOX_URL'])
 
-/** The e2e stand's mailbox: every mail its gateway sent, read through MailDev's REST API. */
+/** The e2e stand's mailbox: every mail its worker sent, read through MailDev's REST API. */
 export const mailbox = new Mailbox(MAILBOX_URL)
 
 /**
  * The delivery window: how long after the gateway's answer to an action a mail the action made go
- * out is in the stand's mailbox. The gateway answers before its send ends (it does not await it),
- * and on the stand the mail is there within a second of the answer; the window is twice that.
+ * out is in the stand's mailbox. The gateway queues the mail as a job and answers; the stand's worker
+ * reads its due jobs every five seconds (the jobs' poll) and sends one at once, so the mail is there
+ * within a poll and a second of the answer; the window is the poll and two seconds.
  */
-export const MAIL_DELIVERY_WINDOW_MS = 2_000
+export const MAIL_DELIVERY_WINDOW_MS = 7_000
 
 /** How often the mailbox is read during a delivery window. */
 const LOOK_EVERY_MS = 200

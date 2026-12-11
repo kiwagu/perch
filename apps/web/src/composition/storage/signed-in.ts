@@ -60,9 +60,13 @@ export interface SavedSignIn {
   readonly user: AuthUser
 }
 
-/** A device whose sign-in is whole: who it is, its session token and the memberships it read. */
+/**
+ * A device whose sign-in is whole: who it is, its session token and the memberships it read,
+ * with the revision of their list.
+ */
 export interface KeptDevice extends SignedInDevice {
   readonly memberships: readonly Membership[]
+  readonly revision: number
 }
 
 /**
@@ -83,7 +87,11 @@ export function saveDevice(storage: KeyValueStorage, signIn: SignInId, device: K
       token: device.token,
     }),
   )
-  saveMemberships(storage, { signIn, identity: device.identity.id }, device.memberships)
+  saveMemberships(
+    storage,
+    { signIn, identity: device.identity.id },
+    { memberships: [...device.memberships], revision: device.revision },
+  )
   storage.set(CURRENT_KEY, signIn)
 
   if (replaced !== undefined && replaced.signIn !== signIn) {

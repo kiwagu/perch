@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CONTRACT_VERSION } from '../anchors'
 import { writeContractRepository } from '../contract-repository.fixture'
-import { MODEL_FILE, migrate, PLATFORM_FILE } from '../files'
+import { MODEL_FILE, migrate, PLATFORM_FILE, SCREENS_DIR } from '../files'
 
 import { check } from './check'
 
@@ -158,5 +159,83 @@ describe('check without --current', () => {
     expect(result.code).toBe(0)
     expect(result.err).toBe('')
     expect(result.out).toContain(VERSION_NOTE)
+  })
+})
+
+/**
+ * The current fixture whose row item names `thing`, which gains a `visibility` enum, with a
+ * button under the item shown by it, and a view that renders the item without that row fact.
+ */
+function writeEntryConditionWithoutRowFact(): void {
+  writeCurrentRepository()
+
+  const model = join(root, MODEL_FILE)
+  const document = JSON.parse(readFileSync(model, 'utf8')) as {
+    $defs: { thing: { properties: Record<string, unknown> } }
+  }
+
+  document.$defs.thing.properties['visibility'] = {
+    type: 'string',
+    enum: ['private', 'organisation'],
+    default: 'private',
+    'x-perch': { crdt: 'none' },
+  }
+  writeFileSync(model, JSON.stringify(document, null, 2))
+
+  const screen = join(root, SCREENS_DIR, 'sample/$key.yaml')
+
+  writeFileSync(
+    screen,
+    readFileSync(screen, 'utf8').replace(
+      "    dataId: the thing's id\n",
+      '    dataId: thing\n  sample.list.draft-button:\n    kind: button\n    entry: { visibility: [ private ] }\n',
+    ),
+  )
+  mkdirSync(join(root, 'apps/web/src'), { recursive: true })
+  writeFileSync(
+    join(root, 'apps/web/src/thing.tsx'),
+    [
+      'export const Thing = ({ thing }) => (',
+      '  <li data-testid="sample.list.row-item" data-id={thing.id}>',
+      '    <button data-testid="sample.list.draft-button" />',
+      '  </li>',
+      ')',
+    ].join('\n'),
+  )
+}
+
+const ROW_FACT =
+  'sample.list.row-item renders no data-row-visibility, which the entry condition of sample.list.draft-button reads'
+
+describe('check --sources and the row facts', () => {
+  // The sources are listed by git: the fixture is made a repository of its own, and inside a git
+  // hook `GIT_DIR` and `GIT_INDEX_FILE` would name the real one.
+  beforeEach(() => {
+    for (const name of Object.keys(process.env).filter((key) => key.startsWith('GIT_'))) {
+      vi.stubEnv(name, undefined)
+    }
+
+    execFileSync('git', ['init', '--quiet'], { cwd: root, stdio: 'ignore' })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('fails an item that renders no row fact an entry condition under it reads', () => {
+    writeEntryConditionWithoutRowFact()
+
+    const { code, err } = run(['--sources'])
+
+    expect(code).toBe(1)
+    expect(err).toContain(ROW_FACT)
+  })
+  it('lets the item lag in ahead mode', () => {
+    writeEntryConditionWithoutRowFact()
+
+    const { code, err } = run(['--sources', '--ahead'])
+
+    expect(err).not.toContain(ROW_FACT)
+    expect(code).toBe(0)
   })
 })

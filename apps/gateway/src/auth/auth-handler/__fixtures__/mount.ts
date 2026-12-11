@@ -13,7 +13,7 @@ import { expect, onTestFinished, vi } from 'vitest'
 import { dataError, type LocalDb, openLocalDb, tenantDatabase } from '@workspace/data'
 import { nodeEngines } from '@workspace/data/engines/node'
 import { interceptQueries, readSchema } from '@workspace/data/testing'
-import { type IdentityId, identityIdFactory, idSchemas } from '@workspace/ids'
+import { type DeviceSessionId, type IdentityId, identityIdFactory, idSchemas } from '@workspace/ids'
 import { type ManualClock, manualClock } from '@workspace/replica/testing'
 
 import { NAMESPACE } from '../../../config'
@@ -23,10 +23,11 @@ import { linkToken, type Outbox } from '../../../mail/__fixtures__/outbox'
 import { ConnectionRegistry, type MembershipsListener } from '../../../sync/connections'
 import { specInvitations } from '../../../tenants/__fixtures__/invitations'
 import { invitedTo } from '../../../tenants/__fixtures__/invited-language'
+import { noMembershipRows } from '../../../tenants/__fixtures__/no-rows'
 import { specRetell } from '../../../tenants/__fixtures__/retell'
 import { AccountDeparture } from '../../../tenants/account-departure'
 import { InvitedLanguage } from '../../../tenants/invited-language'
-import { Organisations } from '../../../tenants/organisations'
+import { MembershipTurns, Organisations } from '../../../tenants/organisations'
 import { TenantDatabases } from '../../../tenants/tenant-databases'
 import {
   AUTH_SECRET,
@@ -77,8 +78,11 @@ export function freshAddress(): string {
   return `192.0.2.${(freshAddresses % 250) + 2}`
 }
 
-/** A close the mount asked the registry for: the identity, the device and the code. */
-export type Close = readonly [IdentityId, string | undefined, number]
+/**
+ * A close the mount asked the registry for: the identity, what it names (a device, the sessions an
+ * ending ended, or none for every device of the identity) and the code.
+ */
+export type Close = readonly [IdentityId, string | readonly DeviceSessionId[] | undefined, number]
 
 /**
  * A stand-in for Better Auth's handler: it keeps every request it is handed and answers each
@@ -226,10 +230,10 @@ export const noAccounts: Pick<
   teardown: { addressee: notHere, remove: notHere },
   mails: {
     confirmEmail: () => undefined,
-    passwordChanged: () => undefined,
-    emailChanged: () => undefined,
-    deleteAccount: () => undefined,
-    accountDeleted: () => undefined,
+    passwordChangedJob: () => Promise.resolve(undefined),
+    emailChangedJob: () => Promise.resolve(undefined),
+    deleteAccountJob: () => Promise.resolve(undefined),
+    accountDeletedJob: () => undefined,
   },
   profiles: { queue: () => undefined },
   startingLanguage: noStartingLanguage,
@@ -338,10 +342,12 @@ function organisationsOver(directory: LocalDb, onError: (code: string) => void) 
     revoke: async () => {},
     rerole: async () => {},
     hub,
+    turns: new MembershipTurns(),
+    rows: noMembershipRows,
     invitations: specInvitations(directory),
     retell: specRetell(),
   })
-  const departure = new AccountDeparture({ directory, databases, hub })
+  const departure = new AccountDeparture({ directory, databases, hub, rows: noMembershipRows })
 
   return {
     organisations,
@@ -401,6 +407,22 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
     budgetMs: STARTING_LANGUAGE_BUDGET_MS,
   })
   const teardown = new AccountTeardown(opened.local)
+  /** The registry's closes, each kept in `closes` and in `steps` before it is made. */
+  const connections: Pick<ConnectionRegistry, 'close' | 'mark' | 'closeEnded'> = {
+    close: (identity, device, code) => {
+      closes.push([identity, device, code])
+      steps.push(`sockets closed ${code}`)
+
+      return registry.close(identity, device, code)
+    },
+    mark: () => registry.mark(),
+    closeEnded: (identity, mark, sessions, code) => {
+      closes.push([identity, sessions, code])
+      steps.push(`sockets closed ${code}`)
+
+      return registry.closeEnded(identity, mark, sessions, code)
+    },
+  }
   /** What the mount answers with; the console's routes of a spec answer over the same. */
   const deps: AuthMountDeps = {
     auth:
@@ -451,10 +473,10 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
     },
     teardown: {
       addressee: (identity) => teardown.addressee(identity),
-      remove: (identity) => {
+      remove: (identity, notice) => {
         steps.push('rows removed')
 
-        return teardown.remove(identity)
+        return teardown.remove(identity, notice)
       },
     },
     profiles: {
@@ -463,14 +485,7 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
       },
     },
     limits: new RequestLimits({ clock: opened.clock }),
-    connections: {
-      close: (identity, device, code) => {
-        closes.push([identity, device, code])
-        steps.push(`sockets closed ${code}`)
-
-        return registry.close(identity, device, code)
-      },
-    },
+    connections,
     clock: opened.clock,
     accounts: turns,
     startingLanguage: options.startingLanguage?.(realLanguage) ?? realLanguage,
@@ -492,6 +507,7 @@ export async function mountedOnRealAuth(options: RealMountOptions = {}) {
     ...accounts,
     sessions,
     registry,
+    connections,
     failures,
     closes,
     route,
@@ -530,7 +546,7 @@ export async function annsLink(outbox: Outbox, email = ANN): Promise<string> {
     throw new Error('the outbox is not of a mount the fixture opened')
   }
 
-  const seen = outbox.to(email).length
+  const seen = (await outbox.to(email)).length
 
   await auth.api.signUpEmail({
     body: { name: 'Ann', email, password: PASSWORD, locale: 'en' },
@@ -616,16 +632,17 @@ export function fakeConnection(): MembershipsListener & { readonly ended: number
 }
 
 /**
- * A socket of `device` of `identity` whose hello read `epoch` (the registry's epoch now unless
- * named), registered in `registry` as a hello registers it: a connection that records the codes it
- * is closed with and leaves the registry at its first close, as a real one does once its socket
- * closed. `undefined` when the registry refused it, a close of the device or of its identity having
- * landed since `epoch`.
+ * A socket of `device` of `identity` in `session`, whose hello read `epoch` (the registry's epoch
+ * now unless named), registered in `registry` as a hello registers it: a connection that records
+ * the codes it is closed with and leaves the registry at its first close, as a real one does once
+ * its socket closed. `undefined` when the registry refused it, a close of the device, of its
+ * session or of its identity having landed since `epoch`.
  */
 export function welcomed(
   registry: ConnectionRegistry,
   identity: IdentityId,
   device: string,
+  session: DeviceSessionId,
   epoch: number = registry.epoch(),
 ): ReturnType<typeof fakeConnection> | undefined {
   const socket = fakeConnection()
@@ -636,11 +653,25 @@ export function welcomed(
       await socket.end(code)
       remove?.()
     },
+    supersede: () => {
+      socket.supersede()
+      remove?.()
+    },
   }
 
-  remove = registry.add(identity, device, leaving, epoch)
+  remove = registry.add(identity, device, session, leaving, epoch)
 
   return remove === undefined ? undefined : leaving
+}
+
+/** The live session `token` holds, as a hello reads it; the test fails when it holds none. */
+export async function liveSession(
+  sessions: Pick<AuthSessions, 'read'>,
+  token: string,
+): Promise<DeviceSessionId> {
+  const read = await sessions.read(token)
+
+  return read.kind === 'session' ? read.caller.session : expect.unreachable('a live session')
 }
 
 /**
@@ -742,15 +773,17 @@ export async function signedInOn(
     tokens.set(device, signedIn.token)
   }
 
-  const sockets = new Map(
-    devices.map(
-      (device) =>
-        [
-          device,
-          welcomed(mounted.registry, identity, device) ?? expect.unreachable('a socket welcomed'),
-        ] as const,
-    ),
-  )
+  const sockets = new Map<string, ReturnType<typeof fakeConnection>>()
+
+  for (const [device, token] of tokens) {
+    const session = await liveSession(mounted.sessions, token)
+
+    sockets.set(
+      device,
+      welcomed(mounted.registry, identity, device, session) ??
+        expect.unreachable('a socket welcomed'),
+    )
+  }
 
   return {
     identity,

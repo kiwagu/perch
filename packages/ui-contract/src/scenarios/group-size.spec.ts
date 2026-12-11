@@ -51,8 +51,15 @@ describe('sizingOf', () => {
       'sizes the group D+ to -2 devices: [invariant:device-limit.limit] is 1, less the 3 devices the step counts before the group (A, B, C); a group holds one device at least',
     ])
   })
-  it('reads no size from the form before the list, and none from a count that is no number', () => {
-    expect(sizingOf(CAST, step(''), 10)).toEqual({ size: undefined, problems: [] })
+  it('refuses a step that lists no counted devices', () => {
+    expect(sizingOf(CAST, step(''), 10)).toEqual({
+      size: undefined,
+      problems: [
+        'ends its count with no list of the devices it counts: ": " and letters of the cast joined by ", " and " and ", the last "<X> onward", X at or before D',
+      ],
+    })
+  })
+  it("reads no size from a count that is no number, the reference's own problem", () => {
     expect(sizingOf(CAST, step(': A and C onward'), undefined)).toEqual({
       size: undefined,
       problems: [],

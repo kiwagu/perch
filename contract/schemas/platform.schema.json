@@ -458,7 +458,7 @@
       "description": "The platform actions by name: `platform.<name>` in a binding."
     },
     "invariants": {
-      "description": "The invariants by name: each a rule said once, named by the actions it limits under the code it refuses with. See the rule `action-outcomes`.",
+      "description": "The invariants by name: each a rule said once, named by the actions it limits under the code it refuses with, or kept by the platform (`system`). See the rule `action-outcomes`.",
       "type": "object",
       "propertyNames": {
         "type": "string",
@@ -470,12 +470,17 @@
           "rule": {
             "type": "string",
             "minLength": 1,
-            "description": "The rule, said once for every action that names it under the code it refuses with. At most 200 characters."
+            "description": "The rule, said once for every action that names it under the code it refuses with, or for the platform that keeps it itself. At most 200 characters."
           },
           "refuses": {
+            "description": "The code an action refuses with when the rule would break: each action names the invariant under it. Left out only with `system`.",
             "type": "string",
-            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-            "description": "The code an action refuses with when the rule would break: each action names the invariant under it."
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "system": {
+            "description": "The platform keeps the rule itself: no action refuses by it, so it has no `refuses` code and no action names it. See the rule `action-outcomes`.",
+            "type": "boolean",
+            "const": true
           },
           "values": {
             "description": "The numbers the rule states, by camelCase name: a count or a duration; the rule writes each as `{name}`. See the rule `action-outcomes`.",
@@ -547,11 +552,10 @@
           }
         },
         "required": [
-          "rule",
-          "refuses"
+          "rule"
         ],
         "additionalProperties": false,
-        "description": "A rule several actions keep, said once: each names it under the code it refuses with, and the engine derives the actions it limits. See the rule `action-outcomes`."
+        "description": "A rule said once: kept by actions, each naming it under the code it refuses with (the engine derives them), or with `system` by the platform itself. See the rule `action-outcomes`."
       }
     },
     "events": {

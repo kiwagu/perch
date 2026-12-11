@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 
-import { gatewaySettings } from '../stand-gateway/index.ts'
+import { gatewaySettings, workerSettings } from '../stand-gateway/index.ts'
 
 import { devStand, pm2Scripts } from './mcproc.ts'
 
@@ -85,8 +85,11 @@ describe("the dev stand read from mcproc's describe", () => {
       GATEWAY_SURREAL_PASS: 'gateway-stand-password',
       GATEWAY_AUTH_SECRET: SECRET,
       GATEWAY_PUBLIC_URL: 'https://localhost:5543',
-      GATEWAY_SMTP_URL: 'smtp://127.0.0.1:1125',
-      GATEWAY_MAIL_FROM: 'Perch <no-reply@example.test>',
+    })
+    expect(workerSettings(read.devStand.stand)).toMatchObject({
+      SURREAL_URL: 'ws://127.0.0.1:8100/rpc',
+      WORKER_SMTP_URL: 'smtp://127.0.0.1:1125',
+      WORKER_MAIL_FROM: 'Perch <no-reply@example.test>',
     })
   })
 
@@ -156,11 +159,11 @@ describe("the pm2 stand's dev scripts read from mcproc's ls", () => {
 
   it('run while pm2 runs them or restarts them', () => {
     expect(pm2Scripts(ls(pm2Row('gateway', 'online'), pm2Row('web', 'launching')))).toEqual({
-      running: { gateway: true, web: true },
+      running: { gateway: true, worker: false, web: true },
     })
     expect(pm2Scripts(ls(pm2Row('gateway', 'waiting restart'), pm2Row('web', 'stopping')))).toEqual(
       {
-        running: { gateway: true, web: true },
+        running: { gateway: true, worker: false, web: true },
       },
     )
   })
@@ -168,15 +171,15 @@ describe("the pm2 stand's dev scripts read from mcproc's ls", () => {
   it("run once their start is queued for the host's memory, or let through the queue", () => {
     expect(
       pm2Scripts(ls(leaseRow('gateway', 'pending', 1), leaseRow('web', 'starting', 0))),
-    ).toEqual({ running: { gateway: true, web: true } })
+    ).toEqual({ running: { gateway: true, worker: false, web: true } })
   })
 
   it('do not run once stopped, never started, done or failed', () => {
     expect(pm2Scripts(ls(pm2Row('gateway', 'stopped'), pm2Row('web', 'not-started')))).toEqual({
-      running: { gateway: false, web: false },
+      running: { gateway: false, worker: false, web: false },
     })
     expect(pm2Scripts(ls(pm2Row('gateway', 'failed (exit 1)'), pm2Row('web', 'errored')))).toEqual({
-      running: { gateway: false, web: false },
+      running: { gateway: false, worker: false, web: false },
     })
   })
 })

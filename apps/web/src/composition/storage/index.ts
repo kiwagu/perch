@@ -18,6 +18,7 @@ export {
 export {
   isMembershipsKey,
   membershipsKeyOf,
+  savedMembershipList,
   savedMemberships,
   savedTenant,
   saveMemberships,
@@ -66,4 +67,9 @@ export {
   savedSyncLeader,
   saveSyncLeader,
 } from './sync-leader'
-export { savedTenantDatabases, saveTenantDatabases, TENANT_DATABASES_KEY } from './tenant-databases'
+export {
+  savedTenantDatabases,
+  saveTenantDatabases,
+  TENANT_DATABASES_KEY,
+  type TenantDatabaseEntry,
+} from './tenant-databases'

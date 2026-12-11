@@ -4,6 +4,7 @@ import type { TenantRole } from '@workspace/replica/protocol'
 import type { RegionHub } from '@workspace/replica/server'
 
 import type { InvitationMailer, PendingInvitations } from '../invitations'
+import type { MembershipRows } from '../membership-rows'
 import type { OrganisationLookup } from '../organisation-lookup'
 import type { TenantDatabases } from '../tenant-databases'
 
@@ -30,6 +31,8 @@ export interface OrganisationInvitationsOptions extends InvitationsOptions {
   readonly adminTurn: AdminTurn
   readonly admission: OrganisationAdmission
   readonly listeners: MembershipListeners
+  /** The row hub's steps an acceptance takes in the organisation's turn. */
+  readonly rows: MembershipRows
 }
 
 export interface OrganisationsOptions {
@@ -48,6 +51,17 @@ export interface OrganisationsOptions {
   readonly rerole: (identity: IdentityId, region: string, role: TenantRole) => Promise<void>
   /** The region hub, which lets go of the region of an organisation a departure takes whole. */
   readonly hub: Pick<RegionHub, 'retire'>
+  /**
+   * The order of the changes of memberships, shared with the row hub, whose steps take an
+   * organisation's turn among them.
+   */
+  readonly turns: MembershipTurns
+  /**
+   * The row hub's steps, built by the composition root over its row hub and the reads of its row
+   * authority: a change of memberships fences the hub and brings it in step in the organisation's
+   * turn it holds, and lets go of the rows of an organisation a departure takes whole.
+   */
+  readonly rows: MembershipRows
   /** The invitations to organisations: their store, their mail and the link the mail carries. */
   readonly invitations: InvitationsOptions
   /** What the re-tells of a failed tell run on: their clock, their jitter and their log. */

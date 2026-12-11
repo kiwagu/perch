@@ -240,12 +240,16 @@ describe('loadSchemaModel', () => {
       '_replica_projected',
       '_replica_snapshot',
       '_replica_update',
+      '_row_base',
+      '_row_outbox',
+      '_row_tombstone',
       'account',
       'device_session',
       'identity',
       'invitation',
       'job',
       'membership',
+      'membership_revision',
       'passkey',
       'profile',
       'settings',
@@ -269,6 +273,30 @@ describe('loadSchemaModel', () => {
       membership_identity_tenant: { fields: ['identity', 'tenant'], unique: true },
       membership_tenant: { fields: ['tenant'], unique: false },
     })
+  })
+
+  it("reads each field's default and assert as the database prints them", async () => {
+    const { model } = (
+      await loadSchemaModel(
+        [
+          '-- @replicate none',
+          'DEFINE TABLE shelf SCHEMAFULL;',
+          "DEFINE FIELD visibility ON shelf TYPE string DEFAULT 'private' ASSERT $value IN ['private', 'organisation'];",
+          'DEFINE FIELD count ON shelf TYPE int DEFAULT 3;',
+          'DEFINE FIELD label ON shelf TYPE string;',
+          'DEFINE FIELD created_at ON shelf TYPE datetime DEFAULT time::now();',
+        ].join('\n'),
+      )
+    )._unsafeUnwrap()
+    const shelf = model.tables['shelf']
+
+    expect(shelf?.defaults).toEqual({
+      visibility: "'private'",
+      count: '3',
+      created_at: 'time::now()',
+    })
+    expect(shelf?.asserts['visibility']).toBe("$value INSIDE ['private', 'organisation']")
+    expect(shelf?.defaults).not.toHaveProperty('label')
   })
 
   it('reads the parameters the schema defines, not the ones the data layer stores for itself', async () => {
@@ -326,6 +354,105 @@ describe('loadSchemaModel', () => {
         member: { create: 'any', update: 'own', delete: 'own' },
         admin: { create: 'any', update: 'any', delete: 'any' },
       },
+    })
+  })
+
+  it('puts the read rule on the table, and none when the annotation is refused', () => {
+    const info: StructureInfo = {
+      db: { params: [], tables: [{ name: 'note', kind: { kind: 'NORMAL' } }] },
+      tables: {
+        note: {
+          fields: [
+            { name: 'author', kind: 'record<member>' },
+            { name: 'text', kind: 'string' },
+            { name: 'row_version', kind: 'int' },
+            { name: 'row_stamps', kind: 'none | object' },
+          ],
+          indexes: [],
+        },
+      },
+    }
+    const text = (read: string) =>
+      [
+        '-- @region tenant',
+        '-- @id nte',
+        '-- @owner author',
+        '-- @can member create',
+        `-- @read ${read}`,
+        'DEFINE TABLE OVERWRITE note SCHEMAFULL PERMISSIONS NONE;',
+      ].join('\n')
+
+    expect(parseStructure(info, text('admin, member'))).toMatchObject({
+      model: { tables: { note: { read: { roles: ['admin', 'member'] } } } },
+      problems: [],
+    })
+
+    const refused = parseStructure(info, text('admin, guest'))
+
+    expect(refused.model.tables['note']).not.toHaveProperty('read')
+    expect(refused.problems).toHaveLength(1)
+  })
+
+  describe('the columns of a table delivered by rows', () => {
+    /** A table `memo` with a read rule, a mergeable text `body`, and the columns `fields` adds. */
+    const memo = (fields: ReadonlyArray<{ readonly name: string; readonly kind: string }>) =>
+      parseStructure(
+        {
+          db: { params: [], tables: [{ name: 'memo', kind: { kind: 'NORMAL' } }] },
+          tables: {
+            memo: {
+              fields: [
+                { name: 'author', kind: 'record<member>' },
+                { name: 'body', kind: 'string' },
+                ...fields,
+              ],
+              indexes: [],
+            },
+          },
+        },
+        [
+          '-- @region tenant',
+          '-- @id mmo',
+          '-- @owner author',
+          '-- @can member create',
+          '-- @read admin, member',
+          'DEFINE TABLE memo;',
+          '-- @crdt text',
+          'DEFINE FIELD body ON memo TYPE string;',
+        ].join('\n'),
+      ).problems
+    /** Each row column as a table declares it, and its kind as the database prints it. */
+    const all = [
+      { name: 'row_version', declared: 'int', kind: 'int' },
+      { name: 'row_stamps', declared: 'option<object>', kind: 'none | object' },
+      { name: 'body_doc', declared: 'option<bytes>', kind: 'none | bytes' },
+    ]
+    const printed = (columns: typeof all) => columns.map(({ name, kind }) => ({ name, kind }))
+
+    it('takes a table that defines its version, its stamps and a document for each mergeable text', () => {
+      expect(memo(printed(all))).toEqual([])
+    })
+
+    it('refuses a table that lacks one of them, naming the column', () => {
+      for (const missing of all) {
+        expect(memo(printed(all.filter((field) => field !== missing)))).toEqual([
+          `table memo: a table delivered by rows (-- @read) needs the field ${missing.name} ${missing.declared}`,
+        ])
+      }
+    })
+
+    it('refuses one of them typed otherwise, naming the column and both types', () => {
+      expect(
+        memo([
+          { name: 'row_version', kind: 'option<int>' },
+          { name: 'row_stamps', kind: 'object' },
+          { name: 'body_doc', kind: 'bytes' },
+        ]),
+      ).toEqual([
+        'table memo: field row_version is option<int>, a table delivered by rows (-- @read) needs it int',
+        'table memo: field row_stamps is object, a table delivered by rows (-- @read) needs it option<object>',
+        'table memo: field body_doc is bytes, a table delivered by rows (-- @read) needs it option<bytes>',
+      ])
     })
   })
 

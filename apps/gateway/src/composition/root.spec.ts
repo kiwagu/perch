@@ -30,7 +30,6 @@ const rootOptions = {
   engines: nodeEngines(),
   authSecret: AUTH_SECRET,
   publicUrl: 'http://localhost',
-  mail: new Outbox(),
 } as const
 
 /**
@@ -38,7 +37,7 @@ const rootOptions = {
  * mail it sent, which signs the laptop in: her identity and raw token.
  */
 async function signUpAnn(root: GatewayRoot) {
-  mailsOf(root.auth, rootOptions.mail, root.sessions)
+  mailsOf(root.auth, new Outbox(root.local), root.sessions)
 
   const { token, user } = await signUpOn(
     root.auth,
@@ -105,10 +104,12 @@ describe('createGatewayRoot', () => {
     const { identity } = await signUpAnn(root)
     const acme = (
       await root.organisations.create({ identity, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    )._unsafeUnwrap().membership
     const handle = (await root.databases.acquire('acme'))._unsafeUnwrap()
 
-    expect(await root.organisations.membershipsOf(identity)).toEqual(ok([acme]))
+    expect(
+      (await root.organisations.membershipsOf(identity)).map(({ memberships }) => memberships),
+    ).toEqual(ok([acme]))
     expect(handle.local.db.namespace).toBe(NAMESPACE)
     expect(handle.local.db.database).toBe('t_acme')
 
@@ -144,7 +145,9 @@ describe('createGatewayRoot', () => {
           after: () => root.teardown.remove(identity),
         }),
       ).toEqual(ok('allowed'))
-      expect(await root.organisations.membershipsOf(identity)).toEqual(ok([]))
+      expect(
+        (await root.organisations.membershipsOf(identity)).map(({ memberships }) => memberships),
+      ).toEqual(ok([]))
       expect(await root.sessions.identityOf(ann.email)).toEqual(ok(undefined))
     } finally {
       await root.close()

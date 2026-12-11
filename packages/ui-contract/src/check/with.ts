@@ -5,7 +5,8 @@
  * (the codes the loader derives included). An element names neither itself, nor one anchor twice
  * (in one list, or in both), nor an anchor that names it back, directly or through others: a cycle
  * is said on one of its anchors. An anchor rendered in each entry of a list (`entryOf`) names
- * anchors of the same entry. See the rule `with-without`.
+ * anchors of the same entry; the entry itself (its `item` or `row`) names anchors outside it, so
+ * that every check reads its entries on the whole page. See the rule `with-without`.
  */
 
 import { entryAnchorOf, entryCodesOf, entryOf, type WithEntry } from '../anchors'
@@ -96,6 +97,11 @@ function entryProblems(
   if (scope !== undefined && entryOf(other, screen.anchors) !== scope) {
     return [
       `"${other}" is outside the entry of "${scope}": an anchor of an entry names anchors of the same entry`,
+    ]
+  }
+  if (entryOf(other, screen.anchors) === anchor) {
+    return [
+      `"${other}" is an anchor of the entry "${anchor}" itself: an entry's with and without name anchors outside it; condition the anchors in the entry instead (their with, without or entry)`,
     ]
   }
 

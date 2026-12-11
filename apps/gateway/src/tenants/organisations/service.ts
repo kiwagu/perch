@@ -2,14 +2,14 @@ import { errAsync, okAsync, type ResultAsync } from 'neverthrow'
 
 import type { DataError } from '@workspace/data'
 import type { IdentityId } from '@workspace/ids'
-import { CONTRACT_ROLES } from '@workspace/kernel'
-import type { Membership, TenantRole } from '@workspace/replica/protocol'
+import type { MembershipJoin, MembershipList, TenantRole } from '@workspace/replica/protocol'
 
 import { AccountDeparture, type DepartureError, type DepartureSteps } from '../account-departure'
+import type { MembershipRows } from '../membership-rows'
 import { newOrganisationOf } from '../new-organisation'
 import { OrganisationLookup } from '../organisation-lookup'
 import { type OrganisationError, refused } from '../organisation-refusal'
-import type { Member } from '../organisation-rows'
+import { joinOf, type Member } from '../organisation-rows'
 import { TenantMembers } from '../tenant-members'
 
 import { AdminTurn } from './admin-turn'
@@ -21,7 +21,7 @@ import { MembersList } from './members-list'
 import type { OrganisationsOptions } from './options'
 import { OrganisationRemoval } from './removal'
 import { OrganisationRoleChange } from './role-change'
-import { MembershipTurns } from './turns'
+import type { MembershipTurns } from './turns'
 
 /**
  * The organisations of the application and who belongs to them. The directory holds each
@@ -55,13 +55,20 @@ export class Organisations {
   readonly #removal: OrganisationRemoval
   readonly #membersList: MembersList
   readonly #departure: AccountDeparture
-  readonly #turns = new MembershipTurns()
+  readonly #turns: MembershipTurns
+  readonly #rows: MembershipRows
   readonly #adminTurn: AdminTurn
   /** The invitations of organisations: invited, revoked, read, accepted and declined. */
   readonly invitations: OrganisationInvitations
 
   constructor(options: OrganisationsOptions) {
     const { directory, databases, revoke, rerole, hub } = options
+
+    this.#turns = options.turns
+
+    const { rows } = options
+
+    this.#rows = rows
     const lookup = new OrganisationLookup(directory)
     const members = new TenantMembers(databases)
     const listeners = new MembershipListeners(lookup, this.#turns, options.retell)
@@ -78,22 +85,24 @@ export class Organisations {
       adminTurn: this.#adminTurn,
       admission,
       listeners,
+      rows,
     })
     this.#roleChange = new OrganisationRoleChange({ directory, lookup, members, rerole })
     this.#removal = new OrganisationRemoval({ directory, members, listeners, revoke })
     this.#membersList = new MembersList({ lookup, members })
-    this.#departure = new AccountDeparture({ directory, databases, hub })
+    this.#departure = new AccountDeparture({ directory, databases, hub, rows })
   }
 
   /** The ready organisations `identity` belongs to, with its role in each, by key. */
-  membershipsOf(identity: IdentityId): ResultAsync<readonly Membership[], DataError> {
+  membershipsOf(identity: IdentityId): ResultAsync<MembershipList, DataError> {
     return this.#lookup.membershipsOf(identity)
   }
 
   /**
    * Creates an organisation with `identity` as its admin (`OrganisationCreation`), once its key and
    * its name keep their rules (`newOrganisationOf`: refused `key-invalid`, `name-required` or
-   * `name-too-long` otherwise, nothing written), and tells the creator's listeners. In the
+   * `name-too-long` otherwise, nothing written), and tells the creator's listeners; the creator
+   * is answered its join from the memberships the creation's last transaction returned. In the
    * identity's turn the identity is read again first: one whose account went while the creation
    * waited for its departure (`leaveAll`) is refused `no-such-identity`, and nothing is
    * provisioned for it.
@@ -102,7 +111,7 @@ export class Organisations {
     identity: IdentityId
     key: string
     name: string
-  }): ResultAsync<Membership, OrganisationError> {
+  }): ResultAsync<MembershipJoin, OrganisationError> {
     const { identity } = input
     const organisation = newOrganisationOf(input)
 
@@ -116,10 +125,9 @@ export class Organisations {
       this.#lookup
         .existing(identity)
         .andThen(() => this.#creation.create(identity, key, name))
-        .andThen((tenant) =>
-          this.#listeners
-            .tell(identity)
-            .map((): Membership => ({ tenant, role: CONTRACT_ROLES.admin })),
+        // Answered from what the creation committed, so no read after it fails the creation.
+        .andThen((list) =>
+          this.#listeners.tell(identity).andThen(() => joinOf(identity, key, list)),
         ),
     )
   }
@@ -146,11 +154,14 @@ export class Organisations {
       .andThen((tenant) => this.#lookup.adminOf(actor, tenant))
       .andThen((tenant) =>
         this.#turns.ofIdentity(identity, () =>
-          this.#adminTurn.run(actor, tenant, (current) =>
-            this.#roleChange
-              .set(current, identity, role)
-              .andThen(() => this.#listeners.tell(identity)),
-          ),
+          this.#adminTurn
+            .run(actor, tenant, (current) =>
+              this.#rows.around(current, identity, () =>
+                this.#roleChange.set(current, identity, role),
+              ),
+            )
+            // Told once the organisation's turn is free, still in the identity's.
+            .andThen(() => this.#listeners.tell(identity)),
         ),
       )
   }
@@ -172,7 +183,12 @@ export class Organisations {
       .andThen((tenant) => (identity === actor ? errAsync(refused('self')) : okAsync(tenant)))
       .andThen((tenant) =>
         this.#turns.ofIdentity(identity, () =>
-          this.#adminTurn.run(actor, tenant, (current) => this.#removal.remove(current, identity)),
+          this.#adminTurn
+            .run(actor, tenant, (current) =>
+              this.#rows.around(current, identity, () => this.#removal.remove(current, identity)),
+            )
+            // Told once the organisation's turn is free, still in the identity's.
+            .andThen((deleted) => this.#removal.tell(identity, deleted)),
         ),
       )
   }

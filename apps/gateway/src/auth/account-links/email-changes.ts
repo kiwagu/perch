@@ -6,6 +6,7 @@ import type { DataError, LocalDb } from '@workspace/data'
 import { type IdentityId, verificationIdFactory } from '@workspace/ids'
 import type { Clock } from '@workspace/replica'
 
+import type { MailJobRow } from '../../mail'
 import { writing } from '../device-session-rows'
 import emailChangeAskStatement from '../surql/email-change-ask.surql'
 import emailChangeCancelStatement from '../surql/email-change-cancel.surql'
@@ -22,6 +23,12 @@ export type ChangeRead =
   | { readonly kind: 'change'; readonly claims: ChangeClaims }
   | { readonly kind: 'expired' }
   | { readonly kind: 'invalid' }
+
+/** A confirmation link as a change asked it: its token, and the `jti` of the change it spends. */
+export interface ChangeLink {
+  readonly token: string
+  readonly jti: string
+}
 
 export interface EmailChangesOptions {
   /** The directory, where an identity's pending change and its email live. */
@@ -55,9 +62,10 @@ export class EmailChanges {
 
   /**
    * Keeps a change of `identity`'s email from `email` to `newEmail` (both in lower case) as its
-   * pending one, replacing any earlier one, and answers the token of its link.
+   * pending one, replacing any earlier one, and answers its link: the token, and the `jti` of the
+   * pending change it spends.
    */
-  ask(identity: IdentityId, email: string, newEmail: string): ResultAsync<string, DataError> {
+  ask(identity: IdentityId, email: string, newEmail: string): ResultAsync<ChangeLink, DataError> {
     const at = this.#clock.now()
     const claims: ChangeClaims = {
       purpose: 'change-email',
@@ -78,7 +86,9 @@ export class EmailChanges {
         })
         .retry(),
       `the change of the email of ${identity} could not be kept`,
-    ).andThen(() => ResultAsync.fromSafePromise(signChangeToken(claims, this.#key)))
+    )
+      .andThen(() => ResultAsync.fromSafePromise(signChangeToken(claims, this.#key)))
+      .map((token): ChangeLink => ({ token, jti: claims.jti }))
   }
 
   /** Ends the pending change of `identity`'s email, if any: its link changes nothing any more. */
@@ -129,13 +139,19 @@ export class EmailChanges {
    * Makes `to` the email of `identity` when its email is still `from`, marks it verified (its
    * confirmation link was opened from its mailbox, so an account whose own email never was signs
    * in with the new one), and ends every reset link of the identity with it, in one transaction:
-   * the links went to the old email. True once it is, false, nothing changed, when the identity is
-   * gone or its email changed meanwhile.
+   * the links went to the old email; `notice`, the job of the notice to the old email, is queued
+   * with it. True once it is, false, nothing changed, when the identity is gone or its email
+   * changed meanwhile.
    */
-  move(identity: IdentityId, from: string, to: string): ResultAsync<boolean, DataError> {
+  move(
+    identity: IdentityId,
+    from: string,
+    to: string,
+    notice?: MailJobRow,
+  ): ResultAsync<boolean, DataError> {
     return writing(
       this.#directory.db
-        .query<unknown[]>(identityEmailMoveStatement, { identity, from, to })
+        .query<unknown[]>(identityEmailMoveStatement, { identity, from, to, job: notice })
         .retry(),
       `the email of ${identity} could not be changed`,
     ).map((results) => typeof results.at(-2) === 'string')

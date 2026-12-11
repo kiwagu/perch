@@ -16,7 +16,7 @@ import {
   mailsOf,
   signUpOn,
 } from '../../auth/__fixtures__/auth-instance'
-import { createGatewayRoot, type GatewayRoot } from '../../composition/root'
+import { createGatewayRoot, type GatewayRoot, type GatewaySchema } from '../../composition/root'
 import { RequestLimits } from '../../limits/request-limits'
 import { Outbox } from '../../mail/__fixtures__/outbox'
 import { invitationRoutes } from '../invitation-routes'
@@ -119,7 +119,10 @@ export async function answer(
   return { status: response.status, body }
 }
 
-async function openRoot(outbox: Outbox, clock: ManualClock): Promise<GatewayRoot> {
+async function openRoot(
+  clock: ManualClock,
+  schema: GatewaySchema | undefined,
+): Promise<{ root: GatewayRoot; outbox: Outbox }> {
   const root = (
     await createGatewayRoot({
       engines: nodeEngines(),
@@ -127,14 +130,15 @@ async function openRoot(outbox: Outbox, clock: ManualClock): Promise<GatewayRoot
       clock,
       authSecret: AUTH_SECRET,
       publicUrl: 'http://localhost',
-      mail: outbox,
+      ...(schema === undefined ? {} : { schema }),
     })
   )._unsafeUnwrap()
+  const outbox = new Outbox(root.local)
 
   mailsOf(root.auth, outbox, root.sessions)
   cleanups.push(() => root.close())
 
-  return root
+  return { root, outbox }
 }
 
 /**
@@ -173,10 +177,10 @@ async function pastFloors<T>(floor: ManualClock, answered: Promise<T>): Promise<
  * without the others; `ask` moves `floor` past an invite's floor itself, `routes` and
  * `invitations` (the organisation routes and the invitation routes) leave it to the test.
  */
-export async function harness() {
-  const outbox = new Outbox()
+/** The gateway over embedded databases; `schema` in place of the generated one, for a spec's own tables. */
+export async function harness(options: { readonly schema?: GatewaySchema } = {}) {
   const time = manualClock()
-  const root = await openRoot(outbox, time)
+  const { root, outbox } = await openRoot(time, options.schema)
   const clock = manualClock(1_000)
   const floor = manualClock(1_000)
   const limits = new RequestLimits({ clock })
@@ -206,7 +210,7 @@ export async function harness() {
   const founded = async () =>
     (
       await root.organisations.create({ identity: ann.identity.id, key: 'acme', name: 'Acme' })
-    )._unsafeUnwrap()
+    )._unsafeUnwrap().membership
 
   /** Ann invites bob into acme and bob accepts, for a test to start from. */
   const invited = async () =>

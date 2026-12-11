@@ -78,6 +78,7 @@ const fixed = (user: AuthUser | undefined): RouterSession => ({
 const acme = (role: TenantRole): Membership => ({
   tenant: { id: 'tnt_acme', key: 'acme', name: 'Acme' },
   role,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 })
 
 /**

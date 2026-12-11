@@ -3,13 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ShapeRunner, tenantRegionId } from '@workspace/data'
 import {
   identityIdFactory,
-  noteIdFactory,
   profileIdFactory,
   settingsIdFactory,
   tenantIdFactory,
 } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import { privateRegionId } from '@workspace/replica'
+import { privateRegionId, RegionDoc } from '@workspace/replica'
 import type { Membership } from '@workspace/replica/protocol'
 
 import {
@@ -26,7 +25,7 @@ import {
   profileShape,
 } from '../features/user/presentation/pages/profile/profile.model.gen'
 
-import { createNote } from './__fixtures__/note'
+import { createSettings, setLocale, settingsIdOf } from './__fixtures__/organisation-settings'
 import { openTestWorld, type TestGateway, type TestWorld } from './__fixtures__/session'
 import { signedIn } from './__fixtures__/signed-in'
 import { type KeptDevice, memoryStorage } from './storage'
@@ -41,12 +40,14 @@ import { type KeptDevice, memoryStorage } from './storage'
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const ann: KeptDevice = {
   identity: { id: identityIdFactory.create(), email: 'ann@example.test' },
   token: 'token-ann',
   memberships: [acme],
+  revision: 0,
 }
 
 const worlds: TestWorld[] = []
@@ -108,6 +109,26 @@ function ok(written: { isOk(): boolean }): void {
   expect(written.isOk()).toBe(true)
 }
 
+/**
+ * The Lamport time of the last operation a browser's copy of Acme's region holds: an operation it
+ * writes next comes later, in every record's order, than every operation with a smaller time.
+ */
+function lastLamportOf(world: TestWorld): number {
+  const region = world.session.space()?.tenant('acme')?.document
+
+  if (!(region instanceof RegionDoc)) {
+    return expect.unreachable("acme's region is open")
+  }
+
+  return Math.max(
+    ...region.doc.frontiers().map((id) => {
+      const change = region.doc.getChangeAt(id)
+
+      return change.lamport + id.counter - change.counter
+    }),
+  )
+}
+
 describe('a record two devices ensure before either create reached the gateway', () => {
   it("keeps an organisation's language when two of its admin's browsers created its settings row", async () => {
     const id = organisationSettingsIdOf('acme')
@@ -118,14 +139,13 @@ describe('a record two devices ensure before either create reached the gateway',
     // The first browser creates the row and gives it a language.
     ok(await writesOf(first).run(organisationSettingsCommands.createOrganisationSettings, { id }))
     ok(await writesOf(first).run(organisationSettingsCommands.updateLocale, { id, locale: 'es' }))
-    // The second wrote in the organisation before, so its create comes later in the record's order.
-    ok(
-      await writesOf(second).run(createNote, {
-        id: noteIdFactory.create(),
-        author: ann.identity.id,
-        text: 'agenda',
-      }),
-    )
+    // The second wrote in the organisation before (another row of the same region), so its create
+    // comes later in the record's order than everything the first wrote.
+    const other = settingsIdOf('agenda')
+
+    ok(await writesOf(second).run(createSettings, { id: other, locale: 'en' }))
+    ok(await writesOf(second).run(setLocale, { id: other, locale: 'es' }))
+    expect(lastLamportOf(second)).toBeGreaterThanOrEqual(lastLamportOf(first))
     ok(await writesOf(second).run(organisationSettingsCommands.createOrganisationSettings, { id }))
 
     await synced([first, second])

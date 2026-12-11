@@ -13,8 +13,16 @@
 
 import { okAsync, ResultAsync } from 'neverthrow'
 
-import type { AuthUser, DataError, ShapeRunnerPort, WritePathPort } from '@workspace/data'
+import {
+  type AuthUser,
+  type DataError,
+  dataError,
+  type ShapeRunnerPort,
+  tenantRegionId,
+  type WritePathPort,
+} from '@workspace/data'
 import type { Membership } from '@workspace/replica/protocol'
+import type { RowSyncRefusal } from '@workspace/replica/rows'
 import type { SyncEngine } from '@workspace/replica/sync'
 
 import { RoutingShapeRunner, RoutingWritePath } from '../routing'
@@ -37,6 +45,13 @@ export interface IdentitySpace {
   readonly writePath: WritePathPort
   /** The sync engine while this tab leads; undefined while another tab does. */
   readonly sync: SyncEngine | undefined
+  /**
+   * Resolves once the regions settled and the rows of every open organisation hold a complete
+   * subscription with nothing unsent; rejects after `timeoutMs`, or while another tab leads.
+   */
+  settled(timeoutMs: number): Promise<void>
+  /** This tab wrote rows: the other tabs read them again, and the leader sends them. */
+  rowsWritten(): void
   /** Resolves once every local write so far, in every region, is durable and projected. */
   flush(): ResultAsync<void, DataError>
   /**
@@ -135,12 +150,18 @@ export class Space implements IdentitySpace {
     this.writePath = this.#told(path)
     this.#leading = new LeadingEngine({
       regions: () => this.#spaces().map((space) => space.region),
+      rowSpaces: () => tenants.rowSpaces(),
       transport: options.transport,
       clock: options.clock,
       actor: options.identity.id,
       hints: options.hints,
       replaceRegion: (region, how) => this.#reloads.replace(region, how),
       onState: options.onState,
+      onRowsChanged: (key) => {
+        tenants.space(key)?.rowsChanged()
+        options.hints.post('rows')
+      },
+      onRowsRefused: (key, refusal) => options.onError(rowsRefused(key, refusal)),
       onError: (error) => {
         options.onError(error)
         this.#stale(error)
@@ -155,6 +176,13 @@ export class Space implements IdentitySpace {
       closing: () => this.#closing !== undefined,
       stale: (error) => this.#stale(error),
       onState: options.onState,
+      onRows: () => {
+        for (const space of tenants.spaces()) {
+          space.rowsChanged()
+        }
+
+        this.#leading.drainRows()
+      },
       onError: options.onError,
     })
     this.#memberships = new SpaceMemberships({
@@ -171,6 +199,15 @@ export class Space implements IdentitySpace {
 
   get sync(): SyncEngine | undefined {
     return this.#leading.current
+  }
+
+  settled(timeoutMs: number): Promise<void> {
+    return this.#leading.settled(timeoutMs)
+  }
+
+  rowsWritten(): void {
+    this.#leading.drainRows()
+    this.#options.hints.post('rows')
   }
 
   flush(): ResultAsync<void, DataError> {
@@ -293,4 +330,18 @@ export class Space implements IdentitySpace {
     await Promise.all(this.#spaces().map((space) => space.close()))
     this.#options.onState(FOLLOWING)
   }
+}
+
+/**
+ * Commands of rows the device dropped, as a refused push is reported: the session publishes it
+ * (`sync.change-rejected`). A command of rows names no batch: 0 stands for none.
+ */
+function rowsRefused(key: string, refusal: RowSyncRefusal): DataError {
+  const rows = refusal.entries.map(({ table, id }) => `${table}:${id}`).join(', ')
+
+  return dataError(
+    'data:PUSH_REJECTED',
+    `the gateway or the rows it sent dropped ${refusal.entries.length} command(s) of ${key}`,
+    { region: tenantRegionId(key), batch: 0, reason: refusal.reason, detail: rows },
+  )
 }

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DataError, dataError } from '@workspace/data'
 import { type IdentityId, tenantIdFactory } from '@workspace/ids'
 import { CONTRACT_ROLES } from '@workspace/kernel'
-import type { Membership } from '@workspace/replica/protocol'
+import type { Membership, MembershipList } from '@workspace/replica/protocol'
 import { FakeLocks } from '@workspace/replica/testing'
 
 import {
@@ -39,11 +39,13 @@ const bobSignUp = { email: 'bob@example.test', password: 'Pass-word-2', name: 'B
 const acme: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'acme', name: 'Acme' },
   role: CONTRACT_ROLES.member,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_acme' },
 }
 
 const globex: Membership = {
   tenant: { id: tenantIdFactory.create(), key: 'globex', name: 'Globex' },
   role: CONTRACT_ROLES.admin,
+  generation: { at: '2026-12-09T10:00:00Z', id: 'mbr_globex' },
 }
 
 const worlds: TestWorld[] = []
@@ -66,7 +68,7 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 interface PendingRead {
   readonly token: string
   readonly device: string
-  answer(result: Result<readonly Membership[], DataError>): void
+  answer(result: Result<MembershipList, DataError>): void
 }
 
 /** Memberships reads that wait for the test to answer them, oldest first. */
@@ -76,7 +78,7 @@ function deferredReads() {
   return {
     pending,
     listMemberships: (token: string, device: string) =>
-      new ResultAsync<readonly Membership[], DataError>(
+      new ResultAsync<MembershipList, DataError>(
         new Promise((resolve) => pending.push({ token, device, answer: resolve })),
       ),
   }
@@ -109,7 +111,7 @@ describe("a sign-in whose memberships read is pending: nothing reaches the brows
     const storage = browser.tab()
 
     // An earlier sign-out kept Ann's Acme database, which held changes not sent yet.
-    saveTenantDatabases(storage, ann, ['acme'])
+    saveTenantDatabases(storage, ann, [{ key: 'acme', generation: acme.generation }])
 
     const a = await world({ ...shared, storage, listMemberships: reads.listMemberships })
     const b = await world({ ...shared, storage: browser.tab(), gateway: a.gateway })
@@ -126,7 +128,7 @@ describe("a sign-in whose memberships read is pending: nothing reaches the brows
     expect(b.session.current()).toBeUndefined()
     expect(b.opened()).toEqual([])
 
-    reads.pending[0]?.answer(ok([acme]))
+    reads.pending[0]?.answer(ok({ memberships: [acme], revision: 0 }))
 
     expect(signedInUser((await signingIn)._unsafeUnwrap()).id).toBe(ann)
     // The other tab follows the sign-in with the memberships it read, at once.
@@ -140,7 +142,7 @@ describe("a sign-in whose memberships read is pending: nothing reaches the brows
       expect(tab.tenantsDestroyed()).toEqual([])
     }
 
-    expect(savedTenantDatabases(storage, ann)).toEqual(['acme'])
+    expect(savedTenantDatabases(storage, ann).map(({ key }) => key)).toEqual(['acme'])
   })
 
   // The sign-in lock keeps another tab's sign-in from running meanwhile; this checks the recheck
@@ -182,7 +184,7 @@ describe("a sign-in whose memberships read is pending: nothing reaches the brows
     const bobs = savedSession(storage) ?? expect.unreachable("Bob's sign-in")
     const bobToken = savedToken(storage) ?? expect.unreachable("Bob's token")
 
-    reads.pending[0]?.answer(ok([acme]))
+    reads.pending[0]?.answer(ok({ memberships: [acme], revision: 0 }))
 
     expect((await signingIn)._unsafeUnwrapErr().code).toBe('data:OTHER_ACCOUNT')
     // Bob's session is untouched: his identity, token and memberships.
@@ -212,7 +214,7 @@ describe("a sign-in whose memberships read is pending: nothing reaches the brows
     const token = reads.pending[0]?.token ?? expect.unreachable("Ann's read")
 
     await a.session.close()
-    reads.pending[0]?.answer(ok([acme]))
+    reads.pending[0]?.answer(ok({ memberships: [acme], revision: 0 }))
 
     expect((await signingIn)._unsafeUnwrapErr().code).toBe('data:AUTH_FAILED')
     expect(savedIdentity(storage)).toBeUndefined()
@@ -335,7 +337,7 @@ describe("one sign-in at a time across the browser's tabs", () => {
     await settle()
     expect(auth.requests.map(({ kind }) => kind)).toEqual(['sign-in'])
 
-    reads.pending[0]?.answer(ok([]))
+    reads.pending[0]?.answer(ok({ memberships: [], revision: 0 }))
 
     expect(signedInUser((await first)._unsafeUnwrap()).id).toBe(ann)
 
@@ -402,7 +404,7 @@ describe("one sign-in at a time across the browser's tabs", () => {
     } else if (way === 'a session closed meanwhile') {
       await vi.waitFor(() => expect(reads.pending).toHaveLength(1))
       await a.session.close()
-      reads.pending[0]?.answer(ok([]))
+      reads.pending[0]?.answer(ok({ memberships: [], revision: 0 }))
     }
 
     expect((await first)._unsafeUnwrapErr().code).toBe(code)
@@ -412,5 +414,7 @@ describe("one sign-in at a time across the browser's tabs", () => {
 
 /** A memberships read that answers `memberships` at once. */
 function okList(memberships: readonly Membership[]) {
-  return new ResultAsync<readonly Membership[], DataError>(Promise.resolve(ok(memberships)))
+  return new ResultAsync<MembershipList, DataError>(
+    Promise.resolve(ok({ memberships: [...memberships], revision: 0 })),
+  )
 }

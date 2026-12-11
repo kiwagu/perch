@@ -32,11 +32,12 @@ describe('region references', () => {
 
   it('lists the private region of an identity and the region of each of its organisations', () => {
     const tenant = (key: string) => ({ id: `tnt_${key}`, key, name: key })
+    const generation = (key: string) => ({ at: '2026-12-09T10:00:00Z', id: `mbr_${key}` })
 
     expect(
       identityRegions('idn_a', [
-        { tenant: tenant('acme'), role: CONTRACT_ROLES.admin },
-        { tenant: tenant('globex'), role: CONTRACT_ROLES.member },
+        { tenant: tenant('acme'), role: CONTRACT_ROLES.admin, generation: generation('acme') },
+        { tenant: tenant('globex'), role: CONTRACT_ROLES.member, generation: generation('globex') },
       ]),
     ).toEqual([
       { kind: 'private', id: 'identity:idn_a' },

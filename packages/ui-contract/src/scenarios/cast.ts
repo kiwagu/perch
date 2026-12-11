@@ -48,9 +48,9 @@ const UNTIL = ', until '
  * the text's end (`, until the account is signed in on
  * [invariant:device-limit.limit] devices: A and C onward`). A bracket, a `,`, a `;`, a `.`, a `:`,
  * an `and`, an `or` or a `then` on either side of the count ends the clause before it. The list is
- * undefined when the text ends at the clause, the form before the list, and otherwise whatever
- * follows the colon as written, its space and any bracket included (` A and C onward`), for
- * `countedIn` to read or refuse.
+ * undefined when the text ends at the clause (a sizing step the check refuses for it), and otherwise
+ * whatever follows the colon as written, its space and any bracket included (` A and C onward`),
+ * for `countedIn` to read or refuse.
  */
 export function countClauseOf(
   text: string,

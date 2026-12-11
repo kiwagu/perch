@@ -9,6 +9,9 @@ test.describe('Ask to delete the account with a wrong password', { tag: '@full' 
   test('A wrong password is refused under it and sends no mail; the right one sends the mail', async ({
     page,
   }) => {
+    // Each mail it waits for goes out at the worker's next poll, up to 5 seconds later.
+    test.slow()
+
     const data = {
       ...generate.account(),
       name: generate.name(),

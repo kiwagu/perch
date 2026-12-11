@@ -21,6 +21,7 @@ import {
   type SignInAdmission,
   type SignInJudgment,
   type SignOutEnding,
+  toMarkedSessions,
   toSessionRevoke,
   toSignInAdmission,
   toSignInJudgment,
@@ -114,15 +115,17 @@ export class AuthSessions {
 
   /**
    * Ends every live session of `identity` and marks every expired one ended at its expiry; a
-   * session that ended already keeps its end.
+   * session that ended already keeps its end. Answers the sessions it marked, a session still
+   * waiting for its admission among them: their sockets close, and no session signed in once it
+   * committed is among them.
    */
-  revokeAll(identity: IdentityId): ResultAsync<void, DataError> {
+  revokeAll(identity: IdentityId): ResultAsync<readonly DeviceSessionId[], DataError> {
     return writing(
       this.#directory.db
-        .query(sessionsEndAllStatement, { identity, ended_at: this.#now() })
+        .query<[unknown]>(sessionsEndAllStatement, { identity, ended_at: this.#now() })
         .retry(),
       `the sessions of ${identity} could not be ended`,
-    ).map(() => undefined)
+    ).andThen(([marked]) => toMarkedSessions(marked))
   }
 
   /**

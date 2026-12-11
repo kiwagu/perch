@@ -106,16 +106,17 @@ export async function consoleOnMount(options: ConsoleMountOptions = {}) {
     auth: deps.auth,
     mails: {
       confirmEmail: (identity, email, token) => deps.mails.confirmEmail(identity, email, token),
-      accountDeleted: (to) => deps.mails.accountDeleted(to),
-      twoFactorRemoved: (identity) => {
+      accountDeletedJob: (to) => deps.mails.accountDeletedJob(to),
+      twoFactorRemovedJob: (identity) => {
         mounted.steps.push('two-factor-removed notice')
-        notices.twoFactorRemoved(identity)
+
+        return notices.twoFactorRemovedJob(identity)
       },
     },
     limits: deps.limits,
     departure: deps.departure,
     teardown: teardown?.(deps.teardown) ?? deps.teardown,
-    connections: connections?.(deps.connections) ?? deps.connections,
+    connections: connections?.(mounted.connections) ?? mounted.connections,
     turns: deps.accounts,
     onFailure: (error) => consoleFailures.push(error),
   })

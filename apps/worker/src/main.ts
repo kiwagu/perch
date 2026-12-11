@@ -1,7 +1,7 @@
 /**
- * The worker process behind `index.ts`: reads its configuration from the environment, opens the
- * directory as the worker's own database user and runs the background jobs until it is told to
- * stop.
+ * The worker process behind `index.ts`: reads its configuration from the environment, checks that
+ * its mail server answers, opens the directory as the worker's own database user and runs the
+ * background jobs until it is told to stop.
  */
 
 import { DIRECTORY, NAMESPACE } from '@workspace/data'
@@ -11,6 +11,7 @@ import { systemClock } from '@workspace/replica'
 
 import { createWorkerRoot } from './composition/root'
 import { workerConfig } from './config'
+import { SmtpMailer } from './mail'
 
 export async function main(env: Readonly<Record<string, string | undefined>>): Promise<void> {
   const log = createLogger('worker')
@@ -25,6 +26,23 @@ export async function main(env: Readonly<Record<string, string | undefined>>): P
   }
 
   const config = parsed.data
+  // The worker sends the account mails: it does not start without a mail server that answers.
+  // The mail library's refusal of the address would carry it, the server's password with it: the
+  // mailer answers a fixed word instead, logged like any other start failure.
+  const mailer = SmtpMailer.create({ url: config.WORKER_SMTP_URL, from: config.WORKER_MAIL_FROM })
+
+  if (mailer.isErr()) {
+    log.fatal({ code: mailer.error.code }, mailer.error.message)
+    process.exit(1)
+  }
+
+  const mail = mailer.value
+  const reachable = await mail.verify()
+
+  if (reachable.isErr()) {
+    log.fatal({ code: reachable.error.code }, reachable.error.message)
+    process.exit(1)
+  }
 
   // The driver keeps trying a database it cannot reach, so the worker waits for it here.
   log.info({ namespace: NAMESPACE, database: DIRECTORY }, 'worker opening its database')
@@ -35,6 +53,7 @@ export async function main(env: Readonly<Record<string, string | undefined>>): P
     credentials: { username: config.WORKER_SURREAL_USER, password: config.WORKER_SURREAL_PASS },
     namespace: NAMESPACE,
     database: DIRECTORY,
+    mail,
     clock: systemClock,
     log,
   })

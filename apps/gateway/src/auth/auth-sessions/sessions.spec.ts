@@ -20,10 +20,12 @@ import {
   signUpOn,
 } from '../__fixtures__/auth-instance'
 import deviceSessionExpiriesStatement from '../__fixtures__/device-session-expiries.surql'
+import moveEndStatement from '../__fixtures__/device-session-move-end.surql'
 import deviceSessionRowStatement from '../__fixtures__/device-session-row.surql'
 import identityRoleSetStatement from '../__fixtures__/identity-role-set.surql'
 import { signVerificationToken, verificationKey } from '../account-links'
 import { LAST_PLACE, ONE_SHORT } from '../auth-handler/__fixtures__/devices'
+import { DeviceSessions } from '../device-sessions'
 import { ADMISSION_HEADER } from '../session-hooks'
 
 import type { SessionCaller, SessionRead } from './read'
@@ -231,7 +233,7 @@ describe('AuthSessions', () => {
     })
   })
 
-  it('ends every live session of the identity, an ended one keeping its end', async () => {
+  it('ends every live session of the identity, an ended one keeping its end, and answers the sessions it marked, an expired one among them', async () => {
     const { auth, local, clock, sessions } = await harness()
     const laptop = await signUpOn(auth, 'ann@example.test', deviceHeaders('laptop'))
     const phone = await auth.api.signInEmail({
@@ -242,19 +244,33 @@ describe('AuthSessions', () => {
       body: { email: 'ann@example.test', password: 'Pass-word-1' },
       headers: deviceHeaders('tablet'),
     })
+    const kiosk = await auth.api.signInEmail({
+      body: { email: 'ann@example.test', password: 'Pass-word-1' },
+      headers: deviceHeaders('kiosk'),
+    })
     const bob = await signUpOn(auth, 'bob@example.test', deviceHeaders('desk'))
+    const [laptopRow, phoneRow, kioskRow] = await Promise.all(
+      [laptop.token, phone.token, kiosk.token].map(
+        async (token) => callerOf(await sessions.read(token)).session,
+      ),
+    )
 
     await clock.advance(MINUTE_MS)
 
     const tabletEnd = new Date(clock.now())
 
     ;(await sessions.signOut(tablet.token))._unsafeUnwrap()
+
+    // The kiosk's session expired with nothing having ended it; its socket may still be open.
+    const kioskEnd = new Date(clock.now())
+
+    await local.db.query(moveEndStatement, { session_token: kiosk.token, ends_at: kioskEnd })
     await clock.advance(MINUTE_MS)
 
     const allEnd = new Date(clock.now())
+    const marked = (await sessions.revokeAll(identityOf(laptop.user.id)))._unsafeUnwrap()
 
-    ;(await sessions.revokeAll(identityOf(laptop.user.id)))._unsafeUnwrap()
-
+    expect([...marked].sort()).toEqual([laptopRow, phoneRow, kioskRow].sort())
     expect(await sessions.read(laptop.token)).toEqual(NONE)
     expect(await sessions.read(phone.token)).toEqual(NONE)
     expect(callerOf(await sessions.read(bob.token)).device).toBe('desk')
@@ -264,6 +280,7 @@ describe('AuthSessions', () => {
     expect(ends.get(laptop.token)).toEqual(allEnd)
     expect(ends.get(phone.token)).toEqual(allEnd)
     expect(ends.get(tablet.token)).toEqual(tabletEnd)
+    expect(ends.get(kiosk.token)).toEqual(kioskEnd)
   })
 
   it('fails to read or end a session once the directory is closed', async () => {
@@ -555,8 +572,15 @@ describe("AuthSessions, a verification's admission and the ban", () => {
     await opened.clock.advance(MINUTE_MS)
 
     const endedAt = new Date(opened.clock.now())
+    const waiting =
+      (
+        await new DeviceSessions({ directory: opened.local, clock: opened.clock }).byToken(
+          ann.phone,
+        )
+      )._unsafeUnwrap()?.id ?? expect.unreachable('the waiting session')
 
-    ;(await opened.sessions.revokeAll(ann.identity))._unsafeUnwrap()
+    // The ending answers the waiting session among those it ended.
+    expect((await opened.sessions.revokeAll(ann.identity))._unsafeUnwrap()).toContain(waiting)
     await opened.clock.advance(MINUTE_MS)
 
     expect((await opened.sessions.admitVerified(ann.identity, ann.phone))._unsafeUnwrap()).toEqual({

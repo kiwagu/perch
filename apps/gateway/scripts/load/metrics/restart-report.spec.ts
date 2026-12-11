@@ -27,6 +27,7 @@ describe('restartReport', () => {
     gatewayRssMiB: 180.55,
     notBack: 0,
     ended: 0,
+    notCaughtUp: 0,
   }
 
   it('turns the instants into seconds from the stop and from the health answer', () => {
@@ -39,6 +40,7 @@ describe('restartReport', () => {
       gatewayRssMiB: 180.55,
       notBack: 0,
       ended: 0,
+      notCaughtUp: 0,
       degraded: false,
     })
   })
@@ -69,6 +71,12 @@ describe('restartReport', () => {
     expect(restartReport({ ...measure, ended: 1 }).degraded).toBe(true)
   })
 
+  it('is degraded by a device that came back but did not catch up with its rows', () => {
+    const report = restartReport({ ...measure, notCaughtUp: 2 })
+
+    expect(report).toMatchObject({ notBack: 0, ended: 0, notCaughtUp: 2, degraded: true })
+  })
+
   it('never reports a negative time after health', () => {
     expect(restartReport({ ...measure, lastWelcomeAt: 12_350 }).afterHealthS).toBe(0)
   })
@@ -86,6 +94,7 @@ describe('formatRestartRow', () => {
     gatewayRssMiB: 180.5,
     notBack: 1,
     ended: 0,
+    notCaughtUp: 3,
     degraded: true,
   }
 
@@ -96,6 +105,7 @@ describe('formatRestartRow', () => {
     expect(row.length).toBe(RESTART_HEADER.length)
     expect(RESTART_HEADER).toContain('after health s')
     expect(RESTART_HEADER).toContain('surreal CPU peak %')
+    expect(RESTART_HEADER).toContain('not caught up')
     expect(row.trim().split(/\s{2,}/)).toEqual([
       '20',
       '5.0',
@@ -107,6 +117,7 @@ describe('formatRestartRow', () => {
       '180.5',
       '1',
       '0',
+      '3',
       'yes',
     ])
   })
@@ -131,6 +142,7 @@ describe('formatRestartRow', () => {
       '180.5',
       '1',
       '0',
+      '3',
       'no',
     ])
   })
